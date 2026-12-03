@@ -63,7 +63,7 @@ export function DriveLayout() {
 
   const uploadFiles = (files: File[]) => {
     if (files.length === 0) return
-    void uploads.start(files, targetFolder)
+    void uploads.start(files, targetFolder, account?.maxUploadBytes)
     if (!inDrive) navigate(folderHref(targetFolder))
   }
 
