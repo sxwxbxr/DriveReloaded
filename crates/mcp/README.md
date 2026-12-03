@@ -39,7 +39,8 @@ Endgültiges Löschen gibt es über MCP bewusst nicht. Bibliotheken (`@…`) und
 
 ## Ausprobieren auf dem Windows-PC
 
-Solange es noch keine Anmeldung gibt, laufen Server und MCP-Server lokal, ohne Token.
+Der Server verlangt eine Anmeldung. Der MCP-Server meldet sich mit einem API-Token (`kind: mcp`) an,
+das man in einer angemeldeten Browser-Sitzung erzeugt.
 
 1. Bauen (im Repo-Ordner, PowerShell):
    ```
@@ -49,9 +50,18 @@ Solange es noch keine Anmeldung gibt, laufen Server und MCP-Server lokal, ohne T
    ```
    $env:DR_DATA_DIR="$HOME\DriveReloaded-Test"; .\target\release\drivereloaded-server.exe
    ```
-3. In Claude Code eintragen (neues Terminal, im Repo-Ordner):
+   Beim ersten Start steht eine Admin-Einladung im Log. Sie im Browser öffnen und einen Passkey anlegen.
+3. Token erzeugen: Im angemeldeten Browser-Tab unter `http://localhost:8080` die Entwicklerkonsole
+   öffnen (F12) und ausführen:
+   ```js
+   fetch("/api/tokens", { method: "POST", headers: { "Content-Type": "application/json" },
+     body: JSON.stringify({ name: "Claude", scope: "write", kind: "mcp" }) })
+     .then(r => r.json()).then(t => console.log(t.secret))
    ```
-   claude mcp add drivereloaded --env DR_API_URL=http://127.0.0.1:8080 --env DR_MCP_SCOPE=write -- "$PWD\target\release\drivereloaded-mcp.exe"
+   Das ausgegebene Geheimnis wird nur dieses eine Mal angezeigt. `scope: "read"` ergibt einen reinen Lesezugang.
+4. In Claude Code eintragen (neues Terminal, im Repo-Ordner, `<token>` ersetzen):
+   ```
+   claude mcp add drivereloaded --env DR_API_URL=http://127.0.0.1:8080 --env DR_API_TOKEN=<token> --env DR_MCP_SCOPE=write -- "$PWD\target\release\drivereloaded-mcp.exe"
    ```
    Für Claude Desktop stattdessen in `%APPDATA%\Claude\claude_desktop_config.json`:
    ```json
@@ -59,21 +69,23 @@ Solange es noch keine Anmeldung gibt, laufen Server und MCP-Server lokal, ohne T
      "mcpServers": {
        "drivereloaded": {
          "command": "F:\\Repositories\\DriveReloaded\\target\\release\\drivereloaded-mcp.exe",
-         "env": { "DR_API_URL": "http://127.0.0.1:8080", "DR_MCP_SCOPE": "write" }
+         "env": {
+           "DR_API_URL": "http://127.0.0.1:8080",
+           "DR_API_TOKEN": "<token>",
+           "DR_MCP_SCOPE": "write"
+         }
        }
      }
    }
    ```
    und Claude Desktop neu starten.
-4. Claude bitten, z. B. „Leg in DriveReloaded einen Ordner Notizen mit einer Einkaufsliste an“
-   oder „Was liegt in meinem Drive?“. Die Dateien erscheinen unter `DR_DATA_DIR\files`.
+5. Claude bitten, z. B. „Leg in DriveReloaded einen Ordner Notizen mit einer Einkaufsliste an“
+   oder „Was liegt in meinem Drive?“.
 
-`DR_MCP_SCOPE` weglassen ergibt einen reinen Lesezugang. Suche und „zuletzt geändert“ melden
-„noch nicht angeboten“, bis der Server sie hat.
+`DR_MCP_SCOPE=write` blendet nur die Schreibwerkzeuge ein; ob geschrieben werden darf, entscheidet
+der Server anhand des Tokens. Ein Lese-Token wird beim Schreiben abgewiesen. Werkzeuge, deren
+Endpunkt der Server noch nicht hat, melden „noch nicht angeboten“.
 
-## Später mit Anmeldung
-
-Sobald der Server Tokens ausgibt (`POST /api/tokens` mit `kind: mcp`), kommt das Token als
-`DR_API_TOKEN` dazu und `DR_API_URL` zeigt auf `https://drive.sweber.dev`.
+Gegen den Pi: `DR_API_URL=https://drive.sweber.dev` (bzw. die Tailnet-Adresse) und ein dort erzeugtes Token.
 
 Logs gehen nach stderr (`RUST_LOG=info`), stdout gehört dem Protokoll.
