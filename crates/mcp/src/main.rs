@@ -10,7 +10,10 @@ use tracing_subscriber::EnvFilter;
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Bei stdio gehört stdout dem MCP-Protokoll, Logs gehen deshalb immer nach stderr.
     tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::from_default_env())
+        // Ohne RUST_LOG gilt info, sonst bleibt das Journal des Dienstes leer (env-filter startet bei error).
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+        )
         .with_writer(std::io::stderr)
         .with_ansi(false)
         .init();

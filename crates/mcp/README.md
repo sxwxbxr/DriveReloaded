@@ -90,7 +90,7 @@ Endpunkt der Server noch nicht hat, melden „noch nicht angeboten“.
 
 Gegen den Pi: `DR_API_URL=https://drive.sweber.dev` (bzw. die Tailnet-Adresse) und ein dort erzeugtes Token.
 
-Logs gehen nach stderr (`RUST_LOG=info`), stdout gehört dem Protokoll.
+Logs gehen nach stderr (Standard `info`, sonst `RUST_LOG`), stdout gehört dem Protokoll.
 
 ## Fernzugriff (Streamable HTTP)
 
