@@ -26,6 +26,8 @@ jobs:
         run: python3 -c "import yaml; yaml.safe_load(open('docs/api/openapi.yaml', encoding='utf-8'))"
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      # Für crates/e2e: die Tests starten das Server-Binary aus target/.
+      - run: cargo build -p drivereloaded-server
       - run: cargo test --workspace
 
   pi-build:
