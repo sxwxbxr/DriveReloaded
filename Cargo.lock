@@ -1052,6 +1052,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "drivereloaded-e2e"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "base64 0.23.1",
+ "drivereloaded-core",
+ "drivereloaded-mcp",
+ "getrandom 0.4.3",
+ "reqwest",
+ "serde_json",
+ "sha2",
+ "tokio",
+]
+
+[[package]]
 name = "drivereloaded-mcp"
 version = "0.1.0"
 dependencies = [
