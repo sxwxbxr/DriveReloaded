@@ -100,4 +100,4 @@ Mit `DR_MCP_BIND` läuft der Dienst ohne eigenes Token: jede Anfrage bringt `Aut
 claude mcp add --transport http drivereloaded https://drive.sweber.dev/mcp --header "Authorization: Bearer <token>"
 ```
 
-Für Connectoren in claude.ai meldet sich Claude per OAuth an. Ist `DR_ORIGIN` gesetzt, zeigt das 401 auf die Metadaten unter `/.well-known/oauth-protected-resource/mcp`; Anmeldung, Zustimmung und Token-Ausgabe übernimmt der Server unter `/oauth/*`. Der Proxy leitet `/.well-known/oauth-protected-resource*` an diesen Dienst.
+Für Connectoren in claude.ai braucht es OAuth. Ist `DR_ORIGIN` gesetzt, zeigt das 401 auf die Metadaten unter `/.well-known/oauth-protected-resource/mcp`. Den Autorisierungsserver, auf den sie verweisen (`/.well-known/oauth-authorization-server`, `/oauth/*`), gibt es noch nicht; bis dahin geht nur der Weg mit API-Token oben.
