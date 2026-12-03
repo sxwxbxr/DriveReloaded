@@ -1,7 +1,10 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { MockAuthApi } from '../../api/mock/MockAuthApi'
 import { renderApp } from '../../test/renderApp'
+
+afterEach(() => vi.restoreAllMocks())
 
 describe('Zugänge', () => {
   it('is reachable from the account menu', async () => {
@@ -37,5 +40,11 @@ describe('Zugänge', () => {
     const dialog = screen.getByRole('dialog', { name: 'Zugang „Laptop“ widerrufen?' })
     await userEvent.click(within(dialog).getByRole('button', { name: 'Widerrufen' }))
     await waitFor(() => expect(screen.queryByRole('row', { name: /Laptop/ })).not.toBeInTheDocument())
+  })
+
+  it('says so when there are no tokens', async () => {
+    vi.spyOn(MockAuthApi.prototype, 'tokens').mockResolvedValue([])
+    renderApp('/zugaenge')
+    expect(await screen.findByText('Keine Zugänge')).toBeInTheDocument()
   })
 })

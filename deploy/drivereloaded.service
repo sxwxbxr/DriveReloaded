@@ -7,15 +7,17 @@ RequiresMountsFor=/mnt/media
 
 [Service]
 User=drivereloaded
-# Gruppe media wie die übrigen Ordner auf der Platte: swbr sieht und ändert die Dateien auch über Samba
+# Gruppe media wie die übrigen Ordner auf der Platte: swbr sieht die Dateien über Samba, ändert sie aber nicht
 Group=media
-UMask=0002
+UMask=0027
 Environment=DR_DATA_DIR=/mnt/media/drive
 # Nur lokal; nach aussen (HTTPS im Tailnet) über `tailscale serve`, Passkeys brauchen HTTPS
 Environment=DR_BIND=127.0.0.1:8080
 # DR_ORIGIN (https://<pi>.<tailnet>.ts.net) schreibt deploy-pi.sh hierhin, damit kein Hostname im Repo steht
 EnvironmentFile=/etc/drivereloaded.env
 Environment=DR_WEB_DIR=/opt/drivereloaded/web
+# Schreibt deploy/drivereloaded-smart.timer (root); fehlt die Datei, meldet /admin/status SMART nicht ok
+Environment=DR_SMART_JSON=/var/lib/drivereloaded/smart.json
 ExecStart=/opt/drivereloaded/drivereloaded-server
 Restart=on-failure
 RestartSec=5

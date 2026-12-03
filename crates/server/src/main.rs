@@ -1,4 +1,10 @@
+mod admin;
 mod auth;
+mod oauth;
+mod passkey;
+mod sharing;
+mod stats;
+mod sysinfo;
 
 use std::io;
 use std::path::PathBuf;
@@ -19,7 +25,7 @@ use serde_json::{Value, json};
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
 
-use drivereloaded_core::accounts::Accounts;
+use drivereloaded_core::accounts::{self, Accounts};
 use drivereloaded_core::fs;
 use drivereloaded_core::store::{self, Store};
 use drivereloaded_protocol::ErrorBody;
@@ -27,6 +33,13 @@ use drivereloaded_protocol::ErrorBody;
 struct AppState {
     store: Store,
     accounts: Accounts,
+    webauthn: webauthn_rs::Webauthn,
+    ceremonies: passkey::Ceremonies,
+    /// Öffentliche Adresse ohne `/` am Ende, z. B. `https://drive.sweber.dev`; daraus RP-ID und Einladungslinks.
+    origin: String,
+    /// Wartungsmodus: nur Admins kommen rein, alle anderen 503.
+    maintenance: std::sync::atomic::AtomicBool,
+    stats: stats::Stats,
     started: Instant,
 }
 
@@ -39,12 +52,27 @@ async fn main() -> io::Result<()> {
 
     let data_dir = PathBuf::from(std::env::var("DR_DATA_DIR").unwrap_or_else(|_| "data".into()));
     let bind = std::env::var("DR_BIND").unwrap_or_else(|_| "127.0.0.1:8080".into());
+    let origin = std::env::var("DR_ORIGIN").unwrap_or_else(|_| {
+        tracing::warn!(
+            "DR_ORIGIN fehlt: Passkeys gehen nur über http://localhost:8080, von anderen Geräten scheitert jede Anmeldung"
+        );
+        "http://localhost:8080".into()
+    });
+    let origin = passkey::normalize_origin(&origin)?;
 
     let state = Arc::new(AppState {
         store: Store::open(&data_dir)?,
         accounts: Accounts::open(&data_dir)?,
+        webauthn: passkey::webauthn(&origin)?,
+        ceremonies: passkey::Ceremonies::default(),
+        origin,
+        maintenance: Default::default(),
+        stats: Default::default(),
         started: Instant::now(),
     });
+    if let Some(url) = passkey::bootstrap_admin(&state)? {
+        tracing::warn!("Noch kein Konto. Admin-Einladung, 24 h gültig: {url}");
+    }
     let web_dir = PathBuf::from(std::env::var("DR_WEB_DIR").unwrap_or_else(|_| "web/dist".into()));
     let app = with_web(router(state, 100 * 1024 * 1024), &web_dir);
 
@@ -99,17 +127,25 @@ fn router(state: Arc<AppState>, body_limit: usize) -> Router {
         .route("/api/trash/{id}/restore", post(restore))
         .route("/api/versions", get(versions))
         .merge(auth::routes())
+        .merge(admin::routes())
+        .merge(oauth::protected_routes())
+        .merge(sharing::routes())
         // Alles oberhalb braucht eine Anmeldung, alles darunter nicht.
+        // Innen zählt `stats` (sieht schon die Anmeldung), aussen prüft `auth::require`.
+        .route_layer(middleware::from_fn_with_state(state.clone(), stats::record))
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::require))
         .route("/api/health", get(health))
+        .merge(passkey::routes())
+        .merge(oauth::routes())
         // shortcut: ganze Datei im Speicher, bis 100 MB (Cloudflare-Grenze); große Dateien kommen mit tus in Stücken
         .layer(DefaultBodyLimit::max(body_limit))
         .with_state(state)
 }
 
 async fn health(State(s): Shared) -> Json<Value> {
+    let maintenance = s.maintenance.load(std::sync::atomic::Ordering::Relaxed);
     Json(json!({
-        "status": "ok",
+        "status": if maintenance { "maintenance" } else { "ok" },
         "version": env!("CARGO_PKG_VERSION"),
         "uptime_secs": s.started.elapsed().as_secs(),
     }))
@@ -284,6 +320,13 @@ struct ApiError {
 
 impl From<io::Error> for ApiError {
     fn from(e: io::Error) -> Self {
+        if accounts::is_gone(&e) {
+            return Self {
+                status: StatusCode::GONE,
+                code: "gone",
+                message: e.to_string(),
+            };
+        }
         if store::is_precondition_failed(&e) {
             let message = e.to_string();
             return Self {
@@ -334,10 +377,11 @@ impl From<BytesRejection> for ApiError {
     }
 }
 
+/// Kaputtes oder unpassendes JSON bekommt ebenfalls unser Fehlerformat statt axums Klartext.
 impl From<JsonRejection> for ApiError {
     fn from(r: JsonRejection) -> Self {
         Self {
-            status: r.status(),
+            status: StatusCode::BAD_REQUEST,
             code: "invalid_input",
             message: r.body_text(),
         }
@@ -360,6 +404,11 @@ mod tests {
         Arc::new(AppState {
             store: Store::open(&dir).unwrap(),
             accounts: Accounts::open(&dir).unwrap(),
+            webauthn: passkey::webauthn("http://localhost:8080").unwrap(),
+            ceremonies: passkey::Ceremonies::default(),
+            origin: "http://localhost:8080".into(),
+            maintenance: Default::default(),
+            stats: Default::default(),
             started: Instant::now(),
         })
     }
@@ -370,6 +419,13 @@ mod tests {
         req: axum::http::Request<axum::body::Body>,
     ) -> (StatusCode, Value) {
         use tower::ServiceExt;
+        let mut req = req;
+        // Wie ein Browser auf der eigenen Seite; fremde Herkunft prüft auth::tests eigens.
+        req.headers_mut()
+            .entry(axum::http::header::ORIGIN)
+            .or_insert(axum::http::HeaderValue::from_static(
+                "http://localhost:8080",
+            ));
         let res = router(s.clone(), 1024 * 1024).oneshot(req).await.unwrap();
         let status = res.status();
         let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
@@ -391,6 +447,7 @@ mod tests {
         let cookie = auth::test_login(&state, "seya", false);
         let req = Request::put("/api/files?path=gross.bin")
             .header(header::COOKIE, cookie)
+            .header(header::ORIGIN, "http://localhost:8080")
             .body(Body::from(vec![0u8; 32]))
             .unwrap();
         let res = router(state, 16).oneshot(req).await.unwrap();
@@ -474,6 +531,7 @@ mod tests {
 
         let req = Request::post("/api/folders")
             .header(header::COOKIE, &cookie)
+            .header(header::ORIGIN, s.origin.as_str())
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from("{kaputt"))
             .unwrap();

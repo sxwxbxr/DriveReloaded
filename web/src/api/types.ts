@@ -45,9 +45,21 @@ export interface ApiToken {
   scope: TokenScope
   createdAt: number
   lastUsedAt: number | null
+  /** Nur bei Tokens aus OAuth (1 h); `null` = unbegrenzt */
+  expiresAt: number | null
 }
 
 export type NewToken = Pick<ApiToken, 'name' | 'kind' | 'scope'>
+
+/** Eigene ausgehende Freigabe (GET /shares). */
+export interface OutgoingShare {
+  id: string
+  /** Aktueller Pfad beim Besitzer */
+  path: string
+  userName: string
+  permission: TokenScope
+  createdAt: number
+}
 
 export interface Account {
   name: string

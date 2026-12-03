@@ -1,0 +1,17 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { DriveEntry } from '../../api/types'
+import { entryMenu, type EntryCommands } from './entryMenu'
+import { sectionById } from './sections'
+
+const commands: EntryCommands = { open: vi.fn(), download: vi.fn(), rename: vi.fn(), share: vi.fn(), trash: vi.fn(), restore: vi.fn() }
+const entry = (path: string, vault = false): DriveEntry => ({ id: path, name: path, path, isDir: false, size: 1, modified: 0, vault })
+const labels = (e: DriveEntry) => entryMenu(sectionById('drive'), e, commands).flatMap((i) => (i === 'separator' ? [] : [i.label]))
+
+describe('entryMenu', () => {
+  it('offers sharing only for own entries', () => {
+    expect(labels(entry('Notizen.txt'))).toContain('Teilen')
+    expect(labels(entry('@Familie/Foto.jpg'))).not.toContain('Teilen')
+    expect(labels(entry('~mia/Plan.pdf'))).not.toContain('Teilen')
+    expect(labels(entry('Geheim.txt', true))).not.toContain('Teilen')
+  })
+})
