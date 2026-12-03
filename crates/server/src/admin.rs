@@ -33,7 +33,7 @@ pub fn routes() -> Router<Arc<AppState>> {
 }
 
 /// Bytes unter `dir`, ohne Symlinks zu folgen; Unlesbares zählt nicht (Statistik, kein Abbruch).
-fn dir_size(dir: &std::path::Path) -> u64 {
+pub(crate) fn dir_size(dir: &std::path::Path) -> u64 {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return 0;
     };

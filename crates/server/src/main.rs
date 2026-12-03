@@ -21,7 +21,7 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use futures_util::TryStreamExt;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -53,7 +53,10 @@ struct AppState {
 }
 
 /// 50 GB: deckt Videos ab, der Upload geht gestreamt auf die Platte, nie in den Speicher.
+// shortcut: gilt so nur im Tailnet; öffentlich über Cloudflare sind höchstens 100 MB je Anfrage möglich, dafür kommt tus (Upload in Stücken)
 const DEFAULT_MAX_UPLOAD: u64 = 50 * 1024 * 1024 * 1024;
+/// So viel bleibt auf der Platte immer frei: Samba und das System teilen sie mit uns.
+const DISK_RESERVE: u64 = 1024 * 1024 * 1024;
 /// Für JSON-Körper; Dateien laufen gestreamt an dieser Grenze vorbei.
 const JSON_LIMIT: usize = 1024 * 1024;
 
@@ -269,6 +272,7 @@ async fn list_files(drive: Drive, Query(q): Query<PathQuery>) -> ApiResult<Json<
 /// Streamt den Körper über eine Zwischendatei auf die Platte, der Speicher bleibt klein, egal wie gross die Datei ist.
 async fn put_file(
     State(s): State<Arc<AppState>>,
+    Extension(auth): Extension<Auth>,
     drive: Drive,
     Query(q): Query<PathQuery>,
     req: Request,
@@ -283,18 +287,52 @@ async fn put_file(
     }
     let t = drive.at(&q.path)?.writable()?;
     let stream = req.into_body().into_data_stream().map_err(io::Error::other);
-    let reader = Capped {
-        inner: SyncIoBridge::new(StreamReader::new(stream)),
-        left: max,
-        max,
-    };
+    let body = SyncIoBridge::new(StreamReader::new(stream));
     let e = tokio::task::spawn_blocking(move || {
+        // Platz vor dem ersten Byte prüfen: eine volle Platte gibt 507 statt eines halben Uploads
+        let disk = sysinfo::disk_avail(&t.store.files).map(|a| a.saturating_sub(DISK_RESERVE));
+        // shortcut: Kontingent nur in der eigenen Ablage und ohne Versionen/Papierkorb; Geteiltes zählt beim Besitzer nicht
+        let quota = match auth.user.quota_bytes {
+            Some(q) if t.is_own() => Some(
+                u64::try_from(q)
+                    .unwrap_or(0)
+                    .saturating_sub(admin::dir_size(&t.store.files)),
+            ),
+            _ => None,
+        };
+        let room = disk.into_iter().chain(quota).min();
+        if let (Some(n), Some(room)) = (announced, room)
+            && n > room
+        {
+            return Err(no_room(room));
+        }
+        let reader = match room {
+            Some(room) if room < max => Capped {
+                inner: body,
+                left: room,
+                max: room,
+                over: no_room,
+            },
+            _ => Capped {
+                inner: body,
+                left: max,
+                max,
+                over: too_large,
+            },
+        };
         let e = t.store.write_from(&t.rel, reader, q.if_match.as_deref())?;
         Ok::<_, io::Error>(t.entry(e))
     })
     .await
     .map_err(io::Error::other)??;
     Ok(Json(e))
+}
+
+fn no_room(room: u64) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::StorageFull,
+        format!("nicht genug Platz: noch {room} Bytes frei (Platte oder Kontingent)"),
+    )
 }
 
 fn too_large(max: u64) -> io::Error {
@@ -309,6 +347,8 @@ struct Capped<R> {
     inner: R,
     left: u64,
     max: u64,
+    /// Fehler beim Überschreiten: zu gross (413) oder kein Platz (507)
+    over: fn(u64) -> io::Error,
 }
 
 impl<R: io::Read> io::Read for Capped<R> {
@@ -319,7 +359,7 @@ impl<R: io::Read> io::Read for Capped<R> {
             .min(usize::try_from(self.left.saturating_add(1)).unwrap_or(usize::MAX));
         let n = self.inner.read(&mut buf[..want])?;
         if n as u64 > self.left {
-            return Err(too_large(self.max));
+            return Err((self.over)(self.max));
         }
         self.left -= n as u64;
         Ok(n)
@@ -594,6 +634,9 @@ impl From<io::Error> for ApiError {
             | io::ErrorKind::IsADirectory => (StatusCode::BAD_REQUEST, "invalid_input"),
             io::ErrorKind::AlreadyExists => (StatusCode::CONFLICT, "conflict"),
             io::ErrorKind::FileTooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large"),
+            io::ErrorKind::StorageFull => {
+                (StatusCode::INSUFFICIENT_STORAGE, "insufficient_storage")
+            }
             _ => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
         };
         if status == StatusCode::INTERNAL_SERVER_ERROR {
@@ -709,6 +752,46 @@ mod tests {
         let res = put(Body::from_stream(chunks), None).await.unwrap();
         assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
         assert_eq!(store.entry("gross.bin").unwrap().size, 16);
+    }
+
+    #[tokio::test]
+    async fn upload_beyond_quota_is_507_before_and_while_streaming() {
+        use axum::body::Body;
+        use axum::http::{Request, header};
+        use tower::ServiceExt;
+
+        let s = state("quota");
+        let user = s.accounts.create_user("klein", false, Some(20)).unwrap();
+        let secret = s.accounts.create_session(&user.id, "web", None).unwrap();
+        let cookie = format!("{}={secret}", auth::COOKIE);
+        let put = |path: &str, body: Body, len: Option<usize>| {
+            let mut req = Request::put(format!("/api/files?path={path}"))
+                .header(header::COOKIE, cookie.clone())
+                .header(header::ORIGIN, "http://localhost:8080");
+            if let Some(n) = len {
+                req = req.header(header::CONTENT_LENGTH, n);
+            }
+            router(s.clone()).oneshot(req.body(body).unwrap())
+        };
+
+        let res = put("a.bin", Body::from(vec![0u8; 16]), Some(16))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let res = put("b.bin", Body::from(vec![0u8; 16]), Some(16))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::INSUFFICIENT_STORAGE);
+        let bytes = axum::body::to_bytes(res.into_body(), 1024).await.unwrap();
+        let body: ErrorBody = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body.error.code, "insufficient_storage");
+        // ohne Content-Length: beim Lesen erkannt, nichts bleibt liegen
+        let chunks =
+            futures_util::stream::iter([Ok::<_, io::Error>(vec![0u8; 8]), Ok(vec![0u8; 8])]);
+        let res = put("c.bin", Body::from_stream(chunks), None).await.unwrap();
+        assert_eq!(res.status(), StatusCode::INSUFFICIENT_STORAGE);
+        let store = s.store_for(&user.id).unwrap();
+        assert!(store.entry("c.bin").is_err());
     }
 
     #[tokio::test]
