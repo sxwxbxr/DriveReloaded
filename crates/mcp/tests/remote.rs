@@ -181,10 +181,13 @@ async fn oauth_client_finds_metadata_from_401() {
     );
 
     let base = url.trim_end_matches("/mcp");
-    for path in [
-        "/.well-known/oauth-protected-resource/mcp",
-        "/.well-known/oauth-protected-resource",
-    ] {
+    let root = http
+        .get(format!("{base}/.well-known/oauth-protected-resource"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(root.status(), 404, "nur mit Ressourcenpfad (RFC 9728 §3.3)");
+    for path in ["/.well-known/oauth-protected-resource/mcp"] {
         let metadata: Value = http
             .get(format!("{base}{path}"))
             .send()

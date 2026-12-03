@@ -43,9 +43,8 @@ pub fn router(remote: Remote) -> Router {
     Router::new()
         .route("/mcp", any(handle))
         .route("/", any(handle))
-        // Clients fragen zuerst den Pfad mit Ressource, dann die Wurzel (MCP-Spezifikation).
+        // Nicht auch an der Wurzel: dort müsste nach RFC 9728 §3.3 `resource` = Origin stehen.
         .route(METADATA_PATH, get(metadata))
-        .route("/.well-known/oauth-protected-resource", get(metadata))
         .with_state(Arc::new(remote))
 }
 
