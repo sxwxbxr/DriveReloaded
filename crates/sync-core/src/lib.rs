@@ -15,7 +15,9 @@
 //! 5. Aktionen einzeln ausführen; jede erfolgreiche Aktion wird sofort im
 //!    Zustand festgehalten, damit ein Abbruch an der richtigen Stelle
 //!    weitermacht.
+
 pub mod conflict;
+pub mod engine;
 pub mod error;
 pub mod guard;
 pub mod hash;
@@ -26,6 +28,10 @@ pub mod remote;
 pub mod scan;
 pub mod state;
 
+#[cfg(any(test, feature = "test-support"))]
+pub mod testing;
+
+pub use engine::{SyncEngine, SyncOptions, SyncReport};
 pub use error::{SyncError, SyncResult};
 pub use hash::ContentHash;
 pub use path::SyncPath;

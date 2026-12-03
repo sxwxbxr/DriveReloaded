@@ -1,0 +1,195 @@
+//! Server-Attrappe für Tests: hält Dateien im Speicher, führt ein Journal
+//! und kann Netzfehler vortäuschen.
+
+use std::collections::BTreeMap;
+use std::io::{Read, Write};
+use std::sync::Mutex;
+
+use crate::hash::ContentHash;
+use crate::path::SyncPath;
+use crate::remote::{Remote, RemoteChange, RemoteChanges, RemoteError, RemoteFile, Revision};
+
+#[derive(Default)]
+pub struct FakeRemote {
+    inner: Mutex<Inner>,
+}
+
+#[derive(Default)]
+struct Inner {
+    files: BTreeMap<SyncPath, (RemoteFile, Vec<u8>)>,
+    journal: Vec<RemoteChange>,
+    next_rev: u64,
+    failures: Option<FailureInjection>,
+}
+
+/// Lässt Aufrufe zufällig, aber reproduzierbar scheitern.
+struct FailureInjection {
+    per_mille: u64,
+    rng: u64,
+}
+
+/// Wann ein vorgetäuschter Fehler auftritt.
+enum FailurePoint {
+    /// Die Anfrage erreicht den Server nicht.
+    Before,
+    /// Der Server führt sie aus, aber die Antwort geht verloren.
+    After,
+}
+
+impl FakeRemote {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Ab jetzt scheitern etwa `per_mille` von 1000 Aufrufen.
+    pub fn inject_failures(&self, per_mille: u64, seed: u64) {
+        self.lock().failures = Some(FailureInjection {
+            per_mille,
+            rng: seed.max(1),
+        });
+    }
+
+    pub fn stop_failures(&self) {
+        self.lock().failures = None;
+    }
+
+    /// Inhalt aller Dateien, wie ein anderer Client sie sehen würde.
+    pub fn contents(&self) -> BTreeMap<SyncPath, Vec<u8>> {
+        self.lock()
+            .files
+            .iter()
+            .map(|(path, (_, bytes))| (path.clone(), bytes.clone()))
+            .collect()
+    }
+
+    /// Ändert eine Datei direkt auf dem Server, etwa über das Webinterface.
+    pub fn put(&self, path: &str, bytes: &[u8]) {
+        self.lock().store(
+            SyncPath::new(path).expect("gültiger Testpfad"),
+            bytes.to_vec(),
+        );
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
+        self.inner.lock().expect("FakeRemote-Mutex vergiftet")
+    }
+}
+
+impl Inner {
+    fn roll_failure(&mut self) -> Option<FailurePoint> {
+        let failures = self.failures.as_mut()?;
+        // xorshift64: reicht für Tests und braucht keine Abhängigkeit.
+        failures.rng ^= failures.rng << 13;
+        failures.rng ^= failures.rng >> 7;
+        failures.rng ^= failures.rng << 17;
+        let roll = failures.rng % 1000;
+        if roll >= failures.per_mille {
+            None
+        } else if roll % 2 == 0 {
+            Some(FailurePoint::Before)
+        } else {
+            Some(FailurePoint::After)
+        }
+    }
+
+    fn store(&mut self, path: SyncPath, bytes: Vec<u8>) -> RemoteFile {
+        self.next_rev += 1;
+        let file = RemoteFile {
+            path: path.clone(),
+            rev: Revision(self.next_rev.to_string()),
+            size: bytes.len() as u64,
+            hash: ContentHash::of_bytes(&bytes),
+        };
+        self.files.insert(path, (file.clone(), bytes));
+        self.journal.push(RemoteChange::Upsert(file.clone()));
+        file
+    }
+}
+
+fn unavailable() -> RemoteError {
+    RemoteError::Unavailable("vorgetäuschter Netzfehler".into())
+}
+
+impl Remote for FakeRemote {
+    fn changes_since(&self, cursor: Option<u64>) -> Result<RemoteChanges, RemoteError> {
+        let mut inner = self.lock();
+        if inner.roll_failure().is_some() {
+            return Err(unavailable());
+        }
+        let end = inner.journal.len() as u64;
+        Ok(match cursor {
+            Some(cursor) => RemoteChanges {
+                cursor: end,
+                changes: inner.journal[cursor as usize..].to_vec(),
+                is_full_listing: false,
+            },
+            None => RemoteChanges {
+                cursor: end,
+                changes: inner
+                    .files
+                    .values()
+                    .map(|(file, _)| RemoteChange::Upsert(file.clone()))
+                    .collect(),
+                is_full_listing: true,
+            },
+        })
+    }
+
+    fn download(&self, path: &SyncPath, out: &mut dyn Write) -> Result<RemoteFile, RemoteError> {
+        let mut inner = self.lock();
+        if inner.roll_failure().is_some() {
+            return Err(unavailable());
+        }
+        let (file, bytes) = inner.files.get(path).ok_or(RemoteError::NotFound)?;
+        out.write_all(bytes)
+            .and_then(|()| out.flush())
+            .map_err(|e| RemoteError::Unavailable(e.to_string()))?;
+        Ok(file.clone())
+    }
+
+    fn upload(
+        &self,
+        path: &SyncPath,
+        content: &mut dyn Read,
+        expected: Option<&Revision>,
+    ) -> Result<RemoteFile, RemoteError> {
+        let mut bytes = Vec::new();
+        content
+            .read_to_end(&mut bytes)
+            .map_err(|e| RemoteError::Unavailable(e.to_string()))?;
+        let mut inner = self.lock();
+        let failure = inner.roll_failure();
+        if matches!(failure, Some(FailurePoint::Before)) {
+            return Err(unavailable());
+        }
+        let current = inner.files.get(path).map(|(file, _)| &file.rev);
+        if current != expected {
+            return Err(RemoteError::Conflict);
+        }
+        let file = inner.store(path.clone(), bytes);
+        if failure.is_some() {
+            Err(unavailable())
+        } else {
+            Ok(file)
+        }
+    }
+
+    fn delete(&self, path: &SyncPath, expected: &Revision) -> Result<(), RemoteError> {
+        let mut inner = self.lock();
+        let failure = inner.roll_failure();
+        if matches!(failure, Some(FailurePoint::Before)) {
+            return Err(unavailable());
+        }
+        let (file, _) = inner.files.get(path).ok_or(RemoteError::NotFound)?;
+        if &file.rev != expected {
+            return Err(RemoteError::Conflict);
+        }
+        inner.files.remove(path);
+        inner.journal.push(RemoteChange::Delete(path.clone()));
+        if failure.is_some() {
+            Err(unavailable())
+        } else {
+            Ok(())
+        }
+    }
+}
