@@ -2,6 +2,7 @@
 //! letzten Änderungen und den Aktionen.
 
 use drivereloaded_sync_agent::{AgentHandle, Status};
+use drivereloaded_sync_core::guard::MassDeletion;
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
@@ -84,6 +85,7 @@ pub fn run(app: AppDir, config: Config) -> AppResult<()> {
     let mut tray: Option<TrayIcon> = None;
     let mut recent = RecentChanges::default();
     let mut paused = false;
+    let mut held_back: Option<MassDeletion> = None;
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -101,9 +103,11 @@ pub fn run(app: AppDir, config: Config) -> AppResult<()> {
                     recent.record(report);
                     show_recent(&items.recent, &recent);
                 }
-                items
-                    .allow_deletions
-                    .set_enabled(matches!(status, Status::NeedsConfirmation(_)));
+                held_back = match &status {
+                    Status::NeedsConfirmation(mass) => Some(*mass),
+                    _ => None,
+                };
+                items.allow_deletions.set_enabled(held_back.is_some());
                 if let Some(tray) = &tray {
                     show_status(tray, &items, &status);
                 }
@@ -126,8 +130,11 @@ pub fn run(app: AppDir, config: Config) -> AppResult<()> {
                         .pause
                         .set_text(if paused { "Fortsetzen" } else { "Pause" });
                 } else if id == items.allow_deletions.id() {
-                    items.allow_deletions.set_enabled(false);
-                    handle.allow_mass_deletion();
+                    // Nur die angezeigte Zahl freigeben, nicht was danach dazukommt.
+                    if let Some(confirmed) = held_back.take() {
+                        items.allow_deletions.set_enabled(false);
+                        handle.allow_mass_deletion(confirmed);
+                    }
                 } else if id == items.quit.id() {
                     // Erst den Dienst anhalten, damit kein Abgleich mittendrin abbricht.
                     agent = None;
