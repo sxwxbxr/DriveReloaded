@@ -10,8 +10,7 @@ type WireSharedEntry = components['schemas']['SharedEntry']
 /** Bibliothek und Tresor haben dieselbe Form: ein benannter Bereich mit eigenem Pfad. */
 type WireArea = Pick<components['schemas']['Library'], 'id' | 'name' | 'path'>
 type WireMe = components['schemas']['Me']
-// shortcut: Form aus Vertrag #77 von Hand, bis er gemergt ist; danach aus schema.gen.
-type WireShare = { id: string; path: string; user: string; permission: TokenScope; created_at: number }
+type WireShare = components['schemas']['Share']
 
 /** Spricht mit dem Rust-Server nach `docs/api/openapi.yaml`. */
 export class HttpDriveApi implements DriveApi {

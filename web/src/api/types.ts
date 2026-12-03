@@ -45,6 +45,8 @@ export interface ApiToken {
   scope: TokenScope
   createdAt: number
   lastUsedAt: number | null
+  /** Nur bei Tokens aus OAuth (1 h); `null` = unbegrenzt */
+  expiresAt: number | null
 }
 
 export type NewToken = Pick<ApiToken, 'name' | 'kind' | 'scope'>
