@@ -45,4 +45,32 @@ describe('HttpAuthApi', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ options: {} })))
     await expect(new HttpAuthApi().acceptInvite('t', 'Mia')).rejects.toMatchObject({ code: 'unauthorized' })
   })
+
+  it('creates a token and keeps the secret apart from the token', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      json({ id: 't1', name: 'Claude', scope: 'read', kind: 'mcp', created_at: 10, last_used_at: null, secret: 's3cret' }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const created = await new HttpAuthApi().createToken({ name: 'Claude', kind: 'mcp', scope: 'read' })
+    expect(created).toEqual({
+      token: { id: 't1', name: 'Claude', kind: 'mcp', scope: 'read', createdAt: 10, lastUsedAt: null, expiresAt: null },
+      secret: 's3cret',
+    })
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/tokens')
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({ name: 'Claude', kind: 'mcp', scope: 'read' })
+  })
+
+  it('sends the consent with the decision and returns the redirect', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(json({ redirect: 'https://claude.ai/cb?code=x&state=s' }))
+    vi.stubGlobal('fetch', fetchMock)
+    const request = { client_id: 'c', redirect_uri: 'https://claude.ai/cb', code_challenge: 'h', code_challenge_method: 'S256' as const, scope: 'read' as const, state: 's', client_name: 'Claude' }
+    expect(await new HttpAuthApi().consent(request, false)).toBe('https://claude.ai/cb?code=x&state=s')
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/oauth/consent')
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({ ...request, approve: false })
+  })
+
+  it('reads the expiry of OAuth tokens', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json([{ id: 't2', name: 'Claude', scope: 'read', kind: 'mcp', created_at: 1, expires_at: 3601 }])))
+    expect((await new HttpAuthApi().tokens())[0]).toMatchObject({ expiresAt: 3601, lastUsedAt: null })
+  })
 })

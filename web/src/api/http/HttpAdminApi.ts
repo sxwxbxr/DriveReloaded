@@ -1,5 +1,5 @@
 import type { AdminApi } from '../AdminApi'
-import type { AdminAction, AdminErrors, AdminStatus, ErrorWindow, Invite, NewInvite, Session, UsageItem } from '../adminTypes'
+import type { AdminAction, AdminLibrary, AdminUser, LibraryPermission, AdminErrors, AdminStatus, ErrorWindow, Invite, NewInvite, Session, UsageItem } from '../adminTypes'
 import type { components } from '../schema.gen'
 import { ApiError } from '../types'
 import { apiUrl, requestJson } from './request'
@@ -47,6 +47,26 @@ export class HttpAdminApi implements AdminApi {
     await requestJson('DELETE', apiUrl(`/admin/invites/${encodeURIComponent(id)}`))
   }
 
+  async users() {
+    return requestJson<AdminUser[]>('GET', apiUrl('/admin/users'))
+  }
+
+  async libraries() {
+    return requestJson<AdminLibrary[]>('GET', apiUrl('/admin/libraries'))
+  }
+
+  async createLibrary(name: string) {
+    return requestJson<AdminLibrary>('POST', apiUrl('/admin/libraries'), { name })
+  }
+
+  async setMember(libraryId: string, user: string, permission: LibraryPermission) {
+    await requestJson('PUT', memberUrl(libraryId, user), { permission })
+  }
+
+  async removeMember(libraryId: string, user: string) {
+    await requestJson('DELETE', memberUrl(libraryId, user))
+  }
+
   async sessions() {
     return (await requestJson<Wire['Session'][]>('GET', apiUrl('/sessions'))).map(toSession)
   }
@@ -73,6 +93,10 @@ export class HttpAdminApi implements AdminApi {
     }
     throw new ApiError('internal', 'Server nach dem Neustart nicht erreichbar')
   }
+}
+
+function memberUrl(libraryId: string, user: string) {
+  return apiUrl(`/admin/libraries/${encodeURIComponent(libraryId)}/members/${encodeURIComponent(user)}`)
 }
 
 /** Neue Felder fehlen bei älteren Servern; dann gelten sie als unbekannt. */

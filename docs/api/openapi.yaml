@@ -97,11 +97,14 @@ paths:
 
   /files/content:
     get:
-      x-status: planned
+      x-status: implemented
       summary: Dateiinhalt herunterladen, mit Range-Unterstützung
       description: |
         Taugt direkt als Download-URL. Antwort setzt ETag = rev, Content-Type = mime und, wenn
         bekannt, `X-Content-Blake3: <hex>`.
+        Immer `X-Content-Type-Options: nosniff`. Inline nur Bilder (ohne SVG), PDF, Audio, Video und
+        text/plain; alles andere mit `Content-Disposition: attachment` und
+        `Content-Security-Policy: sandbox; default-src 'none'`.
       parameters: [{ $ref: "#/components/parameters/Path" }]
       responses:
         "200":
@@ -125,9 +128,9 @@ paths:
 
   /files/move:
     post:
-      x-status: planned
+      x-status: implemented
       summary: Verschieben oder umbenennen (Datei oder Ordner)
-      description: Ziel belegt → 409 `conflict`. id bleibt gleich, rev wird neu.
+      description: Ziel belegt → 409 `conflict`. id, blake3 und Versionen wandern mit, rev bleibt (Inhalt unverändert). `@`/`~` auf oberster Ebene als Ziel → 400.
       requestBody:
         required: true
         content:
@@ -148,7 +151,7 @@ paths:
 
   /folders:
     post:
-      x-status: planned
+      x-status: implemented
       summary: Ordner anlegen (Elternordner muss existieren)
       requestBody:
         required: true
@@ -168,8 +171,9 @@ paths:
 
   /search:
     get:
-      x-status: planned
-      summary: Suche nach Name (Teilstring, ohne Gross/Klein), später Volltext
+      x-status: implemented
+      summary: Dateien nach Name suchen (Teilstring, ohne Gross/Klein), später Volltext
+      description: Rangfolge ganzer Name, dann Namensanfang, dann Teilstring, jeweils kürzerer Pfad zuerst. Leerer Suchbegriff → 400.
       parameters:
         - { name: q, in: query, required: true, schema: { type: string, minLength: 1 } }
         - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
@@ -183,7 +187,7 @@ paths:
 
   /recent:
     get:
-      x-status: planned
+      x-status: implemented
       summary: Zuletzt geänderte Dateien, ordnerübergreifend
       parameters:
         - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
@@ -211,6 +215,7 @@ paths:
     post:
       x-status: implemented
       summary: Wiederherstellen; belegter Name wird zu „Name (2)“
+      description: ids (auch des Ordnerinhalts) und blake3 bleiben dieselben wie vor dem Löschen.
       parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
       responses:
         "200":
@@ -238,7 +243,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /versions/{id}/restore:
     post:
-      x-status: planned
+      x-status: implemented
       summary: Version wieder zur aktuellen Fassung machen (die jetzige wird selbst Version)
       parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
       responses:
@@ -251,11 +256,13 @@ paths:
   # ---------- Sync ----------
   /sync/changes:
     get:
-      x-status: planned
+      x-status: implemented
       summary: Änderungsjournal ab Cursor
       description: |
-        `since=0` liefert den Vollstand (alle Einträge als upsert). Ist `since` älter als das
-        aufbewahrte Journal → 410 `cursor_expired`, Client holt dann den Vollstand.
+        `since=0` liefert den Vollstand (alle Einträge als upsert, Ordner vor ihrem Inhalt, ohne Seiten).
+        Ist `since` älter als das aufbewahrte Journal oder neuer als der Server kennt (z. B. nach
+        Neuaufsetzen) → 410 `cursor_expired`, Client holt dann den Vollstand.
+        Änderungen an der API vorbei (Samba) stehen vorerst nur im Vollstand, nicht im Journal.
         Bei `more: true` sofort mit `cursor` weiterfragen. Später zusätzlich WebSocket-Push.
         Ordner löschen: genau ein `delete` für den Ordner, der Inhalt gilt als mitgelöscht.
         Ordner verschieben/umbenennen: ein `delete` für den alten Pfad, danach je ein `upsert` für den
@@ -298,6 +305,16 @@ paths:
               schema: { type: array, items: { $ref: "#/components/schemas/SharedEntry" } }
         default: { $ref: "#/components/responses/Error" }
   /shares:
+    get:
+      x-status: planned
+      summary: Eigene ausgehende Freigaben
+      responses:
+        "200":
+          description: Freigaben
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Share" } }
+        default: { $ref: "#/components/responses/Error" }
     post:
       x-status: planned
       summary: Eigenen Ordner oder Datei mit einem anderen Nutzer teilen
@@ -545,6 +562,172 @@ paths:
         "204": { description: Beendet }
         default: { $ref: "#/components/responses/Error" }
 
+  # ---------- OAuth 2.1 für entfernte MCP-Clients (z. B. claude.ai-Connector) ----------
+  # Die drei Protokoll-Endpunkte liegen ausserhalb von /api (Pfad-Server `/`) und antworten mit
+  # Fehlern nach RFC 6749 (`OAuthError`), nicht im `Error`-Format.
+  # Ein Access-Token ist ein Token mit `kind: mcp`, dem zugestimmten `scope` und `expires_at` (1 h);
+  # es steht in GET /tokens und wird mit DELETE /tokens/{id} samt Refresh-Token widerrufen.
+  /.well-known/oauth-authorization-server:
+    servers: [{ url: / }]
+    get:
+      x-status: planned
+      summary: Metadaten des Autorisierungsservers (RFC 8414)
+      security: []
+      responses:
+        "200":
+          description: "issuer, authorization_endpoint, token_endpoint, registration_endpoint, response_types_supported [code], grant_types_supported [authorization_code, refresh_token], code_challenge_methods_supported [S256], token_endpoint_auth_methods_supported [none], scopes_supported [read, write]"
+          content:
+            application/json: { schema: { type: object } }
+  /oauth/register:
+    servers: [{ url: / }]
+    post:
+      x-status: planned
+      summary: Client registrieren (Dynamic Client Registration, RFC 7591), nur öffentliche Clients
+      description: |
+        Offen ohne Anmeldung und zustandslos: die `client_id` ist die kodierte Registrierung
+        (Name und redirect_uris), der Server speichert nichts. Darum gibt es weder eine Höchstzahl
+        noch einen Verfall von Clients.
+        Erlaubte `redirect_uris`: genau `https://claude.ai/api/mcp/auth_callback` sowie
+        `http://localhost:<port>/callback` und `http://127.0.0.1:<port>/callback` mit beliebigem Port;
+        alles andere 400 `invalid_redirect_uri`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [redirect_uris]
+              properties:
+                redirect_uris: { type: array, items: { type: string, format: uri } }
+                client_name: { type: string }
+      responses:
+        "201":
+          description: Registriert
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [client_id, redirect_uris]
+                properties:
+                  client_id: { type: string }
+                  client_name: { type: string }
+                  redirect_uris: { type: array, items: { type: string } }
+                  token_endpoint_auth_method: { type: string, enum: [none] }
+        "400":
+          description: "`invalid_redirect_uri` oder `invalid_client_metadata`"
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/OAuthError" } }
+  /oauth/authorize:
+    servers: [{ url: / }]
+    get:
+      x-status: planned
+      summary: Autorisierung starten; leitet auf die Web-Seite /oauth/zustimmung weiter
+      description: |
+        Prüft client_id und redirect_uri (exakter Vergleich mit der Registrierung). Sind beide gültig,
+        302 auf `/oauth/zustimmung?…` mit denselben Parametern; dort meldet sich der Nutzer an
+        und stimmt zu (POST /oauth/consent). Ungültige client_id oder redirect_uri → 400 ohne Weiterleitung.
+      security: []
+      parameters:
+        - { name: response_type, in: query, required: true, schema: { type: string, enum: [code] } }
+        - { name: client_id, in: query, required: true, schema: { type: string } }
+        - { name: redirect_uri, in: query, required: true, schema: { type: string } }
+        - { name: code_challenge, in: query, required: true, schema: { type: string } }
+        - { name: code_challenge_method, in: query, required: true, schema: { type: string, enum: [S256] } }
+        - { name: scope, in: query, schema: { type: string, description: "read oder write; Standard read" } }
+        - { name: state, in: query, schema: { type: string } }
+        - { name: resource, in: query, schema: { type: string, description: "RFC 8707; muss die MCP-Adresse dieses Servers sein" } }
+      responses:
+        "302": { description: Weiter zur Zustimmungsseite }
+        "400": { description: Ungültiger Client oder redirect_uri }
+  /oauth/token:
+    servers: [{ url: / }]
+    post:
+      x-status: planned
+      summary: Code oder Refresh-Token gegen Access-Token tauschen
+      description: |
+        `client_id` muss zu dem Client gehören, für den Code bzw. Refresh-Token ausgestellt wurde,
+        sonst 400 `invalid_grant`.
+        `authorization_code`: Code ist einmalig und 60 s gültig, `code_verifier` muss zur
+        `code_challenge` passen (S256), `redirect_uri` und `resource` wie bei /oauth/authorize.
+        `refresh_token`: rotiert, jedes Refresh-Token gilt genau einmal. Kommt das direkt vorherige
+        (eben ersetzte) Refresh-Token erneut, sind Access- und Refresh-Token dieser Freigabe widerrufen;
+        ältere verbrauchte Refresh-Tokens geben nur 400 `invalid_grant`. Ein Refresh-Token verfällt
+        nach 30 Tagen ohne Erneuerung.
+        Abgelaufene Access-Tokens und verbrauchte oder widerrufene Refresh-Tokens räumt der Server auf.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [grant_type, client_id]
+              properties:
+                grant_type: { type: string, enum: [authorization_code, refresh_token] }
+                client_id: { type: string }
+                code: { type: string }
+                code_verifier: { type: string }
+                redirect_uri: { type: string }
+                resource: { type: string }
+                refresh_token: { type: string }
+      responses:
+        "200":
+          description: Tokens
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access_token, token_type, expires_in, refresh_token, scope]
+                properties:
+                  access_token: { type: string }
+                  token_type: { type: string, enum: [Bearer] }
+                  expires_in: { type: integer }
+                  refresh_token: { type: string }
+                  scope: { $ref: "#/components/schemas/Scope" }
+        "400":
+          description: "`invalid_grant`, `invalid_request`, `unsupported_grant_type` …"
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/OAuthError" } }
+  /oauth/consent:
+    post:
+      x-status: planned
+      summary: Zustimmung aus der Web-Seite; nur mit Web-Sitzung
+      description: |
+        Die Web-Seite /oauth/zustimmung zeigt neben `client_name` immer den Host der `redirect_uri`
+        (der Name ist frei wählbar, der Host nicht) und den Scope.
+        Sie schickt die Parameter von /oauth/authorize weiter. Der Server
+        prüft sie erneut. `approve: false` leitet mit `error=access_denied` zurück. Mit Token statt
+        Web-Sitzung → 403 `forbidden`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [client_id, redirect_uri, code_challenge, code_challenge_method, approve]
+              properties:
+                client_id: { type: string }
+                client_name: { type: string, description: "Der angezeigte Name; passt er nicht zum Namen in der client_id → 400 `invalid_input`" }
+                redirect_uri: { type: string }
+                code_challenge: { type: string }
+                code_challenge_method: { type: string, enum: [S256] }
+                scope: { $ref: "#/components/schemas/Scope" }
+                state: { type: string }
+                resource: { type: string }
+                approve: { type: boolean }
+      responses:
+        "200":
+          description: Dorthin navigiert die Web-Seite (redirect_uri mit `code` und `state` oder `error`)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [redirect]
+                properties:
+                  redirect: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+
   # ---------- Admin (nur is_admin) ----------
   /admin/status:
     get:
@@ -635,6 +818,82 @@ paths:
         "204": { description: Zurückgezogen }
         default: { $ref: "#/components/responses/Error" }
 
+  /admin/users:
+    get:
+      x-status: planned
+      summary: Alle Nutzer (für Auswahllisten)
+      responses:
+        "200":
+          description: Nutzer
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, name]
+                  properties:
+                    id: { type: string }
+                    name: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+  /admin/libraries:
+    get:
+      x-status: planned
+      summary: Alle Bibliotheken mit Mitgliedern
+      responses:
+        "200":
+          description: Bibliotheken
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/AdminLibrary" } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      x-status: planned
+      summary: Bibliothek anlegen; der anlegende Admin wird Mitglied mit `write`
+      description: |
+        Name: 1–32 Zeichen aus Buchstaben, Ziffern, `.`, `_` und `-` (keine Leerzeichen), sonst
+        400 `invalid_input`. Name schon vergeben → 409 `conflict`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+      responses:
+        "201":
+          description: Angelegt
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/AdminLibrary" } }
+        default: { $ref: "#/components/responses/Error" }
+  /admin/libraries/{id}/members/{user}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: user, in: path, required: true, schema: { type: string }, description: Nutzername }
+    put:
+      x-status: planned
+      summary: Mitglied aufnehmen oder Recht ändern
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [permission]
+              properties:
+                permission: { $ref: "#/components/schemas/Scope" }
+      responses:
+        "204": { description: Gesetzt }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      x-status: planned
+      summary: Mitglied entfernen
+      responses:
+        "204": { description: Entfernt }
+        default: { $ref: "#/components/responses/Error" }
+
   /admin/actions/{action}:
     post:
       x-status: planned
@@ -721,13 +980,17 @@ components:
 
     Me:
       type: object
-      required: [id, name, is_admin, used_bytes]
+      required: [id, name, is_admin, used_bytes, auth]
       properties:
         id: { type: string }
         name: { type: string }
         is_admin: { type: boolean }
         used_bytes: { type: integer }
         quota_bytes: { type: [integer, "null"] }
+        auth:
+          type: string
+          enum: [session, mcp, device]
+          description: "Womit diese Anfrage angemeldet ist: Web-Sitzung oder Token mit `kind` mcp/device. Der MCP-Server nimmt nur `mcp` an."
 
     Entry:
       type: object
@@ -741,7 +1004,7 @@ components:
         modified: { type: integer }
         rev: { type: string, description: "Undurchsichtig; neu bei jeder Inhaltsänderung" }
         mime: { type: [string, "null"], description: "null bei Ordnern" }
-        blake3: { type: [string, "null"], description: "BLAKE3 des Inhalts (Hex). null bei Ordnern und solange noch nicht berechnet (z. B. Datei kam über Samba). (planned)" }
+        blake3: { type: [string, "null"], description: "BLAKE3 des Inhalts (Hex). null bei Ordnern und solange noch nicht berechnet (z. B. Datei kam über Samba)." }
         vault: { type: boolean, description: "Liegt im Tresor. (planned)" }
     TrashEntry:
       type: object
@@ -789,6 +1052,33 @@ components:
         name: { type: string }
         path: { type: string, description: "`@<name>`" }
         permission: { $ref: "#/components/schemas/Scope" }
+    Share:
+      type: object
+      required: [id, owner, user, entry_id, path, name, permission, created_at]
+      properties:
+        id: { type: string }
+        owner: { type: string, description: Nutzername des Besitzers (ich) }
+        user: { type: string, description: "Nutzername des Empfängers, wie bei POST /shares" }
+        entry_id: { type: string, description: "Stabile id des geteilten Eintrags; übersteht Umbenennen und Verschieben" }
+        path: { type: string, description: "Aktueller Pfad des Eintrags beim Besitzer" }
+        name: { type: string, description: "Name beim Empfänger unter `~<Besitzer>/`" }
+        permission: { $ref: "#/components/schemas/Scope" }
+        created_at: { type: integer }
+    AdminLibrary:
+      type: object
+      required: [id, name, path, members]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        path: { type: string, description: "`@<name>`" }
+        members:
+          type: array
+          items:
+            type: object
+            required: [user, permission]
+            properties:
+              user: { type: string, description: Nutzername }
+              permission: { $ref: "#/components/schemas/Scope" }
     SharedEntry:
       allOf:
         - $ref: "#/components/schemas/Entry"
@@ -827,6 +1117,13 @@ components:
         kind: { type: string, enum: [mcp, device] }
         created_at: { type: integer }
         last_used_at: { type: [integer, "null"] }
+        expires_at: { type: [integer, "null"], description: "Nur bei Tokens aus OAuth (1 h); null = unbegrenzt" }
+    OAuthError:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        error_description: { type: string }
     Session:
       type: object
       required: [id, user, kind, created_at, last_seen_at]

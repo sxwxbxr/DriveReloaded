@@ -13,6 +13,7 @@ import styles from './AdminPage.module.css'
 import { ErrorCards } from './ErrorCards'
 import { SessionsCard } from './SessionsCard'
 import { InvitesCard } from './InvitesCard'
+import { LibrariesCard } from './LibrariesCard'
 import { UsageCard } from './UsageCard'
 import { BackupCard, DiskCard, SpaceCard, SystemCard, UptimeCard } from './StatusCards'
 
@@ -45,7 +46,7 @@ export function AdminPage() {
         <h1 className={styles.heading}>Verwaltung</h1>
         <div className={styles.end}>{maintenance && <Badge tone="warn">Wartungsmodus</Badge>}</div>
       </header>
-      <main className={styles.grid}>
+      <main className={styles.grid} aria-busy={status.status === 'loading' || undefined}>
         {status.status === 'error' && <p role="alert">Status nicht verfügbar</p>}
         {status.status === 'ready' && (
           <>
@@ -61,6 +62,7 @@ export function AdminPage() {
         <ErrorCards />
         <SessionsCard />
         <InvitesCard />
+        <LibrariesCard />
       </main>
       {notice && <Toast message={notice} onClose={() => setNotice(null)} />}
     </div>

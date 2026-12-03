@@ -1,0 +1,9 @@
+[Unit]
+Description=DriveReloaded SMART-Werte stündlich lesen
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1h
+
+[Install]
+WantedBy=timers.target

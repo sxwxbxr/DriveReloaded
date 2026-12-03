@@ -14,6 +14,9 @@ use sha2::{Digest, Sha256};
 
 use crate::store::now;
 
+pub mod oauth;
+pub mod sharing;
+
 pub const SESSION_SECS: i64 = 30 * 24 * 3600;
 /// `last_seen_at`/`last_used_at` höchstens einmal pro Minute schreiben, nicht bei jeder Anfrage.
 const TOUCH_SECS: i64 = 60;
@@ -49,6 +52,8 @@ pub struct Token {
     pub kind: String,
     pub created_at: i64,
     pub last_used_at: Option<i64>,
+    /// Nur bei Tokens aus OAuth; `None` = unbegrenzt.
+    pub expires_at: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -77,6 +82,22 @@ pub enum Via {
         scope: String,
         kind: String,
     },
+}
+
+/// Einladung ist abgelaufen oder schon eingelöst. Steckt in einem `io::Error`, der Server antwortet mit 410.
+#[derive(Debug)]
+pub struct Gone;
+
+impl std::fmt::Display for Gone {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Einladung abgelaufen oder schon verwendet")
+    }
+}
+
+impl std::error::Error for Gone {}
+
+pub fn is_gone(e: &io::Error) -> bool {
+    e.get_ref().is_some_and(|inner| inner.is::<Gone>())
 }
 
 fn db_err(e: rusqlite::Error) -> io::Error {
@@ -138,6 +159,60 @@ fn user_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<User> {
     })
 }
 
+/// Name prüfen und Konto einfügen; vergeben (ohne Gross/Klein) ist ein Konflikt.
+fn insert_user(db: &Connection, user: &User) -> io::Result<()> {
+    check_user_name(&user.name)?;
+    let res = db.execute(
+        "INSERT INTO users (id, name, name_key, is_admin, quota_bytes, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![user.id, user.name, name_key(&user.name), user.is_admin, user.quota_bytes, now()],
+    );
+    match res {
+        Err(rusqlite::Error::SqliteFailure(e, _))
+            if e.code == rusqlite::ErrorCode::ConstraintViolation =>
+        {
+            Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "Name ist schon vergeben",
+            ))
+        }
+        other => other.map(|_| ()).map_err(db_err),
+    }
+}
+
+/// Einladung samt is_admin, nur solange offen.
+fn open_invite(db: &Connection, secret: &str) -> io::Result<(Invite, bool)> {
+    let row = db
+        .query_row(
+            "SELECT id, name, quota_bytes, created_at, expires_at, is_admin, used_at FROM invites WHERE secret_hash = ?1",
+            [hash(secret)],
+            |r| {
+                Ok((
+                    Invite {
+                        id: r.get(0)?,
+                        name: r.get(1)?,
+                        quota_bytes: r.get(2)?,
+                        created_at: r.get(3)?,
+                        expires_at: r.get(4)?,
+                    },
+                    r.get::<_, bool>(5)?,
+                    r.get::<_, Option<i64>>(6)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(db_err)?;
+    match row {
+        None => Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "Einladung unbekannt",
+        )),
+        Some((invite, _, used)) if used.is_some() || invite.expires_at <= now() => {
+            Err(io::Error::other(Gone))
+        }
+        Some((invite, is_admin, _)) => Ok((invite, is_admin)),
+    }
+}
+
 const USER_COLS: &str = "users.id, users.name, users.is_admin, users.quota_bytes";
 
 impl Accounts {
@@ -161,7 +236,38 @@ impl Accounts {
                  created_at INTEGER NOT NULL, last_used_at INTEGER);
              CREATE TABLE IF NOT EXISTS invites (id TEXT PRIMARY KEY, secret_hash BLOB NOT NULL UNIQUE, name TEXT,
                  quota_bytes INTEGER, is_admin INTEGER NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
-                 used_at INTEGER);",
+                 used_at INTEGER);
+             CREATE TABLE IF NOT EXISTS oauth_codes (code_hash BLOB PRIMARY KEY, client_id TEXT NOT NULL,
+                 user_id TEXT NOT NULL REFERENCES users(id), redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL,
+                 scope TEXT NOT NULL, expires_at INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS shares (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES users(id),
+                 entry_id TEXT NOT NULL, name TEXT NOT NULL, name_key TEXT NOT NULL, grantee_id TEXT NOT NULL REFERENCES users(id),
+                 permission TEXT NOT NULL, created_at INTEGER NOT NULL,
+                 UNIQUE (owner_id, entry_id, grantee_id), UNIQUE (grantee_id, owner_id, name_key));
+             CREATE TABLE IF NOT EXISTS libraries (id TEXT PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE,
+                 created_at INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS library_members (library_id TEXT NOT NULL REFERENCES libraries(id),
+                 user_id TEXT NOT NULL REFERENCES users(id), permission TEXT NOT NULL, PRIMARY KEY (library_id, user_id));",
+        )
+        .map_err(db_err)?;
+        // OAuth-Grants sind Tokens mit Ablauf, Client und Refresh-Geheimnis; ältere Datenbanken bekommen die Spalten nachgereicht, ganz oder gar nicht.
+        if conn
+            .prepare("SELECT expires_at FROM tokens LIMIT 0")
+            .is_err()
+        {
+            conn.execute_batch(
+                "BEGIN;
+                 ALTER TABLE tokens ADD COLUMN expires_at INTEGER;
+                 ALTER TABLE tokens ADD COLUMN client_id TEXT;
+                 ALTER TABLE tokens ADD COLUMN refresh_hash BLOB;
+                 ALTER TABLE tokens ADD COLUMN prev_refresh_hash BLOB;
+                 COMMIT;",
+            )
+            .map_err(db_err)?;
+        }
+        conn.execute_batch(
+            "CREATE UNIQUE INDEX IF NOT EXISTS tokens_refresh ON tokens(refresh_hash);
+             CREATE INDEX IF NOT EXISTS tokens_prev_refresh ON tokens(prev_refresh_hash);",
         )
         .map_err(db_err)?;
         Ok(Self {
@@ -175,6 +281,18 @@ impl Accounts {
             .map_err(|_| io::Error::other("Datenbanksperre nach Absturz unbrauchbar"))
     }
 
+    /// Alle Konten (id, Name) nach Name, für Auswahllisten der Verwaltung.
+    pub fn users(&self) -> io::Result<Vec<(String, String)>> {
+        let db = self.lock()?;
+        let mut stmt = db
+            .prepare("SELECT id, name FROM users ORDER BY name_key")
+            .map_err(db_err)?;
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(db_err)?
+            .collect::<Result<_, _>>()
+            .map_err(db_err)
+    }
+
     /// Neues Konto. Name wird geprüft; vergeben (ohne Gross/Klein) ist ein Konflikt.
     pub fn create_user(
         &self,
@@ -182,31 +300,165 @@ impl Accounts {
         is_admin: bool,
         quota_bytes: Option<i64>,
     ) -> io::Result<User> {
-        check_user_name(name)?;
         let user = User {
             id: random_id()?,
             name: name.to_owned(),
             is_admin,
             quota_bytes,
         };
-        let res = self.lock()?.execute(
-            "INSERT INTO users (id, name, name_key, is_admin, quota_bytes, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![user.id, user.name, name_key(name), is_admin, quota_bytes, now()],
-        );
-        match res {
-            Err(rusqlite::Error::SqliteFailure(e, _))
-                if e.code == rusqlite::ErrorCode::ConstraintViolation =>
-            {
-                Err(io::Error::new(
-                    io::ErrorKind::AlreadyExists,
-                    "Name ist schon vergeben",
-                ))
-            }
-            other => other.map(|_| user).map_err(db_err),
-        }
+        insert_user(&*self.lock()?, &user)?;
+        Ok(user)
     }
 
-    // ---------- Sitzungen und Tokens ----------
+    pub fn user_count(&self) -> io::Result<i64> {
+        self.lock()?
+            .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
+            .map_err(db_err)
+    }
+
+    pub fn name_taken(&self, name: &str) -> io::Result<bool> {
+        self.lock()?
+            .query_row(
+                "SELECT 1 FROM users WHERE name_key = ?1",
+                [name_key(name)],
+                |_| Ok(()),
+            )
+            .optional()
+            .map(|r| r.is_some())
+            .map_err(db_err)
+    }
+
+    // ---------- Passkeys ----------
+
+    /// Gespeicherter Passkey (JSON) und sein Nutzer.
+    pub fn passkey(&self, cred_id: &str) -> io::Result<Option<(User, String)>> {
+        let sql = format!(
+            "SELECT {USER_COLS}, passkeys.data FROM passkeys JOIN users ON users.id = passkeys.user_id WHERE cred_id = ?1"
+        );
+        self.lock()?
+            .query_row(&sql, [cred_id], |r| Ok((user_from_row(r)?, r.get(4)?)))
+            .optional()
+            .map_err(db_err)
+    }
+
+    /// Nach einer Anmeldung: Zähler und Backup-Status im gespeicherten Passkey nachführen.
+    pub fn update_passkey(&self, cred_id: &str, data: &str) -> io::Result<()> {
+        self.lock()?
+            .execute(
+                "UPDATE passkeys SET data = ?2 WHERE cred_id = ?1",
+                [cred_id, data],
+            )
+            .map_err(db_err)?;
+        Ok(())
+    }
+
+    // ---------- Einladungen ----------
+
+    /// Neue Einladung; das Geheimnis kommt in den Link und wird nie wieder gezeigt.
+    pub fn create_invite(
+        &self,
+        name: Option<&str>,
+        quota_bytes: Option<i64>,
+        is_admin: bool,
+        valid_secs: i64,
+    ) -> io::Result<(Invite, String)> {
+        let secret = random_secret()?;
+        let now = now();
+        let invite = Invite {
+            id: random_id()?,
+            name: name.map(str::to_owned),
+            quota_bytes,
+            created_at: now,
+            expires_at: now + valid_secs,
+        };
+        self.lock()?
+            .execute(
+                "INSERT INTO invites (id, secret_hash, name, quota_bytes, is_admin, created_at, expires_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![invite.id, hash(&secret), invite.name, quota_bytes, is_admin, now, invite.expires_at],
+            )
+            .map_err(db_err)?;
+        Ok((invite, secret))
+    }
+
+    /// Gültige Einladung zum Link-Geheimnis; unbekannt → NotFound, abgelaufen oder eingelöst → [`Gone`].
+    pub fn invite(&self, secret: &str) -> io::Result<Invite> {
+        open_invite(&*self.lock()?, secret).map(|(invite, _)| invite)
+    }
+
+    /// Offene Einladungen (nicht abgelaufen, nicht eingelöst), neueste zuerst.
+    pub fn invites(&self) -> io::Result<Vec<Invite>> {
+        let db = self.lock()?;
+        let mut stmt = db
+            .prepare(
+                "SELECT id, name, quota_bytes, created_at, expires_at FROM invites
+                 WHERE used_at IS NULL AND expires_at > ?1 ORDER BY created_at DESC",
+            )
+            .map_err(db_err)?;
+        stmt.query_map([now()], |r| {
+            Ok(Invite {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                quota_bytes: r.get(2)?,
+                created_at: r.get(3)?,
+                expires_at: r.get(4)?,
+            })
+        })
+        .map_err(db_err)?
+        .collect::<Result<_, _>>()
+        .map_err(db_err)
+    }
+
+    /// Einladung zurückziehen: gilt danach als eingelöst (410), die Zeile bleibt für die Nachvollziehbarkeit.
+    pub fn revoke_invite(&self, id: &str) -> io::Result<()> {
+        let n = self
+            .lock()?
+            .execute(
+                "UPDATE invites SET used_at = ?2 WHERE id = ?1 AND used_at IS NULL",
+                params![id, now()],
+            )
+            .map_err(db_err)?;
+        if n == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "Einladung nicht offen",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Einladung einlösen: Konto mit Passkey anlegen und Einladung entwerten, alles oder nichts.
+    pub fn accept_invite(
+        &self,
+        secret: &str,
+        user_id: &str,
+        name: &str,
+        cred_id: &str,
+        passkey: &str,
+    ) -> io::Result<User> {
+        let mut db = self.lock()?;
+        let tx = db.transaction().map_err(db_err)?;
+        let (invite, is_admin) = open_invite(&tx, secret)?;
+        let user = User {
+            id: user_id.to_owned(),
+            name: name.to_owned(),
+            is_admin,
+            quota_bytes: invite.quota_bytes,
+        };
+        insert_user(&tx, &user)?;
+        tx.execute(
+            "INSERT INTO passkeys (cred_id, user_id, data, created_at) VALUES (?1, ?2, ?3, ?4)",
+            params![cred_id, user.id, passkey, now()],
+        )
+        .map_err(db_err)?;
+        tx.execute(
+            "UPDATE invites SET used_at = ?2 WHERE id = ?1",
+            params![invite.id, now()],
+        )
+        .map_err(db_err)?;
+        tx.commit().map_err(db_err)?;
+        Ok(user)
+    }
 
     /// Neue Sitzung; das zurückgegebene Geheimnis kommt in den Cookie und wird nie wieder gezeigt.
     pub fn create_session(
@@ -260,9 +512,10 @@ impl Accounts {
             .query_row(
                 &format!(
                     "SELECT {USER_COLS}, tokens.id, tokens.scope, tokens.kind, tokens.last_used_at FROM tokens
-                     JOIN users ON users.id = tokens.user_id WHERE secret_hash = ?1"
+                     JOIN users ON users.id = tokens.user_id
+                     WHERE secret_hash = ?1 AND (tokens.expires_at IS NULL OR tokens.expires_at > ?2)"
                 ),
-                [&h],
+                params![h, now],
                 |r| {
                     Ok((
                         user_from_row(r)?,
@@ -364,6 +617,7 @@ impl Accounts {
             kind: kind.to_owned(),
             created_at: now(),
             last_used_at: None,
+            expires_at: None,
         };
         self.lock()?
             .execute(
@@ -378,7 +632,7 @@ impl Accounts {
         let db = self.lock()?;
         let mut stmt = db
             .prepare(
-                "SELECT id, name, scope, kind, created_at, last_used_at FROM tokens WHERE user_id = ?1 ORDER BY created_at DESC",
+                "SELECT id, name, scope, kind, created_at, last_used_at, expires_at FROM tokens WHERE user_id = ?1 ORDER BY created_at DESC",
             )
             .map_err(db_err)?;
         stmt.query_map([user_id], |r| {
@@ -389,6 +643,7 @@ impl Accounts {
                 kind: r.get(3)?,
                 created_at: r.get(4)?,
                 last_used_at: r.get(5)?,
+                expires_at: r.get(6)?,
             })
         })
         .map_err(db_err)?
@@ -545,6 +800,64 @@ mod tests {
             a.create_user("a/b", false, None).unwrap_err().kind(),
             io::ErrorKind::InvalidInput
         );
+    }
+
+    #[test]
+    fn invite_is_accepted_once_and_expires() {
+        let a = accounts("invite");
+        let (invite, secret) = a
+            .create_invite(Some("anna"), Some(10), false, 3600)
+            .unwrap();
+        assert_eq!(a.invite(&secret).unwrap().id, invite.id);
+        assert_eq!(
+            a.invite("falsch").unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+
+        let user = a
+            .accept_invite(&secret, "uid", "anna", "cred1", "{}")
+            .unwrap();
+        assert_eq!((user.is_admin, user.quota_bytes), (false, Some(10)));
+        let (owner, data) = a.passkey("cred1").unwrap().unwrap();
+        assert_eq!((owner.name.as_str(), data.as_str()), ("anna", "{}"));
+        assert!(is_gone(&a.invite(&secret).unwrap_err()));
+        assert!(is_gone(
+            &a.accept_invite(&secret, "u2", "bob", "cred2", "{}")
+                .unwrap_err()
+        ));
+
+        let (_, old) = a.create_invite(None, None, true, 0).unwrap();
+        assert!(is_gone(&a.invite(&old).unwrap_err()));
+    }
+
+    #[test]
+    fn revoked_invite_is_gone_and_not_listed() {
+        let a = accounts("invite-revoke");
+        let (invite, secret) = a.create_invite(None, None, false, 3600).unwrap();
+        assert_eq!(a.invites().unwrap().len(), 1);
+        a.revoke_invite(&invite.id).unwrap();
+        assert!(a.invites().unwrap().is_empty());
+        assert!(is_gone(&a.invite(&secret).unwrap_err()));
+        assert_eq!(
+            a.revoke_invite(&invite.id).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+    }
+
+    #[test]
+    fn taken_name_leaves_invite_open() {
+        let a = accounts("invite-conflict");
+        a.create_user("anna", false, None).unwrap();
+        let (_, secret) = a.create_invite(None, None, true, 3600).unwrap();
+        let e = a
+            .accept_invite(&secret, "uid", "Anna", "cred1", "{}")
+            .unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
+        assert!(a.passkey("cred1").unwrap().is_none());
+        let user = a
+            .accept_invite(&secret, "uid", "seya", "cred1", "{}")
+            .unwrap();
+        assert!(user.is_admin);
     }
 
     #[test]

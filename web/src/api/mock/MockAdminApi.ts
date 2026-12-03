@@ -1,7 +1,9 @@
 import type { AdminApi } from '../AdminApi'
-import type { AdminAction, AdminStatus, ErrorWindow, Invite, NewInvite, Session } from '../adminTypes'
+import type { AdminAction, AdminLibrary, LibraryPermission, AdminStatus, ErrorWindow, Invite, NewInvite, Session } from '../adminTypes'
 import { ApiError } from '../types'
-import { STATUS_FIXTURE, USAGE_FIXTURE, errorsFixture, sessionsFixture } from './adminFixtures'
+import { LIBRARIES_FIXTURE, STATUS_FIXTURE, USERS_FIXTURE, USAGE_FIXTURE, errorsFixture, sessionsFixture } from './adminFixtures'
+
+const LIBRARY_NAME = /^[A-Za-z0-9._-]{1,32}$/
 
 /** Admin-Daten im Speicher. Aktionen verändern den Zustand so, wie der Server es tun würde. */
 export class MockAdminApi implements AdminApi {
@@ -9,6 +11,8 @@ export class MockAdminApi implements AdminApi {
   private sessionList: Session[]
   private inviteList: Invite[] = []
   private nextInvite = 1
+  private nextLibrary = 1
+  private libraryList: AdminLibrary[] = structuredClone(LIBRARIES_FIXTURE)
   private readonly now: () => number
 
   constructor(now: () => number = () => Math.floor(Date.now() / 1000)) {
@@ -44,6 +48,41 @@ export class MockAdminApi implements AdminApi {
   async revokeInvite(id: string) {
     if (!this.inviteList.some((i) => i.id === id)) throw new ApiError('not_found', 'Einladung fehlt')
     this.inviteList = this.inviteList.filter((i) => i.id !== id)
+  }
+
+  async users() {
+    return structuredClone(USERS_FIXTURE)
+  }
+
+  async libraries() {
+    return structuredClone(this.libraryList)
+  }
+
+  /** Prüft den Namen wie der Server: 1–32 Zeichen, eindeutig ohne Gross/klein. */
+  async createLibrary(name: string) {
+    if (!LIBRARY_NAME.test(name)) throw new ApiError('invalid_input', 'Ungültiger Name')
+    if (this.libraryList.some((l) => l.name.toLowerCase() === name.toLowerCase())) throw new ApiError('conflict', 'Name vergeben')
+    const library: AdminLibrary = { id: `l${this.nextLibrary++}`, name, path: `@${name}`, members: [{ user: 'Seya', permission: 'write' }] }
+    this.libraryList = [...this.libraryList, library]
+    return structuredClone(library)
+  }
+
+  async setMember(libraryId: string, user: string, permission: LibraryPermission) {
+    const library = this.library(libraryId)
+    if (!USERS_FIXTURE.some((u) => u.name === user)) throw new ApiError('not_found', 'Nutzer fehlt')
+    library.members = [...library.members.filter((m) => m.user !== user), { user, permission }]
+  }
+
+  async removeMember(libraryId: string, user: string) {
+    const library = this.library(libraryId)
+    if (!library.members.some((m) => m.user === user)) throw new ApiError('not_found', 'Kein Mitglied')
+    library.members = library.members.filter((m) => m.user !== user)
+  }
+
+  private library(id: string): AdminLibrary {
+    const library = this.libraryList.find((l) => l.id === id)
+    if (!library) throw new ApiError('not_found', 'Bibliothek fehlt')
+    return library
   }
 
   async sessions() {
