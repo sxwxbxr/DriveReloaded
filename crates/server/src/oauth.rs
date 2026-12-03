@@ -439,7 +439,7 @@ mod tests {
             ("state", "a b&c"),
             ("resource", "http://localhost:8080/mcp"),
         ]);
-        let res = crate::router(s.clone(), 1 << 20)
+        let res = crate::router(s.clone())
             .oneshot(
                 Request::get(format!("{}?{}", auth_url.path(), auth_url.query().unwrap()))
                     .body(Body::empty())
@@ -579,7 +579,7 @@ mod tests {
             "fremder Rückruf ohne Weiterleitung"
         );
 
-        let res = crate::router(s.clone(), 1 << 20)
+        let res = crate::router(s.clone())
             .oneshot(get(format!(
                 "client_id={cid}&redirect_uri=http%3A%2F%2Flocalhost%3A4711%2Fcallback&response_type=code\
                  &code_challenge=x&code_challenge_method=S256&resource=https%3A%2F%2Fanders.example%2Fmcp"

@@ -123,7 +123,7 @@ fn signed_in(s: &AppState, user: &User) -> ApiResult<Response> {
     Ok((
         [(header::SET_COOKIE, session_cookie(&secret, SESSION_SECS))],
         Json({
-            let mut body = me_body(user);
+            let mut body = me_body(user, s.max_upload);
             body["auth"] = "session".into();
             body
         }),

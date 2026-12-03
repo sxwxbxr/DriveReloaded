@@ -13,9 +13,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use axum::body::Bytes;
 use axum::extract::Request;
-use axum::extract::rejection::{BytesRejection, JsonRejection};
+use axum::extract::rejection::JsonRejection;
 use axum::extract::{DefaultBodyLimit, FromRequestParts, Path, Query, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderValue, StatusCode, header};
@@ -23,8 +22,10 @@ use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use axum::{Json, Router};
+use futures_util::TryStreamExt;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio_util::io::{StreamReader, SyncIoBridge};
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
 
@@ -47,7 +48,14 @@ struct AppState {
     maintenance: std::sync::atomic::AtomicBool,
     stats: stats::Stats,
     started: Instant,
+    /// Grösste Datei für PUT /files in Bytes (`DR_MAX_UPLOAD`); steht in GET /me, damit Clients vorab warnen.
+    max_upload: u64,
 }
+
+/// 50 GB: deckt Videos ab, der Upload geht gestreamt auf die Platte, nie in den Speicher.
+const DEFAULT_MAX_UPLOAD: u64 = 50 * 1024 * 1024 * 1024;
+/// Für JSON-Körper; Dateien laufen gestreamt an dieser Grenze vorbei.
+const JSON_LIMIT: usize = 1024 * 1024;
 
 impl AppState {
     /// `origin` schon normalisiert (`passkey::normalize_origin`).
@@ -69,6 +77,7 @@ impl AppState {
             maintenance: Default::default(),
             stats: Default::default(),
             started: Instant::now(),
+            max_upload: DEFAULT_MAX_UPLOAD,
         })
     }
 
@@ -146,12 +155,21 @@ async fn main() -> io::Result<()> {
         return Ok(());
     }
 
-    let state = Arc::new(AppState::new(data_dir.clone(), origin)?);
+    let mut state = AppState::new(data_dir.clone(), origin)?;
+    if let Ok(v) = std::env::var("DR_MAX_UPLOAD") {
+        state.max_upload = v.parse().map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "DR_MAX_UPLOAD: Bytes als ganze Zahl",
+            )
+        })?;
+    }
+    let state = Arc::new(state);
     if let Some(url) = passkey::bootstrap_admin(&state)? {
         tracing::warn!("Noch kein Konto. Admin-Einladung, 24 h gültig: {url}");
     }
     let web_dir = PathBuf::from(std::env::var("DR_WEB_DIR").unwrap_or_else(|_| "web/dist".into()));
-    let app = with_web(router(state, 100 * 1024 * 1024), &web_dir);
+    let app = with_web(router(state), &web_dir);
 
     let listener = tokio::net::TcpListener::bind(&bind).await?;
     tracing::info!(
@@ -190,7 +208,7 @@ async fn api_not_found() -> ApiError {
     ))
 }
 
-fn router(state: Arc<AppState>, body_limit: usize) -> Router {
+fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .route(
             "/api/files",
@@ -218,8 +236,8 @@ fn router(state: Arc<AppState>, body_limit: usize) -> Router {
         .route("/api/health", get(health))
         .merge(passkey::routes())
         .merge(oauth::routes())
-        // shortcut: ganze Datei im Speicher, bis 100 MB (Cloudflare-Grenze); große Dateien kommen mit tus in Stücken
-        .layer(DefaultBodyLimit::max(body_limit))
+        // Gilt nur für JSON; PUT /files liest den Körper selbst als Strom und prüft `max_upload`.
+        .layer(DefaultBodyLimit::max(JSON_LIMIT))
         .with_state(state)
 }
 
@@ -248,16 +266,64 @@ async fn list_files(drive: Drive, Query(q): Query<PathQuery>) -> ApiResult<Json<
     Ok(Json(list.into_iter().map(|e| t.entry(e)).collect()))
 }
 
+/// Streamt den Körper über eine Zwischendatei auf die Platte, der Speicher bleibt klein, egal wie gross die Datei ist.
 async fn put_file(
+    State(s): State<Arc<AppState>>,
     drive: Drive,
     Query(q): Query<PathQuery>,
-    body: Result<Bytes, BytesRejection>,
+    req: Request,
 ) -> ApiResult<Json<fs::Entry>> {
-    // Ablehnungen von axum (z. B. zu gross) bekämen sonst nicht unser Fehlerformat
-    let body = body?;
+    let max = s.max_upload;
+    let announced = req
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
+    if announced.is_some_and(|n| n > max) {
+        return Err(too_large(max).into());
+    }
     let t = drive.at(&q.path)?.writable()?;
-    let e = t.store.write(&t.rel, &body, q.if_match.as_deref())?;
-    Ok(Json(t.entry(e)))
+    let stream = req.into_body().into_data_stream().map_err(io::Error::other);
+    let reader = Capped {
+        inner: SyncIoBridge::new(StreamReader::new(stream)),
+        left: max,
+        max,
+    };
+    let e = tokio::task::spawn_blocking(move || {
+        let e = t.store.write_from(&t.rel, reader, q.if_match.as_deref())?;
+        Ok::<_, io::Error>(t.entry(e))
+    })
+    .await
+    .map_err(io::Error::other)??;
+    Ok(Json(e))
+}
+
+fn too_large(max: u64) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::FileTooLarge,
+        format!("Datei grösser als {max} Bytes (DR_MAX_UPLOAD)"),
+    )
+}
+
+/// Bricht ab, sobald mehr als `left` Bytes kommen; auch ohne oder mit falschem Content-Length.
+struct Capped<R> {
+    inner: R,
+    left: u64,
+    max: u64,
+}
+
+impl<R: io::Read> io::Read for Capped<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        // ein Byte über die Grenze lesen, sonst wäre eine Datei von genau `left` Bytes nicht von einer grösseren zu unterscheiden
+        let want = buf
+            .len()
+            .min(usize::try_from(self.left.saturating_add(1)).unwrap_or(usize::MAX));
+        let n = self.inner.read(&mut buf[..want])?;
+        if n as u64 > self.left {
+            return Err(too_large(self.max));
+        }
+        self.left -= n as u64;
+        Ok(n)
+    }
 }
 
 /// Inhalt mit Range-Unterstützung (tower-http), dazu ETag = rev und, wenn bekannt, die BLAKE3-Summe.
@@ -527,6 +593,7 @@ impl From<io::Error> for ApiError {
             | io::ErrorKind::NotADirectory
             | io::ErrorKind::IsADirectory => (StatusCode::BAD_REQUEST, "invalid_input"),
             io::ErrorKind::AlreadyExists => (StatusCode::CONFLICT, "conflict"),
+            io::ErrorKind::FileTooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large"),
             _ => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
         };
         if status == StatusCode::INTERNAL_SERVER_ERROR {
@@ -542,22 +609,6 @@ impl From<io::Error> for ApiError {
             status,
             code,
             message: e.to_string(),
-        }
-    }
-}
-
-impl From<BytesRejection> for ApiError {
-    fn from(r: BytesRejection) -> Self {
-        let status = r.status();
-        let code = if status == StatusCode::PAYLOAD_TOO_LARGE {
-            "payload_too_large"
-        } else {
-            "invalid_input"
-        };
-        Self {
-            status,
-            code,
-            message: r.body_text(),
         }
     }
 }
@@ -610,7 +661,7 @@ mod tests {
             .or_insert(axum::http::HeaderValue::from_static(
                 "http://localhost:8080",
             ));
-        let res = router(s.clone(), 1024 * 1024).oneshot(req).await.unwrap();
+        let res = router(s.clone()).oneshot(req).await.unwrap();
         let status = res.status();
         let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
             .await
@@ -627,19 +678,37 @@ mod tests {
         use axum::http::{Request, header};
         use tower::ServiceExt;
 
-        let state = state("limit");
-        let cookie = auth::test_login(&state, "seya", false);
-        let req = Request::put("/api/files?path=gross.bin")
-            .header(header::COOKIE, cookie)
-            .header(header::ORIGIN, "http://localhost:8080")
-            .body(Body::from(vec![0u8; 32]))
-            .unwrap();
-        let res = router(state, 16).oneshot(req).await.unwrap();
+        let dir = std::env::temp_dir().join(format!("dr-server-limit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut s = AppState::new(dir, "http://localhost:8080".into()).unwrap();
+        s.max_upload = 16;
+        let state = Arc::new(s);
+        let (cookie, store) = login(&state, "seya");
+        let put = |body: Body, len: Option<usize>| {
+            let mut req = Request::put("/api/files?path=gross.bin")
+                .header(header::COOKIE, cookie.clone())
+                .header(header::ORIGIN, "http://localhost:8080");
+            if let Some(n) = len {
+                req = req.header(header::CONTENT_LENGTH, n);
+            }
+            router(state.clone()).oneshot(req.body(body).unwrap())
+        };
 
+        // genau an der Grenze geht
+        let res = put(Body::from(vec![1u8; 16]), Some(16)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        // angekündigt zu gross: sofort 413
+        let res = put(Body::from(vec![0u8; 32]), Some(32)).await.unwrap();
         assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
         let bytes = axum::body::to_bytes(res.into_body(), 1024).await.unwrap();
         let body: ErrorBody = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(body.error.code, "payload_too_large");
+        // ohne Content-Length (Strom) erst beim Lesen erkannt; die bestehende Datei bleibt
+        let chunks =
+            futures_util::stream::iter([Ok::<_, io::Error>(vec![0u8; 10]), Ok(vec![0u8; 10])]);
+        let res = put(Body::from_stream(chunks), None).await.unwrap();
+        assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(store.entry("gross.bin").unwrap().size, 16);
     }
 
     #[tokio::test]
@@ -655,7 +724,7 @@ mod tests {
                 .write(name, b"<script>alert(1)</script>", None)
                 .unwrap();
         }
-        let app = router(s.clone(), 1024);
+        let app = router(s.clone());
 
         let req = Request::get("/api/files/content?path=t.txt")
             .header(header::COOKIE, &cookie)
@@ -741,7 +810,7 @@ mod tests {
         let web = dir.join("dist");
         std::fs::create_dir_all(&web).unwrap();
         std::fs::write(web.join("index.html"), "<!doctype html>app").unwrap();
-        let app = with_web(router(state("web-ui"), 1024), &web);
+        let app = with_web(router(state("web-ui")), &web);
 
         let get = |uri: &str| Request::get(uri).body(Body::empty()).unwrap();
         let res = app.clone().oneshot(get("/verwaltung")).await.unwrap();

@@ -81,11 +81,14 @@ export interface paths {
             };
         };
         /**
-         * Datei schreiben (bis 100 MB am Stück), alte Fassung wird Version
+         * Datei schreiben (bis `max_upload_bytes` aus GET /me), alte Fassung wird Version
          * @description Ohne `if_match` nur Neuanlage; existiert der Pfad schon → 409 `conflict`.
          *     Mit `if_match` nur Überschreiben genau dieser Fassung, sonst 412 `precondition_failed`.
          *     Der Elternordner muss existieren, sonst 404 `not_found` (anlegen mit POST /folders).
-         *     Grosse Dateien kommen später über tus (/uploads).
+         *     Der Server schreibt den Körper gestreamt auf die Platte. Grösser als `max_upload_bytes`
+         *     (Standard 50 GB) → 413 `payload_too_large`, mit Content-Length schon vor dem Hochladen.
+         *     Bricht der Upload ab, bleibt die bisherige Fassung unverändert.
+         *     Über Cloudflare (öffentliche Adresse, später) gelten höchstens 100 MB je Anfrage; dafür kommt tus (/uploads).
          */
         put: {
             parameters: {
@@ -2129,6 +2132,8 @@ export interface components {
             is_admin: boolean;
             used_bytes: number;
             quota_bytes?: number | null;
+            /** @description Grösste Datei für PUT /files; Clients warnen vorab statt nach dem Hochladen. */
+            max_upload_bytes: number;
             /**
              * @description Womit diese Anfrage angemeldet ist: Web-Sitzung oder Token mit `kind` mcp/device. Der MCP-Server nimmt nur `mcp` an.
              * @enum {string}

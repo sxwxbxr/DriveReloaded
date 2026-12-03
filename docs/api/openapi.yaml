@@ -64,12 +64,15 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     put:
       x-status: implemented
-      summary: Datei schreiben (bis 100 MB am Stück), alte Fassung wird Version
+      summary: Datei schreiben (bis `max_upload_bytes` aus GET /me), alte Fassung wird Version
       description: |
         Ohne `if_match` nur Neuanlage; existiert der Pfad schon → 409 `conflict`.
         Mit `if_match` nur Überschreiben genau dieser Fassung, sonst 412 `precondition_failed`.
         Der Elternordner muss existieren, sonst 404 `not_found` (anlegen mit POST /folders).
-        Grosse Dateien kommen später über tus (/uploads).
+        Der Server schreibt den Körper gestreamt auf die Platte. Grösser als `max_upload_bytes`
+        (Standard 50 GB) → 413 `payload_too_large`, mit Content-Length schon vor dem Hochladen.
+        Bricht der Upload ab, bleibt die bisherige Fassung unverändert.
+        Über Cloudflare (öffentliche Adresse, später) gelten höchstens 100 MB je Anfrage; dafür kommt tus (/uploads).
       parameters:
         - $ref: "#/components/parameters/Path"
         - $ref: "#/components/parameters/IfMatch"
@@ -986,13 +989,14 @@ components:
 
     Me:
       type: object
-      required: [id, name, is_admin, used_bytes, auth]
+      required: [id, name, is_admin, used_bytes, max_upload_bytes, auth]
       properties:
         id: { type: string }
         name: { type: string }
         is_admin: { type: boolean }
         used_bytes: { type: integer }
         quota_bytes: { type: [integer, "null"] }
+        max_upload_bytes: { type: integer, description: "Grösste Datei für PUT /files; Clients warnen vorab statt nach dem Hochladen." }
         auth:
           type: string
           enum: [session, mcp, device]

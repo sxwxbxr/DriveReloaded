@@ -115,7 +115,7 @@ pub async fn require(State(s): Shared, mut req: Request, next: Next) -> ApiResul
 }
 
 /// Antwort von GET /me, auch nach Login und Registrierung.
-pub fn me_body(user: &User) -> Value {
+pub fn me_body(user: &User, max_upload: u64) -> Value {
     json!({
         "id": user.id,
         "name": user.name,
@@ -123,6 +123,7 @@ pub fn me_body(user: &User) -> Value {
         // shortcut: Belegung je Nutzer gibt es erst mit eigener Ablage pro Nutzer, bis dahin 0
         "used_bytes": 0,
         "quota_bytes": user.quota_bytes,
+        "max_upload_bytes": max_upload,
     })
 }
 
@@ -133,8 +134,8 @@ pub fn session_cookie(secret: &str, max_age: i64) -> HeaderValue {
     HeaderValue::from_str(&v).expect("Geheimnis ist base64url, also gültiger Header-Wert")
 }
 
-async fn me(Extension(auth): Extension<Auth>) -> Json<Value> {
-    let mut body = me_body(&auth.user);
+async fn me(State(s): State<Arc<AppState>>, Extension(auth): Extension<Auth>) -> Json<Value> {
+    let mut body = me_body(&auth.user, s.max_upload);
     body["auth"] = match &auth.via {
         Via::Session { .. } => "session",
         Via::Token { kind, .. } => kind.as_str(),
@@ -340,7 +341,7 @@ mod tests {
             if let Some(o) = origin {
                 req = req.header(header::ORIGIN, o);
             }
-            let res = crate::router(s.clone(), 1024)
+            let res = crate::router(s.clone())
                 .oneshot(req.body(Body::from("x")).unwrap())
                 .await
                 .unwrap();
@@ -351,7 +352,7 @@ mod tests {
             .header(header::COOKIE, &cookie)
             .body(Body::empty())
             .unwrap();
-        let res = crate::router(s.clone(), 1024).oneshot(req).await.unwrap();
+        let res = crate::router(s.clone()).oneshot(req).await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);
 
         let me = s
@@ -367,7 +368,7 @@ mod tests {
             .header(header::AUTHORIZATION, format!("Bearer {token}"))
             .body(Body::from("x"))
             .unwrap();
-        let res = crate::router(s.clone(), 1024).oneshot(req).await.unwrap();
+        let res = crate::router(s.clone()).oneshot(req).await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);
     }
 
@@ -388,7 +389,7 @@ mod tests {
             .header(header::ORIGIN, "http://localhost:8080")
             .body(Body::empty())
             .unwrap();
-        let res = crate::router(s.clone(), 1024).oneshot(req).await.unwrap();
+        let res = crate::router(s.clone()).oneshot(req).await.unwrap();
         assert_eq!(res.status(), StatusCode::NO_CONTENT);
         let set = res.headers()[header::SET_COOKIE].to_str().unwrap();
         assert!(
