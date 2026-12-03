@@ -1364,6 +1364,211 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Eigene Passkeys, älteste zuerst */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Passkeys */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Passkey"][];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/passkeys/register/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Weiteren Passkey für das eigene Konto anlegen, Schritt 1
+         * @description Antwort wie bei /invites/{token}/register/start; schon vorhandene Passkeys stehen in `excludeCredentials`.
+         *     Sitzung älter als 5 Minuten → 403 `reauth_required`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /** @description Bezeichnung, z. B. Gerät; leer heisst `Passkey`. */
+                        name?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description WebAuthn-Optionen */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description PublicKeyCredentialCreationOptions für navigator.credentials.create */
+                            options: Record<string, never>;
+                        };
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/passkeys/register/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Weiteren Passkey anlegen, Schritt 2 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description Ergebnis von navigator.credentials.create */
+                        credential: Record<string, never>;
+                    };
+                };
+            };
+            responses: {
+                /** @description Angelegt */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Passkey"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/passkeys/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Passkey entfernen
+         * @description Beendet auch alle Sitzungen, die mit diesem Passkey angemeldet wurden (verlorenes Gerät).
+         *     Der letzte Passkey eines Kontos lässt sich nicht entfernen (409 `conflict`), sonst käme niemand mehr hinein.
+         *     Sitzung älter als 5 Minuten → 403 `reauth_required`.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Entfernt */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        /** Passkey umbenennen */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        name: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Umbenannt */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Passkey"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        trace?: never;
+    };
     "/.well-known/oauth-authorization-server": {
         parameters: {
             query?: never;
@@ -2128,11 +2333,12 @@ export interface components {
          * @description Neue Codes können dazukommen; unbekannte wie `internal` behandeln.
          * @enum {string}
          */
-        ErrorCode: "invalid_input" | "unauthorized" | "forbidden" | "vault_locked" | "not_found" | "conflict" | "cursor_expired" | "gone" | "precondition_failed" | "payload_too_large" | "insufficient_storage" | "internal" | "maintenance";
+        ErrorCode: "invalid_input" | "unauthorized" | "forbidden" | "vault_locked" | "reauth_required" | "not_found" | "conflict" | "cursor_expired" | "gone" | "precondition_failed" | "payload_too_large" | "insufficient_storage" | "internal" | "maintenance";
         Me: {
             id: string;
             name: string;
             is_admin: boolean;
+            /** @description Belegung der eigenen Ablage (ohne Papierkorb und Versionen). */
             used_bytes: number;
             quota_bytes?: number | null;
             /** @description Grösste Datei für PUT /files; Clients warnen vorab statt nach dem Hochladen. */
@@ -2263,6 +2469,11 @@ export interface components {
             device?: string | null;
             created_at: number;
             last_seen_at: number;
+        };
+        Passkey: {
+            id: string;
+            name: string;
+            created_at: number;
         };
         AdminStatus: {
             uptime_secs: number;
