@@ -1,6 +1,7 @@
 //! Anmeldung an der API: Sitzungs-Cookie (Web) oder Bearer-Token (MCP, Sync).
 //! `require` steht vor jeder Route ausser /health, /auth/* und /invites/*; Handler bekommen `Auth` als Extension.
 
+use std::io;
 use std::sync::Arc;
 
 use axum::extract::rejection::JsonRejection;
@@ -54,7 +55,7 @@ pub fn not_in_maintenance(s: &AppState) -> ApiResult<()> {
     Ok(())
 }
 
-fn error(status: StatusCode, code: &'static str, message: &str) -> ApiError {
+pub(crate) fn error(status: StatusCode, code: &'static str, message: &str) -> ApiError {
     ApiError {
         status,
         code,
@@ -101,6 +102,7 @@ pub async fn require(State(s): Shared, mut req: Request, next: Next) -> ApiResul
     let session_only = [
         "/api/tokens",
         "/api/sessions",
+        "/api/me/passkeys",
         "/api/auth/",
         "/api/oauth/",
         // Ein Token (etwa per Prompt-Injection im MCP) darf keine Daten an andere Konten freigeben.
@@ -129,7 +131,7 @@ pub fn me_body(user: &User, max_upload: u64) -> Value {
         "id": user.id,
         "name": user.name,
         "is_admin": user.is_admin,
-        // shortcut: Belegung je Nutzer gibt es erst mit eigener Ablage pro Nutzer, bis dahin 0
+        // Die echte Belegung rechnet nur GET /me aus (läuft die Ablage ab); nach dem Anmelden holt das Web ohnehin /me
         "used_bytes": 0,
         "quota_bytes": user.quota_bytes,
         "max_upload_bytes": max_upload,
@@ -143,14 +145,23 @@ pub fn session_cookie(secret: &str, max_age: i64) -> HeaderValue {
     HeaderValue::from_str(&v).expect("Geheimnis ist base64url, also gültiger Header-Wert")
 }
 
-async fn me(State(s): State<Arc<AppState>>, Extension(auth): Extension<Auth>) -> Json<Value> {
+async fn me(
+    State(s): State<Arc<AppState>>,
+    Extension(auth): Extension<Auth>,
+) -> ApiResult<Json<Value>> {
     let mut body = me_body(&auth.user, s.max_upload);
+    let files = s.store_for(&auth.user.id)?.files.clone();
+    // shortcut: läuft bei jedem GET /me die ganze Ablage ab; bei sehr vielen Dateien die Belegung im Store mitführen
+    body["used_bytes"] = tokio::task::spawn_blocking(move || crate::admin::dir_size(&files))
+        .await
+        .map_err(io::Error::other)?
+        .into();
     body["auth"] = match &auth.via {
         Via::Session { .. } => "session",
         Via::Token { kind, .. } => kind.as_str(),
     }
     .into();
-    Json(body)
+    Ok(Json(body))
 }
 
 async fn logout(State(s): Shared, Extension(auth): Extension<Auth>) -> ApiResult<Response> {
@@ -164,11 +175,21 @@ async fn logout(State(s): Shared, Extension(auth): Extension<Auth>) -> ApiResult
         .into_response())
 }
 
-async fn sessions(
-    State(s): Shared,
-    Extension(auth): Extension<Auth>,
-) -> ApiResult<Json<Vec<Session>>> {
-    Ok(Json(s.accounts.sessions(&auth)?))
+async fn sessions(State(s): Shared, Extension(auth): Extension<Auth>) -> ApiResult<Json<Value>> {
+    let current = match &auth.via {
+        Via::Session { id } => Some(id.as_str()),
+        Via::Token { .. } => None,
+    };
+    let list = s
+        .accounts
+        .sessions(&auth)?
+        .into_iter()
+        .map(|session: Session| {
+            let mut v = json!(session);
+            v["current"] = (Some(session.id.as_str()) == current).into();
+            v
+        });
+    Ok(Json(list.collect()))
 }
 
 async fn delete_session(
@@ -228,6 +249,35 @@ mod tests {
     use crate::tests::{call, state};
     use axum::body::Body;
     use axum::http::Request;
+
+    #[tokio::test]
+    async fn sessions_mark_the_current_one_and_me_counts_used_bytes() {
+        let s = state("profil-sitzungen");
+        let cookie = test_login(&s, "anna", false);
+        let (id, _) = s.accounts.users().unwrap().remove(0);
+        s.accounts.create_session(&id, "web", None).unwrap();
+        let get = |uri: &str| {
+            Request::get(uri)
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap()
+        };
+        let (_, body) = call(&s, get("/api/sessions")).await;
+        let current: Vec<bool> = body
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["current"].as_bool().unwrap())
+            .collect();
+        assert_eq!(current.iter().filter(|c| **c).count(), 1, "{body}");
+        assert_eq!(current.len(), 2);
+
+        s.store_for(&id)
+            .unwrap()
+            .write("a.txt", b"12345", None)
+            .unwrap();
+        assert_eq!(call(&s, get("/api/me")).await.1["used_bytes"], 5);
+    }
 
     #[tokio::test]
     async fn without_login_everything_but_health_is_401() {
