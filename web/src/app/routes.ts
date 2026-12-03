@@ -12,6 +12,7 @@ export type SectionId = keyof typeof ROUTES
 
 export const ADMIN_ROUTE = '/verwaltung'
 export const LOGIN_ROUTE = '/anmelden'
+export const OAUTH_CONSENT_ROUTE = '/oauth/zustimmung'
 export const ACCESS_ROUTE = '/zugaenge'
 /** Muss zur Einladungs-URL des Servers passen: `/einladung/{token}`. */
 export const INVITE_ROUTE = '/einladung/:token'
