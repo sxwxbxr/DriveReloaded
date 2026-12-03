@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { renderApp } from '../../test/renderApp'
 
 const rowOf = async (name: string) => (await screen.findByRole('button', { name })).closest('tr')!
@@ -119,6 +119,25 @@ describe('Nutzerseite', () => {
     const dialog = await screen.findByRole('dialog', { name: '„Notizen.txt“ ist schon vorhanden' })
     await userEvent.click(within(dialog).getByRole('button', { name: 'Beide behalten' }))
     expect(await screen.findByText('Notizen (2).txt', {}, { timeout: 3000 })).toBeInTheDocument()
+  })
+
+  it('opens with a single tap on touch screens', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }))
+    try {
+      renderApp()
+      await userEvent.click(await screen.findByRole('button', { name: 'Notizen.txt' }))
+      expect(screen.getByRole('dialog', { name: 'Notizen.txt' })).toBeInTheDocument()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('offers the actions menu on grid tiles', async () => {
+    renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Raster' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Aktionen für Notizen.txt' }))
+    expect(screen.getByRole('menu', { name: 'Aktionen für Notizen.txt' })).toBeInTheDocument()
+    localStorage.clear()
   })
 
   it('uploads files dropped onto the file area into the open folder', async () => {
