@@ -4,14 +4,16 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use axum::body::Bytes;
-use axum::extract::rejection::BytesRejection;
+use axum::extract::Request;
+use axum::extract::rejection::{BytesRejection, JsonRejection};
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tower_http::services::ServeFile;
 
 use drivereloaded_core::fs;
 use drivereloaded_core::store::{self, Store};
@@ -54,6 +56,9 @@ fn router(state: Arc<AppState>, body_limit: usize) -> Router {
             get(list_files).put(put_file).delete(delete_file),
         )
         .route("/api/files/meta", get(file_meta))
+        .route("/api/files/content", get(download))
+        .route("/api/files/move", post(move_entry))
+        .route("/api/folders", post(create_folder))
         .route("/api/trash", get(list_trash))
         .route("/api/trash/{id}/restore", post(restore))
         .route("/api/versions", get(versions))
@@ -99,6 +104,67 @@ async fn put_file(
         &body,
         q.if_match.as_deref(),
     )?))
+}
+
+/// Inhalt mit Range-Unterstützung (tower-http), dazu ETag = rev und, wenn bekannt, die BLAKE3-Summe.
+async fn download(
+    State(s): Shared,
+    Query(q): Query<PathQuery>,
+    req: Request,
+) -> ApiResult<Response> {
+    let entry = s.store.entry(&q.path)?;
+    if entry.is_dir {
+        return Err(io::Error::new(
+            io::ErrorKind::IsADirectory,
+            "Ordner lassen sich nicht herunterladen",
+        )
+        .into());
+    }
+    let abs = fs::resolve(&s.store.files, &q.path)?;
+    let mut res = ServeFile::new(abs)
+        .try_call(req)
+        .await?
+        .map(axum::body::Body::new);
+    let headers = res.headers_mut();
+    if let Ok(etag) = HeaderValue::from_str(&format!("\"{}\"", entry.rev)) {
+        headers.insert(header::ETAG, etag);
+    }
+    if let Some(hash) = entry.blake3.and_then(|h| HeaderValue::from_str(&h).ok()) {
+        headers.insert("x-content-blake3", hash);
+    }
+    Ok(res)
+}
+
+#[derive(Deserialize)]
+struct MoveBody {
+    from: String,
+    to: String,
+    if_match: Option<String>,
+}
+
+async fn move_entry(
+    State(s): Shared,
+    body: Result<Json<MoveBody>, JsonRejection>,
+) -> ApiResult<Json<fs::Entry>> {
+    let Json(b) = body?;
+    Ok(Json(s.store.rename(
+        &b.from,
+        &b.to,
+        b.if_match.as_deref(),
+    )?))
+}
+
+#[derive(Deserialize)]
+struct FolderBody {
+    path: String,
+}
+
+async fn create_folder(
+    State(s): Shared,
+    body: Result<Json<FolderBody>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<fs::Entry>)> {
+    let Json(b) = body?;
+    Ok((StatusCode::CREATED, Json(s.store.create_folder(&b.path)?)))
 }
 
 async fn file_meta(State(s): Shared, Query(q): Query<PathQuery>) -> ApiResult<Json<fs::Entry>> {
@@ -188,6 +254,16 @@ impl From<BytesRejection> for ApiError {
     }
 }
 
+impl From<JsonRejection> for ApiError {
+    fn from(r: JsonRejection) -> Self {
+        Self {
+            status: r.status(),
+            code: "invalid_input",
+            message: r.body_text(),
+        }
+    }
+}
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         (self.status, Json(ErrorBody::new(self.code, self.message))).into_response()
@@ -218,6 +294,56 @@ mod tests {
         let bytes = axum::body::to_bytes(res.into_body(), 1024).await.unwrap();
         let body: ErrorBody = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(body.error.code, "payload_too_large");
+    }
+
+    #[tokio::test]
+    async fn download_supports_range_etag_and_blake3() {
+        use axum::body::Body;
+        use tower::ServiceExt;
+
+        let dir = std::env::temp_dir().join(format!("dr-server-dl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::open(&dir).unwrap();
+        let e = store.write("t.txt", b"0123456789", None).unwrap();
+        let app = router(
+            Arc::new(AppState {
+                store,
+                started: Instant::now(),
+            }),
+            1024,
+        );
+
+        let req = Request::get("/api/files/content?path=t.txt")
+            .header(header::RANGE, "bytes=2-4")
+            .body(Body::empty())
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(
+            res.headers()[header::ETAG],
+            format!("\"{}\"", e.rev).as_str()
+        );
+        assert_eq!(
+            res.headers()["x-content-blake3"],
+            e.blake3.unwrap().as_str()
+        );
+        let bytes = axum::body::to_bytes(res.into_body(), 1024).await.unwrap();
+        assert_eq!(&bytes[..], b"234");
+
+        let req = Request::post("/api/folders")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from("{kaputt"))
+            .unwrap();
+        let res = app.oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        let bytes = axum::body::to_bytes(res.into_body(), 1024).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<ErrorBody>(&bytes)
+                .unwrap()
+                .error
+                .code,
+            "invalid_input"
+        );
     }
 
     #[test]

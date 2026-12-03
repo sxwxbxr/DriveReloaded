@@ -96,7 +96,7 @@ paths:
 
   /files/content:
     get:
-      x-status: planned
+      x-status: implemented
       summary: Dateiinhalt herunterladen, mit Range-Unterstützung
       description: |
         Taugt direkt als Download-URL. Antwort setzt ETag = rev, Content-Type = mime und, wenn
@@ -124,9 +124,9 @@ paths:
 
   /files/move:
     post:
-      x-status: planned
+      x-status: implemented
       summary: Verschieben oder umbenennen (Datei oder Ordner)
-      description: Ziel belegt → 409 `conflict`. id bleibt gleich, rev wird neu.
+      description: Ziel belegt → 409 `conflict`. id, blake3 und Versionen wandern mit, rev bleibt (Inhalt unverändert). `@`/`~` auf oberster Ebene als Ziel → 400.
       requestBody:
         required: true
         content:
@@ -147,7 +147,7 @@ paths:
 
   /folders:
     post:
-      x-status: planned
+      x-status: implemented
       summary: Ordner anlegen (Elternordner muss existieren)
       requestBody:
         required: true
@@ -617,7 +617,7 @@ components:
         modified: { type: integer }
         rev: { type: string, description: "Undurchsichtig; neu bei jeder Inhaltsänderung" }
         mime: { type: [string, "null"], description: "null bei Ordnern" }
-        blake3: { type: [string, "null"], description: "BLAKE3 des Inhalts (Hex). null bei Ordnern und solange noch nicht berechnet (z. B. Datei kam über Samba). (planned)" }
+        blake3: { type: [string, "null"], description: "BLAKE3 des Inhalts (Hex). null bei Ordnern und solange noch nicht berechnet (z. B. Datei kam über Samba)." }
         vault: { type: boolean, description: "Liegt im Tresor. (planned)" }
     TrashEntry:
       type: object

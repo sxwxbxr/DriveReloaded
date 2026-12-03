@@ -251,7 +251,7 @@ export interface paths {
         put?: never;
         /**
          * Verschieben oder umbenennen (Datei oder Ordner)
-         * @description Ziel belegt → 409 `conflict`. id bleibt gleich, rev wird neu.
+         * @description Ziel belegt → 409 `conflict`. id, blake3 und Versionen wandern mit, rev bleibt (Inhalt unverändert). `@`/`~` auf oberster Ebene als Ziel → 400.
          */
         post: {
             parameters: {
@@ -1352,7 +1352,7 @@ export interface components {
             rev: string;
             /** @description null bei Ordnern */
             mime: string | null;
-            /** @description BLAKE3 des Inhalts (Hex). null bei Ordnern und solange noch nicht berechnet (z. B. Datei kam über Samba). (planned) */
+            /** @description BLAKE3 des Inhalts (Hex). null bei Ordnern und solange noch nicht berechnet (z. B. Datei kam über Samba). */
             blake3?: string | null;
             /** @description Liegt im Tresor. (planned) */
             vault?: boolean;
