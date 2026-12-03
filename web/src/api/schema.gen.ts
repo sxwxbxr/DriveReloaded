@@ -1361,10 +1361,12 @@ export interface paths {
         put?: never;
         /**
          * Client registrieren (Dynamic Client Registration, RFC 7591), nur öffentliche Clients
-         * @description Offen ohne Anmeldung, aber begrenzt: höchstens 100 registrierte Clients, darüber 400
-         *     `invalid_client_metadata`. Clients, die 30 Tage nach der Registrierung nie ein Token bekommen
-         *     haben, verfallen. `redirect_uris` nur `https://…` oder Loopback (`http://127.0.0.1:<port>/…`,
-         *     `http://localhost:<port>/…`), sonst 400 `invalid_redirect_uri`.
+         * @description Offen ohne Anmeldung und zustandslos: die `client_id` ist die kodierte Registrierung
+         *     (Name und redirect_uris), der Server speichert nichts. Darum gibt es weder eine Höchstzahl
+         *     noch einen Verfall von Clients.
+         *     Erlaubte `redirect_uris`: genau `https://claude.ai/api/mcp/auth_callback` sowie
+         *     `http://localhost:<port>/callback` und `http://127.0.0.1:<port>/callback` mit beliebigem Port;
+         *     alles andere 400 `invalid_redirect_uri`.
          */
         post: {
             parameters: {
@@ -1486,7 +1488,8 @@ export interface paths {
          *     `code_challenge` passen (S256), `redirect_uri` und `resource` wie bei /oauth/authorize.
          *     `refresh_token`: rotiert, jedes Refresh-Token gilt genau einmal. Kommt das direkt vorherige
          *     (eben ersetzte) Refresh-Token erneut, sind Access- und Refresh-Token dieser Freigabe widerrufen;
-         *     ältere verbrauchte Refresh-Tokens geben nur 400 `invalid_grant`.
+         *     ältere verbrauchte Refresh-Tokens geben nur 400 `invalid_grant`. Ein Refresh-Token verfällt
+         *     nach 30 Tagen ohne Erneuerung.
          *     Abgelaufene Access-Tokens und verbrauchte oder widerrufene Refresh-Tokens räumt der Server auf.
          */
         post: {
