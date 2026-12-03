@@ -146,6 +146,8 @@ impl StateDb {
                     "INSERT OR REPLACE INTO remote_pending (path, rev, hash, size)
                      SELECT ?1, NULL, NULL, NULL
                      UNION SELECT path, NULL, NULL, NULL FROM synced
+                           WHERE substr(path, 1, length(?1) + 1) = ?1 || '/'
+                     UNION SELECT path, NULL, NULL, NULL FROM remote_pending
                            WHERE substr(path, 1, length(?1) + 1) = ?1 || '/'",
                     [path.as_str()],
                 )?,
@@ -330,6 +332,22 @@ mod tests {
                 path("Ordner/a.txt")
             ]
         );
+    }
+
+    #[test]
+    fn deleting_a_folder_overrides_pending_files_below_it() {
+        let mut db = StateDb::open_in_memory().unwrap();
+        let changes = RemoteChanges {
+            cursor: 2,
+            changes: vec![
+                upsert("Ordner/neu.txt", "1"),
+                RemoteChange::Delete(path("Ordner")),
+            ],
+            is_full_listing: false,
+        };
+        db.store_remote_changes(&changes).unwrap();
+
+        assert_eq!(db.pending_remote().unwrap()[&path("Ordner/neu.txt")], None);
     }
 
     #[test]
