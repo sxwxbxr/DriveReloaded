@@ -214,6 +214,7 @@ fn error_from_code(code: &str, server_error: bool) -> RemoteError {
         "not_found" => RemoteError::NotFound,
         "cursor_expired" => RemoteError::CursorExpired,
         "unauthorized" => RemoteError::Unauthorized,
+        "payload_too_large" => RemoteError::TooLarge,
         "maintenance" | "internal" => RemoteError::Unavailable(code.to_owned()),
         _ if server_error => RemoteError::Unavailable(code.to_owned()),
         _ => RemoteError::Rejected(code.to_owned()),

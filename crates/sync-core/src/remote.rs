@@ -72,6 +72,9 @@ pub enum RemoteError {
     /// Das Geräte-Token fehlt, ist ungültig oder widerrufen (HTTP 401).
     #[error("Geräte-Token ungültig oder widerrufen")]
     Unauthorized,
+    /// Die Datei überschreitet die Upload-Grenze des Servers (HTTP 413).
+    #[error("Datei zu gross für den Server")]
+    TooLarge,
     /// Der Server lehnt die Anfrage ab (Fehlercode aus dem API-Vertrag, z. B.
     /// `forbidden`). Erneutes Versuchen hilft erst nach einer Änderung.
     #[error("Server lehnt ab: {0}")]
