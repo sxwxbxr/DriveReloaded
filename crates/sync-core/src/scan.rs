@@ -71,13 +71,23 @@ pub fn scan(
                 pending_dirs.push(entry.path());
             } else if file_type.is_file() {
                 let path = SyncPath::from_local(root, &entry.path())?;
-                let stat = FileStat::of(&entry.metadata()?)?;
-                let reusable = known.get(&path).filter(|k| {
-                    k.size == stat.size && k.mtime_ns == stat.mtime_ns && stat.mtime_ns < racy_after
-                });
-                let hash = match reusable {
-                    Some(known) => known.hash,
-                    None => ContentHash::of_file(&entry.path())?,
+                let metadata = entry.metadata()?;
+                let stat = FileStat::of(&metadata)?;
+                let hash = match hash_source(
+                    is_online_only(&metadata),
+                    known.get(&path),
+                    stat,
+                    racy_after,
+                ) {
+                    HashSource::Known(hash) => hash,
+                    HashSource::Read => ContentHash::of_file(&entry.path())?,
+                    HashSource::Hydrate => match ContentHash::of_file(&entry.path()) {
+                        Ok(hash) => hash,
+                        Err(error) => {
+                            tracing::warn!(%path, %error, "nur online und nicht abrufbar, übersprungen");
+                            continue;
+                        }
+                    },
                 };
                 files.insert(
                     path,
@@ -91,6 +101,59 @@ pub fn scan(
         }
     }
     Ok(files)
+}
+
+enum HashSource {
+    Known(ContentHash),
+    Read,
+    /// Lesen lädt den Inhalt herunter; scheitert das, wird die Datei übergangen.
+    Hydrate,
+}
+
+/// Woher die Prüfsumme kommt. Eine Datei, deren Inhalt nur online liegt
+/// (Platzhalter von „Dateien bei Bedarf“), wird nie gelesen, weil Lesen sie
+/// herunterladen würde: Ist sie bekannt, gilt sie als unverändert. Eine
+/// unbekannte (etwa lokal umbenannte) wird abgerufen und gelesen, sonst
+/// fehlte sie beim Hochladen, während der alte Pfad als gelöscht gilt.
+fn hash_source(
+    online_only: bool,
+    known: Option<&SyncedFile>,
+    stat: FileStat,
+    racy_after: i64,
+) -> HashSource {
+    match known {
+        Some(known) if online_only => HashSource::Known(known.hash),
+        None if online_only => HashSource::Hydrate,
+        Some(known)
+            if known.size == stat.size
+                && known.mtime_ns == stat.mtime_ns
+                && stat.mtime_ns < racy_after =>
+        {
+            HashSource::Known(known.hash)
+        }
+        _ => HashSource::Read,
+    }
+}
+
+#[cfg(windows)]
+fn is_online_only(metadata: &Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_OFFLINE: u32 = 0x1000;
+    const FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS: u32 = 0x0040_0000;
+    metadata.file_attributes() & (FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS)
+        != 0
+}
+
+#[cfg(target_os = "macos")]
+fn is_online_only(metadata: &Metadata) -> bool {
+    use std::os::macos::fs::MetadataExt;
+    const SF_DATALESS: u32 = 0x4000_0000;
+    metadata.st_flags() & SF_DATALESS != 0
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn is_online_only(_metadata: &Metadata) -> bool {
+    false
 }
 
 fn to_nanos(time: SystemTime) -> i64 {
@@ -184,5 +247,32 @@ mod tests {
         let files = scan(dir.path(), &known).unwrap();
 
         assert_eq!(files[&path("a.txt")].hash, ContentHash::of_bytes(b"neu"));
+    }
+
+    #[test]
+    fn online_only_files_are_never_read() {
+        let known = SyncedFile {
+            path: path("a.txt"),
+            rev: Revision("r1".into()),
+            hash: ContentHash::of_bytes(b"x"),
+            size: 1,
+            mtime_ns: 5,
+        };
+        let changed = FileStat {
+            size: 99,
+            mtime_ns: 7,
+        };
+        assert!(matches!(
+            hash_source(true, Some(&known), changed, i64::MAX),
+            HashSource::Known(h) if h == known.hash
+        ));
+        assert!(matches!(
+            hash_source(true, None, changed, i64::MAX),
+            HashSource::Hydrate
+        ));
+        assert!(matches!(
+            hash_source(false, Some(&known), changed, i64::MAX),
+            HashSource::Read
+        ));
     }
 }
