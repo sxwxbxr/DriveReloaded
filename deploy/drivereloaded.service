@@ -7,9 +7,9 @@ RequiresMountsFor=/mnt/media
 
 [Service]
 User=drivereloaded
-# Gruppe media wie die übrigen Ordner auf der Platte: swbr sieht und ändert die Dateien auch über Samba
-Group=media
-UMask=0002
+# Eigene Gruppe, nicht media: Samba-Rechner (als swbr) sehen die Ablage nicht
+Group=drivereloaded
+UMask=0077
 Environment=DR_DATA_DIR=/mnt/media/drive
 # Nur lokal; nach aussen (HTTPS im Tailnet) über `tailscale serve`, Passkeys brauchen HTTPS
 Environment=DR_BIND=127.0.0.1:8080
