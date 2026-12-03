@@ -1,7 +1,7 @@
 import { joinPath, parentOf } from '../../shared/lib/paths'
 import type { DriveApi } from '../DriveApi'
 import type { components } from '../schema.gen'
-import { ApiError, type Account, type DriveEntry, type EntryId, type TrashedEntry, type UploadProgress } from '../types'
+import { ApiError, type Account, type DriveEntry, type EntryId, type TokenScope, type TrashedEntry, type UploadProgress } from '../types'
 import { apiUrl, errorFromBody, requestJson } from './request'
 
 type WireEntry = components['schemas']['Entry']
@@ -44,6 +44,11 @@ export class HttpDriveApi implements DriveApi {
 
   async listVault() {
     return (await requestJson<WireArea[]>('GET', apiUrl('/vaults'))).map(toArea)
+  }
+
+  async share(entry: DriveEntry, user: string, permission: TokenScope) {
+    const { id } = await requestJson<{ id: string }>('POST', apiUrl('/shares'), { path: entry.path, user, permission })
+    return id
   }
 
   async createFolder(parentPath: string, name: string) {

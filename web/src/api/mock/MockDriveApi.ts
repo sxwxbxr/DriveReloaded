@@ -1,6 +1,6 @@
 import { freeName, isValidName, joinPath, parentOf } from '../../shared/lib/paths'
 import type { DriveApi } from '../DriveApi'
-import { ApiError, type DriveEntry, type EntryId, type TrashedEntry, type UploadProgress } from '../types'
+import { ApiError, type DriveEntry, type EntryId, type TokenScope, type TrashedEntry, type UploadProgress } from '../types'
 import { ACCOUNT_FIXTURE, driveFixture, libraryFixture } from './fixtures'
 
 export interface MockOptions {
@@ -18,6 +18,7 @@ interface TrashRecord {
 
 const LIST_LIMIT = 50
 const UPLOAD_STEPS = 8
+const MOCK_USERS = ['Mia', 'Jonas']
 
 /** Hält Daten im Speicher und verhält sich wie im API-Vertrag beschrieben, inklusive Fehlercodes. */
 export class MockDriveApi implements DriveApi {
@@ -85,6 +86,20 @@ export class MockDriveApi implements DriveApi {
 
   listVault() {
     return this.respond((): DriveEntry[] => [])
+  }
+
+  /** Freigaben im Mock; „Mia“ und „Jonas“ gibt es, alle anderen Namen nicht. */
+  readonly shares: { id: string; path: string; user: string; permission: TokenScope }[] = []
+
+  share(entry: DriveEntry, user: string, permission: TokenScope) {
+    return this.respond(() => {
+      const current = this.current(entry)
+      if (current.vault) throw new ApiError('vault_locked', 'Tresor nicht teilbar')
+      if (!MOCK_USERS.includes(user.trim())) throw new ApiError('not_found', `Nutzer ${user} fehlt`)
+      const id = `s${this.nextId++}`
+      this.shares.push({ id, path: current.path, user: user.trim(), permission })
+      return id
+    })
   }
 
   createFolder(parentPath: string, name: string) {

@@ -1,4 +1,4 @@
-import type { Account, DriveEntry, EntryId, TrashedEntry, UploadProgress } from './types'
+import type { Account, DriveEntry, EntryId, TokenScope, TrashedEntry, UploadProgress } from './types'
 
 /**
  * Alles, was die Nutzerseite vom Server braucht. Die Oberfläche kennt nur diese
@@ -34,6 +34,8 @@ export interface DriveApi {
   restore(trashId: EntryId): Promise<string>
   /** PUT /files; ohne `ifMatch` nur Neuanlage, mit der rev der vorhandenen Datei Überschreiben */
   upload(parentPath: string, file: File, onProgress?: (progress: UploadProgress) => void, ifMatch?: string): Promise<DriveEntry>
+  /** POST /shares mit dem Nutzernamen; liefert die id der Freigabe */
+  share(entry: DriveEntry, user: string, permission: TokenScope): Promise<string>
   /** GET /files/content, taugt direkt als Download-Link */
   contentUrl(entry: DriveEntry): string
 }
