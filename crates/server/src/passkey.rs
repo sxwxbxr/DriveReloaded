@@ -249,7 +249,12 @@ async fn delete_passkey(
 /// Erster Start ohne Konto: Admin-Einladung (24 h), die `main` ins Log schreibt; nur wer den Pi bedient, sieht sie.
 /// Liegt schon eine offene Admin-Einladung vor, steht ihr Link vom früheren Start im Journal; kein neuer bei jedem Neustart.
 pub fn bootstrap_admin(s: &AppState) -> io::Result<Option<String>> {
-    if s.accounts.user_count()? > 0 || s.accounts.has_open_admin_invite()? {
+    if s.accounts.user_count()? > 0 {
+        // Reste aus der Zeit vor diesem Update, als jeder Neustart eine neue anlegte
+        s.accounts.revoke_bootstrap_invites()?;
+        return Ok(None);
+    }
+    if s.accounts.has_open_admin_invite()? {
         return Ok(None);
     }
     admin_invite(&s.accounts, &s.origin).map(Some)

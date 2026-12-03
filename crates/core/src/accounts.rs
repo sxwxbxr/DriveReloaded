@@ -62,6 +62,7 @@ pub struct Invite {
     pub id: String,
     pub name: Option<String>,
     pub quota_bytes: Option<i64>,
+    pub is_admin: bool,
     pub created_at: i64,
     pub expires_at: i64,
 }
@@ -180,6 +181,17 @@ fn insert_user(db: &Connection, user: &User) -> io::Result<()> {
     }
 }
 
+/// Automatische Admin-Einladungen entstehen nur, solange es kein Konto gibt: offene Admin-Einladungen
+/// von vor dem ersten Konto werden widerrufen, damit kein zweiter Weg zum Admin offen bleibt.
+fn revoke_bootstrap_invites(db: &Connection) -> io::Result<usize> {
+    db.execute(
+        "UPDATE invites SET used_at = ?1 WHERE is_admin = 1 AND used_at IS NULL
+         AND created_at <= (SELECT MIN(created_at) FROM users)",
+        [now()],
+    )
+    .map_err(db_err)
+}
+
 /// Einladung samt is_admin, nur solange offen.
 fn open_invite(db: &Connection, secret: &str) -> io::Result<(Invite, bool)> {
     let row = db
@@ -192,6 +204,7 @@ fn open_invite(db: &Connection, secret: &str) -> io::Result<(Invite, bool)> {
                         id: r.get(0)?,
                         name: r.get(1)?,
                         quota_bytes: r.get(2)?,
+                        is_admin: r.get(5)?,
                         created_at: r.get(3)?,
                         expires_at: r.get(4)?,
                     },
@@ -384,6 +397,7 @@ impl Accounts {
             id: random_id()?,
             name: name.map(str::to_owned),
             quota_bytes,
+            is_admin,
             created_at: now,
             expires_at: now + valid_secs,
         };
@@ -400,6 +414,11 @@ impl Accounts {
     /// Gültige Einladung zum Link-Geheimnis; unbekannt → NotFound, abgelaufen oder eingelöst → [`Gone`].
     pub fn invite(&self, secret: &str) -> io::Result<Invite> {
         open_invite(&*self.lock()?, secret).map(|(invite, _)| invite)
+    }
+
+    /// Widerruft die beim Start ohne Konto erzeugten Admin-Einladungen, sobald es ein Konto gibt.
+    pub fn revoke_bootstrap_invites(&self) -> io::Result<usize> {
+        revoke_bootstrap_invites(&*self.lock()?)
     }
 
     /// Gibt es eine offene Admin-Einladung (nicht abgelaufen, nicht eingelöst)?
@@ -420,7 +439,7 @@ impl Accounts {
         let db = self.lock()?;
         let mut stmt = db
             .prepare(
-                "SELECT id, name, quota_bytes, created_at, expires_at FROM invites
+                "SELECT id, name, quota_bytes, created_at, expires_at, is_admin FROM invites
                  WHERE used_at IS NULL AND expires_at > ?1 ORDER BY created_at DESC",
             )
             .map_err(db_err)?;
@@ -429,6 +448,7 @@ impl Accounts {
                 id: r.get(0)?,
                 name: r.get(1)?,
                 quota_bytes: r.get(2)?,
+                is_admin: r.get(5)?,
                 created_at: r.get(3)?,
                 expires_at: r.get(4)?,
             })
@@ -475,6 +495,7 @@ impl Accounts {
             quota_bytes: invite.quota_bytes,
         };
         insert_user(&tx, &user)?;
+        revoke_bootstrap_invites(&tx)?;
         tx.execute(
             "INSERT INTO passkeys (cred_id, user_id, data, created_at) VALUES (?1, ?2, ?3, ?4)",
             params![cred_id, user.id, passkey, now()],
@@ -715,6 +736,32 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("dr-accounts-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         Accounts::open(&dir).unwrap()
+    }
+
+    #[test]
+    fn first_account_revokes_automatic_admin_invites_but_not_later_ones() {
+        let a = accounts("bootstrap-widerruf");
+        let (first, secret) = a.create_invite(None, None, true, 3600).unwrap();
+        let (stacked, _) = a.create_invite(None, None, true, 3600).unwrap();
+        assert!(first.is_admin && stacked.is_admin);
+        a.lock()
+            .unwrap()
+            .execute("UPDATE invites SET created_at = created_at - 10", [])
+            .unwrap();
+        a.accept_invite(&secret, "u1", "seya", "k1", "{}").unwrap();
+        assert!(
+            a.invites().unwrap().is_empty(),
+            "gestapelte automatische verfallen"
+        );
+
+        // Später per CLI angelegt (nach dem ersten Konto): bleibt auch beim Neustart offen
+        a.lock()
+            .unwrap()
+            .execute("UPDATE users SET created_at = created_at - 10", [])
+            .unwrap();
+        let (later, _) = a.create_invite(None, None, true, 3600).unwrap();
+        assert_eq!(a.revoke_bootstrap_invites().unwrap(), 0);
+        assert_eq!(a.invites().unwrap()[0].id, later.id);
     }
 
     fn add_user(a: &Accounts, id: &str, name: &str, admin: bool) -> Auth {

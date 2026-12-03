@@ -1203,11 +1203,12 @@ components:
         path: { type: string }
     Invite:
       type: object
-      required: [id, created_at, expires_at]
+      required: [id, is_admin, created_at, expires_at]
       properties:
         id: { type: string }
         name: { type: [string, "null"] }
         quota_bytes: { type: [integer, "null"] }
+        is_admin: { type: boolean, description: "Admin-Einladung. Ohne Namen meist die automatische vom ersten Start; sie verfällt, sobald das erste Konto existiert." }
         created_at: { type: integer }
         expires_at: { type: integer }
 
