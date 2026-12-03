@@ -53,6 +53,7 @@ fn router(state: Arc<AppState>, body_limit: usize) -> Router {
             "/api/files",
             get(list_files).put(put_file).delete(delete_file),
         )
+        .route("/api/files/meta", get(file_meta))
         .route("/api/trash", get(list_trash))
         .route("/api/trash/{id}/restore", post(restore))
         .route("/api/versions", get(versions))
@@ -73,6 +74,8 @@ async fn health(State(s): Shared) -> Json<Value> {
 struct PathQuery {
     #[serde(default)]
     path: String,
+    /// Erwartete rev; bei Abweichung 412.
+    if_match: Option<String>,
 }
 
 // shortcut: blockierendes std::fs/SQLite in den Handlern, reicht für wenige Nutzer; bei Last auf spawn_blocking umstellen
@@ -81,26 +84,37 @@ async fn list_files(
     State(s): Shared,
     Query(q): Query<PathQuery>,
 ) -> ApiResult<Json<Vec<fs::Entry>>> {
-    let dir = fs::resolve(&s.store.files, &q.path)?;
-    Ok(Json(fs::list(&dir)?))
+    Ok(Json(s.store.list(&q.path)?))
 }
 
 async fn put_file(
     State(s): Shared,
     Query(q): Query<PathQuery>,
     body: Result<Bytes, BytesRejection>,
-) -> ApiResult<StatusCode> {
+) -> ApiResult<Response> {
     // Ablehnungen von axum (z. B. zu gross) bekämen sonst nicht unser Fehlerformat
     let body = body?;
-    s.store.write(&q.path, &body)?;
-    Ok(StatusCode::NO_CONTENT)
+    // Übergang: Überschreiben ohne if_match geht noch, wird aber angekündigt abgeschaltet (dann 409)
+    let blind_overwrite =
+        q.if_match.is_none() && fs::resolve(&s.store.files, &q.path).is_ok_and(|p| p.is_file());
+    let entry = s.store.write(&q.path, &body, q.if_match.as_deref())?;
+    let mut res = Json(entry).into_response();
+    if blind_overwrite {
+        res.headers_mut()
+            .insert("deprecation", axum::http::HeaderValue::from_static("true"));
+    }
+    Ok(res)
+}
+
+async fn file_meta(State(s): Shared, Query(q): Query<PathQuery>) -> ApiResult<Json<fs::Entry>> {
+    Ok(Json(s.store.entry(&q.path)?))
 }
 
 async fn delete_file(
     State(s): Shared,
     Query(q): Query<PathQuery>,
 ) -> ApiResult<Json<store::TrashEntry>> {
-    Ok(Json(s.store.trash(&q.path)?))
+    Ok(Json(s.store.trash(&q.path, q.if_match.as_deref())?))
 }
 
 async fn list_trash(State(s): Shared) -> ApiResult<Json<Vec<store::TrashEntry>>> {
@@ -129,6 +143,14 @@ struct ApiError {
 
 impl From<io::Error> for ApiError {
     fn from(e: io::Error) -> Self {
+        if store::is_precondition_failed(&e) {
+            let message = e.to_string();
+            return Self {
+                status: StatusCode::PRECONDITION_FAILED,
+                code: "precondition_failed",
+                message,
+            };
+        }
         let (status, code) = match e.kind() {
             io::ErrorKind::NotFound => (StatusCode::NOT_FOUND, "not_found"),
             io::ErrorKind::PermissionDenied => (StatusCode::FORBIDDEN, "forbidden"),

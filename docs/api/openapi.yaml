@@ -52,7 +52,7 @@ paths:
     get:
       x-status: implemented
       summary: Ordnerinhalt, Ordner zuerst, dann Name
-      description: "Heute ohne id/rev/mime/vault; diese Felder kommen (planned)."
+      description: "Heute ohne vault; das Feld kommt mit den Tresoren."
       parameters: [{ $ref: "#/components/parameters/Path" }]
       responses:
         "200":
@@ -65,8 +65,9 @@ paths:
       x-status: implemented
       summary: Datei schreiben (bis 100 MB am Stück), alte Fassung wird Version
       description: |
-        Ohne `if_match` heute: anlegen oder überschreiben. Ab Einführung der rev (planned):
-        ohne `if_match` nur Neuanlage (409 `conflict`, wenn vorhanden), mit `if_match` Überschreiben.
+        Mit `if_match` nur Überschreiben genau dieser Fassung (sonst 412). Ohne `if_match` heute
+        noch Anlegen oder Überschreiben; ein Überschreiben ohne `if_match` trägt den Header
+        `Deprecation: true`. Angekündigt (planned): ohne `if_match` nur Neuanlage, sonst 409 `conflict`.
         Grosse Dateien kommen später über tus (/uploads).
       parameters:
         - $ref: "#/components/parameters/Path"
@@ -76,9 +77,8 @@ paths:
         content:
           application/octet-stream: { schema: { type: string, format: binary } }
       responses:
-        "204": { description: "Geschrieben (heute)" }
         "200":
-          description: "Geschrieben, neuer Stand (planned, ersetzt 204)"
+          description: "Geschrieben, neuer Stand"
           content:
             application/json: { schema: { $ref: "#/components/schemas/Entry" } }
         default: { $ref: "#/components/responses/Error" }
@@ -99,7 +99,9 @@ paths:
     get:
       x-status: planned
       summary: Dateiinhalt herunterladen, mit Range-Unterstützung
-      description: Taugt direkt als Download-URL. Antwort setzt ETag = rev und Content-Type = mime.
+      description: |
+        Taugt direkt als Download-URL. Antwort setzt ETag = rev, Content-Type = mime und, wenn
+        bekannt, `X-Content-Blake3: <hex>`.
       parameters: [{ $ref: "#/components/parameters/Path" }]
       responses:
         "200":
@@ -111,7 +113,7 @@ paths:
 
   /files/meta:
     get:
-      x-status: planned
+      x-status: implemented
       summary: Metadaten eines Eintrags
       parameters: [{ $ref: "#/components/parameters/Path" }]
       responses:
@@ -255,6 +257,10 @@ paths:
         `since=0` liefert den Vollstand (alle Einträge als upsert). Ist `since` älter als das
         aufbewahrte Journal → 410 `cursor_expired`, Client holt dann den Vollstand.
         Bei `more: true` sofort mit `cursor` weiterfragen. Später zusätzlich WebSocket-Push.
+        Ordner löschen: genau ein `delete` für den Ordner, der Inhalt gilt als mitgelöscht.
+        Ordner verschieben/umbenennen: ein `delete` für den alten Pfad, danach je ein `upsert` für den
+        Ordner und jeden enthaltenen Eintrag unter dem neuen Pfad, mit unveränderter `id` und `blake3`.
+        Clients erkennen daran Verschiebungen und müssen nichts neu laden.
       parameters:
         - { name: since, in: query, required: true, schema: { type: integer, minimum: 0 } }
         - { name: limit, in: query, schema: { type: integer, default: 1000, maximum: 5000 } }
@@ -565,7 +571,7 @@ components:
       in: query
       required: false
       schema: { type: string }
-      description: Erwartete rev; bei Abweichung 412 `precondition_failed`. (planned)
+      description: Erwartete rev; bei Abweichung 412 `precondition_failed`.
 
   responses:
     Error:
@@ -602,16 +608,17 @@ components:
 
     Entry:
       type: object
-      required: [name, is_dir, size, modified]
+      required: [id, path, name, is_dir, size, modified, rev, mime]
       properties:
-        id: { type: string, description: "Stabil über Umbenennen/Verschieben. (planned)" }
-        path: { type: string, description: "(planned)" }
+        id: { type: string, description: "Stabil über Überschreiben, Umbenennen und Verschieben. Nach Papierkorb und Wiederherstellen neu." }
+        path: { type: string }
         name: { type: string }
         is_dir: { type: boolean }
         size: { type: integer, description: "0 bei Ordnern" }
         modified: { type: integer }
-        rev: { type: string, description: "(planned)" }
-        mime: { type: [string, "null"], description: "null bei Ordnern. (planned)" }
+        rev: { type: string, description: "Undurchsichtig; neu bei jeder Inhaltsänderung" }
+        mime: { type: [string, "null"], description: "null bei Ordnern" }
+        blake3: { type: [string, "null"], description: "BLAKE3 des Inhalts (Hex). null bei Ordnern und solange noch nicht berechnet (z. B. Datei kam über Samba). (planned)" }
         vault: { type: boolean, description: "Liegt im Tresor. (planned)" }
     TrashEntry:
       type: object
@@ -639,12 +646,13 @@ components:
           type: array
           items:
             type: object
-            required: [seq, id, path, kind, rev, size, modified]
+            required: [seq, id, path, kind, is_dir, rev, size, modified]
             properties:
               seq: { type: integer }
               id: { type: string }
               path: { type: string }
               kind: { type: string, enum: [upsert, delete] }
+              is_dir: { type: boolean }
               rev: { type: string }
               size: { type: integer }
               blake3: { type: [string, "null"], description: "Hex, nur bei Dateien" }

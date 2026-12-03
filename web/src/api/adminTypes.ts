@@ -1,12 +1,14 @@
 /** Modell der Admin-Seite, abgeleitet aus /admin/* und /sessions in `docs/api/openapi.yaml`. */
-import type { components } from './schema.gen'
+import type { components, paths } from './schema.gen'
 
 type Wire = components['schemas']
 
 export type ErrorWindow = Wire['AdminErrors']['window']
 export type ErrorArea = Wire['AdminErrors']['areas'][number]['area']
 export type SessionKind = Wire['Session']['kind']
-export type AdminAction = 'maintenance_on' | 'maintenance_off' | 'smart_short_test' | 'empty_trash_older'
+export type AdminAction = paths['/admin/actions/{action}']['post']['parameters']['path']['action']
+export type UsageItem = paths['/admin/usage']['get']['responses'][200]['content']['application/json'][number]
+export type BackupResult = NonNullable<Wire['AdminStatus']['backup']>['result']
 
 export interface DiskStatus {
   totalBytes: number
@@ -27,11 +29,31 @@ export interface SystemStatus {
   undervoltage: boolean
 }
 
+export interface BackupStatus {
+  result: BackupResult
+  lastRunAt: number | null
+  durationSecs: number | null
+  /** Lesbar, z. B. „Offsite (restic)“ */
+  target: string | null
+  /** Bei `failed` die Ursache */
+  message: string | null
+}
+
+export interface DayAvailability {
+  /** `JJJJ-MM-TT` */
+  day: string
+  /** Anteil 0..1, `null`: keine Messung */
+  ratio: number | null
+}
+
 export interface AdminStatus {
   uptimeSecs: number
   /** Anteil 0..1 */
   availability7d: number | null
+  /** Letzte 30 Tage, ältester zuerst */
+  availabilityDaily: DayAvailability[]
   maintenance: boolean
+  backup: BackupStatus
   disk: DiskStatus
   system: SystemStatus
 }
@@ -53,6 +75,23 @@ export interface AdminErrors {
   window: ErrorWindow
   areas: AreaErrors[]
   recent: RecentError[]
+}
+
+export interface Invite {
+  id: string
+  /** Vorschlag für den Nutzernamen */
+  name: string | null
+  /** `null`: ohne Kontingent */
+  quotaBytes: number | null
+  createdAt: number
+  expiresAt: number
+}
+
+export interface NewInvite {
+  name: string | null
+  quotaBytes: number | null
+  /** 1 bis 720 */
+  validHours: number
 }
 
 export interface Session {

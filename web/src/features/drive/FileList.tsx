@@ -48,7 +48,7 @@ export function FileList({ entries, selectedId, hasActions, ...handlers }: FileL
                   <span className={styles.label}>{entry.name}</span>
                 </button>
               </td>
-              <td className={styles.meta}>{formatModified(entry.modified)}</td>
+              <td className={styles.meta}>{entry.modified ? formatModified(entry.modified) : '–'}</td>
               <td className={styles.meta}>{entry.isDir ? '–' : formatBytes(entry.size)}</td>
               <td className={styles.actions}>
                 {hasActions && (

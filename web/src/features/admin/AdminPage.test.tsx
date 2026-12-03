@@ -41,6 +41,36 @@ describe('Admin-Seite', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Gestartet')
   })
 
+  it('starts a backup and shows it running', async () => {
+    renderApp('/verwaltung')
+    expect(within(await screen.findByRole('region', { name: 'Backup' })).getByText('Gut')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Backup starten' }))
+    expect(await within(card('Backup')).findByText('Läuft')).toBeInTheDocument()
+  })
+
+  it('marks days below 99 % availability', async () => {
+    renderApp('/verwaltung')
+    const days = within(await screen.findByRole('list', { name: 'Erreichbarkeit je Tag' })).getAllByRole('listitem')
+    expect(days).toHaveLength(30)
+    expect(days[21]!.className).toMatch(/dayLow/)
+    expect(days[0]!.className).toMatch(/dayNone/)
+  })
+
+  it('asks before restarting the service', async () => {
+    renderApp('/verwaltung')
+    await userEvent.click(await screen.findByRole('button', { name: 'Dienst neu starten' }))
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'DriveReloaded neu starten?' })).getByRole('button', { name: 'Neu starten' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Gestartet')
+  })
+
+  it('lists disk usage by area, largest first', async () => {
+    renderApp('/verwaltung')
+    const items = within(await screen.findByRole('region', { name: 'Belegung' })).getAllByRole('listitem')
+    expect(items.map((li) => li.firstChild?.textContent)).toEqual([
+      'SeyaNutzer', 'DocumentsBibliothek', 'Andere DatenSonstiges', 'DownloadsBibliothek', 'Versionen', 'Papierkorb',
+    ])
+  })
+
   it('shows error rates per window and highlights high rates', async () => {
     renderApp('/verwaltung')
     const webdav = (await screen.findByRole('rowheader', { name: 'WebDAV' })).closest('tr')!
@@ -48,6 +78,24 @@ describe('Admin-Seite', () => {
     expect(webdav.className).toMatch(/warnRow/)
     await userEvent.click(screen.getByRole('button', { name: '7 Tage' }))
     expect(await within(card('Fehlerquote')).findByText('2.226')).toBeInTheDocument()
+  })
+
+  it('invites a user, shows the link once and revokes the invite', async () => {
+    renderApp('/verwaltung')
+    await userEvent.click(within(await screen.findByRole('region', { name: 'Einladungen' })).getByRole('button', { name: 'Einladen' }))
+    const form = screen.getByRole('dialog', { name: 'Nutzer einladen' })
+    await userEvent.type(within(form).getByRole('textbox', { name: 'Name' }), 'Mia')
+    await userEvent.type(within(form).getByRole('textbox', { name: 'Kontingent in GB' }), '0')
+    expect(within(form).getByRole('button', { name: 'Einladen' })).toBeDisabled()
+    await userEvent.type(within(form).getByRole('textbox', { name: 'Kontingent in GB' }), ',5')
+    await userEvent.click(within(form).getByRole('button', { name: 'Einladen' }))
+    const link = await screen.findByRole('dialog', { name: 'Einladungslink' })
+    expect(within(link).getByRole('textbox', { name: 'Link' })).toHaveValue('https://drive.sweber.dev/einladung/i1')
+    await userEvent.click(within(link).getByRole('button', { name: 'Fertig' }))
+    expect(await within(card('Einladungen')).findByText('512 MB')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Einladung Mia zurückziehen' }))
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Einladung zurückziehen?' })).getByRole('button', { name: 'Zurückziehen' }))
+    await waitFor(() => expect(within(card('Einladungen')).queryByRole('table')).not.toBeInTheDocument())
   })
 
   it('ends a session', async () => {

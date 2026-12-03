@@ -6,11 +6,46 @@ use serde::Serialize;
 
 #[derive(Debug, Serialize)]
 pub struct Entry {
+    /// Stabil über Umbenennen/Verschieben; vergibt der Store, hier leer.
+    pub id: String,
+    /// Relativ zur Ablage; setzt der Store, hier leer.
+    pub path: String,
     pub name: String,
     pub is_dir: bool,
     pub size: u64,
     /// Sekunden seit 1970, UTC
     pub modified: u64,
+    /// Ändert sich mit jeder Änderung des Inhalts, auch bei Änderungen über Samba.
+    pub rev: String,
+    /// Bei Ordnern `None`.
+    pub mime: Option<String>,
+}
+
+/// Eintrag aus den Metadaten der Datei; `id` und `path` bleiben leer.
+pub fn entry(path: &Path, name: String) -> io::Result<Entry> {
+    let meta = std::fs::metadata(path)?;
+    let since_epoch = meta
+        .modified()?
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    let size = if meta.is_dir() { 0 } else { meta.len() };
+    let mime = (!meta.is_dir()).then(|| {
+        mime_guess::from_path(&name)
+            .first_raw()
+            .unwrap_or("application/octet-stream")
+            .to_owned()
+    });
+    Ok(Entry {
+        id: String::new(),
+        path: String::new(),
+        is_dir: meta.is_dir(),
+        size,
+        modified: since_epoch.as_secs(),
+        // shortcut: rev aus mtime (ns) und Grösse statt Inhalts-Hash; reicht, weil jedes Schreiben eine neue Datei per rename einsetzt
+        rev: format!("{:x}-{size:x}", since_epoch.as_nanos()),
+        mime,
+        name,
+    })
 }
 
 /// Löst einen vom Client gelieferten relativen Pfad unterhalb von `root` auf.
@@ -41,16 +76,10 @@ pub fn list(dir: &Path) -> io::Result<Vec<Entry>> {
     let mut out = Vec::new();
     for item in std::fs::read_dir(dir)? {
         let item = item?;
-        let meta = item.metadata()?;
-        out.push(Entry {
-            name: item.file_name().to_string_lossy().into_owned(),
-            is_dir: meta.is_dir(),
-            size: if meta.is_dir() { 0 } else { meta.len() },
-            modified: meta
-                .modified()?
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs()),
-        });
+        out.push(entry(
+            &item.path(),
+            item.file_name().to_string_lossy().into_owned(),
+        )?);
     }
     // Ordner zuerst, dann nach Name, wie in Drive
     out.sort_by(|a, b| {

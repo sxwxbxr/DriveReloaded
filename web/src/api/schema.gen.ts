@@ -54,7 +54,7 @@ export interface paths {
         };
         /**
          * Ordnerinhalt, Ordner zuerst, dann Name
-         * @description Heute ohne id/rev/mime/vault; diese Felder kommen (planned).
+         * @description Heute ohne vault; das Feld kommt mit den Tresoren.
          */
         get: {
             parameters: {
@@ -82,8 +82,9 @@ export interface paths {
         };
         /**
          * Datei schreiben (bis 100 MB am Stück), alte Fassung wird Version
-         * @description Ohne `if_match` heute: anlegen oder überschreiben. Ab Einführung der rev (planned):
-         *     ohne `if_match` nur Neuanlage (409 `conflict`, wenn vorhanden), mit `if_match` Überschreiben.
+         * @description Mit `if_match` nur Überschreiben genau dieser Fassung (sonst 412). Ohne `if_match` heute
+         *     noch Anlegen oder Überschreiben; ein Überschreiben ohne `if_match` trägt den Header
+         *     `Deprecation: true`. Angekündigt (planned): ohne `if_match` nur Neuanlage, sonst 409 `conflict`.
          *     Grosse Dateien kommen später über tus (/uploads).
          */
         put: {
@@ -91,7 +92,7 @@ export interface paths {
                 query?: {
                     /** @description Relativer Pfad, `""` = Wurzel. */
                     path?: components["parameters"]["Path"];
-                    /** @description Erwartete rev; bei Abweichung 412 `precondition_failed`. (planned) */
+                    /** @description Erwartete rev; bei Abweichung 412 `precondition_failed`. */
                     if_match?: components["parameters"]["IfMatch"];
                 };
                 header?: never;
@@ -104,7 +105,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Geschrieben, neuer Stand (planned, ersetzt 204) */
+                /** @description Geschrieben, neuer Stand */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -112,13 +113,6 @@ export interface paths {
                     content: {
                         "application/json": components["schemas"]["Entry"];
                     };
-                };
-                /** @description Geschrieben (heute) */
-                204: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
                 };
                 default: components["responses"]["Error"];
             };
@@ -130,7 +124,7 @@ export interface paths {
                 query?: {
                     /** @description Relativer Pfad, `""` = Wurzel. */
                     path?: components["parameters"]["Path"];
-                    /** @description Erwartete rev; bei Abweichung 412 `precondition_failed`. (planned) */
+                    /** @description Erwartete rev; bei Abweichung 412 `precondition_failed`. */
                     if_match?: components["parameters"]["IfMatch"];
                 };
                 header?: never;
@@ -165,7 +159,8 @@ export interface paths {
         };
         /**
          * Dateiinhalt herunterladen, mit Range-Unterstützung
-         * @description Taugt direkt als Download-URL. Antwort setzt ETag = rev und Content-Type = mime.
+         * @description Taugt direkt als Download-URL. Antwort setzt ETag = rev, Content-Type = mime und, wenn
+         *     bekannt, `X-Content-Blake3: <hex>`.
          */
         get: {
             parameters: {
@@ -585,6 +580,10 @@ export interface paths {
          * @description `since=0` liefert den Vollstand (alle Einträge als upsert). Ist `since` älter als das
          *     aufbewahrte Journal → 410 `cursor_expired`, Client holt dann den Vollstand.
          *     Bei `more: true` sofort mit `cursor` weiterfragen. Später zusätzlich WebSocket-Push.
+         *     Ordner löschen: genau ein `delete` für den Ordner, der Inhalt gilt als mitgelöscht.
+         *     Ordner verschieben/umbenennen: ein `delete` für den alten Pfad, danach je ein `upsert` für den
+         *     Ordner und jeden enthaltenen Eintrag unter dem neuen Pfad, mit unveränderter `id` und `blake3`.
+         *     Clients erkennen daran Verschiebungen und müssen nichts neu laden.
          */
         get: {
             parameters: {
@@ -1342,19 +1341,20 @@ export interface components {
          */
         ErrorCode: "invalid_input" | "unauthorized" | "forbidden" | "vault_locked" | "not_found" | "conflict" | "cursor_expired" | "precondition_failed" | "payload_too_large" | "internal" | "maintenance";
         Entry: {
-            /** @description Stabil über Umbenennen/Verschieben. (planned) */
-            id?: string;
-            /** @description (planned) */
-            path?: string;
+            /** @description Stabil über Überschreiben, Umbenennen und Verschieben. Nach Papierkorb und Wiederherstellen neu. */
+            id: string;
+            path: string;
             name: string;
             is_dir: boolean;
             /** @description 0 bei Ordnern */
             size: number;
             modified: number;
-            /** @description (planned) */
-            rev?: string;
-            /** @description null bei Ordnern. (planned) */
-            mime?: string | null;
+            /** @description Undurchsichtig; neu bei jeder Inhaltsänderung */
+            rev: string;
+            /** @description null bei Ordnern */
+            mime: string | null;
+            /** @description BLAKE3 des Inhalts (Hex). null bei Ordnern und solange noch nicht berechnet (z. B. Datei kam über Samba). (planned) */
+            blake3?: string | null;
             /** @description Liegt im Tresor. (planned) */
             vault?: boolean;
         };
@@ -1378,6 +1378,7 @@ export interface components {
                 path: string;
                 /** @enum {string} */
                 kind: "upsert" | "delete";
+                is_dir: boolean;
                 rev: string;
                 size: number;
                 /** @description Hex, nur bei Dateien */
@@ -1502,7 +1503,7 @@ export interface components {
     parameters: {
         /** @description Relativer Pfad, `""` = Wurzel. */
         Path: string;
-        /** @description Erwartete rev; bei Abweichung 412 `precondition_failed`. (planned) */
+        /** @description Erwartete rev; bei Abweichung 412 `precondition_failed`. */
         IfMatch: string;
     };
     requestBodies: never;
