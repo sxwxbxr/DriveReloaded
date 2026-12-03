@@ -1,17 +1,20 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import type { DriveEntry } from '../../api/types'
+import { useLoad } from '../../shared/lib/useLoad'
 import { IconButton } from '../../shared/ui/IconButton'
 import { EntryIcon } from './EntryIcon'
 import styles from './PreviewOverlay.module.css'
+import { loadText, previewKind } from './preview'
 
 interface PreviewOverlayProps {
   entry: DriveEntry
+  src: string
   onDownload: () => void
   onClose: () => void
 }
 
-/** Vollbild-Vorschau. Inhalte (Bild, PDF, Video) folgen, sobald der Server sie ausliefert. */
-export function PreviewOverlay({ entry, onDownload, onClose }: PreviewOverlayProps) {
+/** Vollbild-Vorschau für Bilder, PDF und Text; alles andere zeigt das Symbol. */
+export function PreviewOverlay({ entry, src, onDownload, onClose }: PreviewOverlayProps) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose()
     window.addEventListener('keydown', onKey)
@@ -26,10 +29,36 @@ export function PreviewOverlay({ entry, onDownload, onClose }: PreviewOverlayPro
         <IconButton icon="download" label="Herunterladen" size="l" className={styles.download} onClick={onDownload} />
       </div>
       <div className={styles.stage}>
-        <div className={styles.placeholder}>
-          <EntryIcon entry={entry} size={96} />
-        </div>
+        <Content entry={entry} src={src} />
       </div>
     </div>
+  )
+}
+
+function Content({ entry, src }: { entry: DriveEntry; src: string }) {
+  const [failed, setFailed] = useState(false)
+  const kind = failed ? 'none' : previewKind(entry.mime)
+  if (kind === 'image') return <img className={styles.image} src={src} alt={entry.name} onError={() => setFailed(true)} />
+  if (kind === 'pdf') return <iframe className={styles.frame} src={src} title={entry.name} />
+  if (kind === 'text') return <TextContent entry={entry} src={src} />
+  return <Placeholder entry={entry} />
+}
+
+function Placeholder({ entry }: { entry: DriveEntry }) {
+  return (
+    <div className={styles.placeholder}>
+      <EntryIcon entry={entry} size={96} />
+    </div>
+  )
+}
+
+function TextContent({ entry, src }: { entry: DriveEntry; src: string }) {
+  const [text] = useLoad(() => loadText(src), src)
+  if (text.status === 'error') return <Placeholder entry={entry} />
+  if (text.status !== 'ready') return null
+  return (
+    <pre className={styles.text} tabIndex={0} aria-label={entry.name}>
+      {text.data}
+    </pre>
   )
 }
