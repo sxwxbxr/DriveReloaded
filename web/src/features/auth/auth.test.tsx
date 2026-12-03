@@ -26,6 +26,10 @@ describe('Anmelden', () => {
     expect(safeNext('//evil.example')).toBe('/ablage')
     expect(safeNext('https://evil.example')).toBe('/ablage')
     expect(safeNext(null)).toBe('/ablage')
+    expect(safeNext('/\\evil.example')).toBe('/ablage')
+    expect(safeNext('/%5Cevil.example')).toBe('/%5Cevil.example')
+    expect(safeNext('javascript:alert(1)')).toBe('/ablage')
+    expect(safeNext('/ablage/Fotos?q=a#x')).toBe('/ablage/Fotos?q=a#x')
   })
 })
 

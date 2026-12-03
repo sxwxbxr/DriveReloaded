@@ -21,9 +21,18 @@ export function loginHref(next: string): string {
   return `${LOGIN_ROUTE}?${new URLSearchParams({ [NEXT_PARAM]: next })}`
 }
 
-/** Nur eigene Pfade übernehmen, damit `?weiter=` nicht auf fremde Seiten führt. */
-export function safeNext(next: string | null): string {
-  return next?.startsWith('/') && !next.startsWith('//') ? next : ROUTES.drive
+/**
+ * Nur eigene Pfade übernehmen, damit `?weiter=` nicht auf fremde Seiten führt. Aufgelöst wird
+ * wie im Browser, so fallen auch Tricks wie `/\\evil.example` (wird zu `//evil.example`) auf.
+ */
+export function safeNext(next: string | null, origin = window.location.origin): string {
+  if (!next) return ROUTES.drive
+  try {
+    const url = new URL(next, origin)
+    return url.origin === origin ? `${url.pathname}${url.search}${url.hash}` : ROUTES.drive
+  } catch {
+    return ROUTES.drive
+  }
 }
 
 export function folderHref(path: string): string {
