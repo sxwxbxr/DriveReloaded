@@ -132,14 +132,16 @@ export class MockDriveApi implements DriveApi {
     })
   }
 
-  async upload(parentPath: string, file: File, onProgress?: (progress: UploadProgress) => void) {
+  async upload(parentPath: string, file: File, onProgress?: (progress: UploadProgress) => void, ifMatch?: string) {
     for (let step = 1; step <= UPLOAD_STEPS; step++) {
       await this.delay(this.latencyMs)
       onProgress?.({ loadedBytes: Math.round((file.size * step) / UPLOAD_STEPS), totalBytes: file.size })
     }
     const existing = this.childrenOf(parentPath).find((e) => e.name === file.name && !e.isDir)
     if (existing) {
-      // Wie der Server: gleicher Name ersetzt den Inhalt, die alte Fassung wird zur Version.
+      // Wie der Server: nur mit passender rev überschreiben, die alte Fassung wird zur Version.
+      if (ifMatch === undefined) throw new ApiError('conflict', 'Datei existiert')
+      if (ifMatch !== existing.rev) throw new ApiError('precondition_failed', 'Datei wurde geändert')
       const replaced = { ...existing, size: file.size, modified: this.now(), rev: this.newRev(), mime: file.type || existing.mime }
       this.entries.set(existing.id, replaced)
       return replaced

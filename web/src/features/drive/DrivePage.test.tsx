@@ -109,4 +109,15 @@ describe('Nutzerseite', () => {
     await screen.findByText('Notizen.txt')
     expect(screen.queryByText('Documents')).not.toBeInTheDocument()
   })
+
+  it('asks before an upload replaces a file of the same name', async () => {
+    renderApp('/ablage')
+    await screen.findByText('Notizen.txt')
+    const file = new File(['neu'], 'Notizen.txt')
+    Object.defineProperty(file, 'webkitRelativePath', { value: '' })
+    await userEvent.upload(screen.getByTestId('upload-files'), file)
+    const dialog = await screen.findByRole('dialog', { name: '„Notizen.txt“ ist schon vorhanden' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Beide behalten' }))
+    expect(await screen.findByText('Notizen (2).txt', {}, { timeout: 3000 })).toBeInTheDocument()
+  })
 })

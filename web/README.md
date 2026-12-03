@@ -25,9 +25,11 @@ Abhängigkeiten zeigen nach unten: `features` → `shared`, `api`; `shared` kenn
 
 ## Daten
 
-Ohne Angabe läuft alles gegen `MockDriveApi`, das sich wie im Vertrag beschrieben verhält
-(Fehlercodes, `rev`, Papierkorb). Gegen den echten Server: `VITE_API=http npm run dev` bzw.
-`VITE_API=http npm run build`. Umgeschaltet wird nur in `src/api/createApi.ts`.
+Ohne Angabe läuft alles gegen `MockDriveApi` und `MockAdminApi`, die sich wie im Vertrag
+beschrieben verhalten (Fehlercodes, `rev`, Papierkorb). Gegen den echten Server:
+`VITE_API=http npm run dev` bzw. `VITE_API=http npm run build`. Umgeschaltet wird nur in
+`src/api/createApi.ts`. Bereiche, deren Endpunkt im Vertrag noch `planned` ist, zeigen im
+HTTP-Modus ihren Fehlerzustand, bis der Server sie liefert.
 Fehler werden nach `error.code` ausgewertet, nie nach dem Text.
 
 ## Gestaltung

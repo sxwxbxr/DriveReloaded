@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { NewInvite } from '../../api/adminTypes'
+import type { Invite, NewInvite } from '../../api/adminTypes'
 import { useAdminApi } from '../../app/AdminApiContext'
 import { formatBytes, formatModified, formatTime } from '../../shared/lib/format'
 import { useLoad } from '../../shared/lib/useLoad'
@@ -10,7 +10,7 @@ import formStyles from '../../shared/ui/NameDialog.module.css'
 import styles from './AdminPage.module.css'
 import { InviteDialog } from './InviteDialog'
 
-type Step = { kind: 'idle' } | { kind: 'form'; error?: string } | { kind: 'link'; url: string }
+type Step = { kind: 'idle' } | { kind: 'form'; error?: string } | { kind: 'link'; url: string } | { kind: 'revoke'; invite: Invite }
 
 export function InvitesCard() {
   const api = useAdminApi()
@@ -29,6 +29,7 @@ export function InvitesCard() {
   }
 
   const revoke = async (id: string) => {
+    setStep({ kind: 'idle' })
     setFailed(false)
     await api.revokeInvite(id).catch(() => setFailed(true))
     reload()
@@ -60,7 +61,7 @@ export function InvitesCard() {
                     {formatModified(invite.expiresAt)} {formatTime(invite.expiresAt)}
                   </td>
                   <td className={styles.num}>
-                    <Button aria-label={`Einladung ${invite.name ?? invite.id} zurückziehen`} onClick={() => revoke(invite.id)}>
+                    <Button aria-label={`Einladung ${invite.name ?? invite.id} zurückziehen`} onClick={() => setStep({ kind: 'revoke', invite })}>
                       Zurückziehen
                     </Button>
                   </td>
@@ -71,6 +72,16 @@ export function InvitesCard() {
         </div>
       )}
       {step.kind === 'form' && <InviteDialog error={step.error} onSubmit={create} onClose={() => setStep({ kind: 'idle' })} />}
+      {step.kind === 'revoke' && (
+        <Dialog title="Einladung zurückziehen?" onClose={() => setStep({ kind: 'idle' })}>
+          <DialogActions>
+            <Button onClick={() => setStep({ kind: 'idle' })}>Abbrechen</Button>
+            <Button variant="primary" onClick={() => revoke(step.invite.id)}>
+              Zurückziehen
+            </Button>
+          </DialogActions>
+        </Dialog>
+      )}
       {step.kind === 'link' && (
         <Dialog title="Einladungslink" onClose={() => setStep({ kind: 'idle' })}>
           <input aria-label="Link" readOnly className={formStyles.input} value={step.url} onFocus={(e) => e.currentTarget.select()} />
