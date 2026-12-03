@@ -141,8 +141,14 @@ impl StateDb {
                     "INSERT OR REPLACE INTO remote_pending (path, rev, hash, size) VALUES (?1, ?2, ?3, ?4)",
                     params![file.path.as_str(), file.rev.0, file.hash.to_hex(), to_sql_size(file.size)],
                 )?,
+                // Ein gelöschter Ordner nimmt alle Dateien darunter mit.
                 RemoteChange::Delete(path) => tx.execute(
-                    "INSERT OR REPLACE INTO remote_pending (path, rev, hash, size) VALUES (?1, NULL, NULL, NULL)",
+                    "INSERT OR REPLACE INTO remote_pending (path, rev, hash, size)
+                     SELECT ?1, NULL, NULL, NULL
+                     UNION SELECT path, NULL, NULL, NULL FROM synced
+                           WHERE substr(path, 1, length(?1) + 1) = ?1 || '/'
+                     UNION SELECT path, NULL, NULL, NULL FROM remote_pending
+                           WHERE substr(path, 1, length(?1) + 1) = ?1 || '/'",
                     [path.as_str()],
                 )?,
             };
@@ -302,6 +308,46 @@ mod tests {
         db.record_synced(&synced("a.txt", "2")).unwrap();
         db.forget(&path("b.txt")).unwrap();
         assert!(db.pending_remote().unwrap().is_empty());
+    }
+
+    #[test]
+    fn deleting_a_folder_deletes_the_files_below_it() {
+        let mut db = StateDb::open_in_memory().unwrap();
+        for raw in ["Ordner/a.txt", "Ordner/Unter/b.txt", "Ordnerchen/c.txt"] {
+            db.record_synced(&synced(raw, "1")).unwrap();
+        }
+        let changes = RemoteChanges {
+            cursor: 2,
+            changes: vec![RemoteChange::Delete(path("Ordner"))],
+            is_full_listing: false,
+        };
+        db.store_remote_changes(&changes).unwrap();
+
+        let deleted: Vec<_> = db.pending_remote().unwrap().into_keys().collect();
+        assert_eq!(
+            deleted,
+            vec![
+                path("Ordner"),
+                path("Ordner/Unter/b.txt"),
+                path("Ordner/a.txt")
+            ]
+        );
+    }
+
+    #[test]
+    fn deleting_a_folder_overrides_pending_files_below_it() {
+        let mut db = StateDb::open_in_memory().unwrap();
+        let changes = RemoteChanges {
+            cursor: 2,
+            changes: vec![
+                upsert("Ordner/neu.txt", "1"),
+                RemoteChange::Delete(path("Ordner")),
+            ],
+            is_full_listing: false,
+        };
+        db.store_remote_changes(&changes).unwrap();
+
+        assert_eq!(db.pending_remote().unwrap()[&path("Ordner/neu.txt")], None);
     }
 
     #[test]
