@@ -1,13 +1,17 @@
 import type { AdminApi } from './AdminApi'
+import type { AuthApi } from './AuthApi'
 import type { DriveApi } from './DriveApi'
 import { HttpAdminApi } from './http/HttpAdminApi'
+import { HttpAuthApi } from './http/HttpAuthApi'
 import { HttpDriveApi } from './http/HttpDriveApi'
 import { MockAdminApi } from './mock/MockAdminApi'
+import { MockAuthApi } from './mock/MockAuthApi'
 import { MockDriveApi } from './mock/MockDriveApi'
 
 export interface Apis {
   drive: DriveApi
   admin: AdminApi
+  auth: AuthApi
 }
 
 /**
@@ -17,7 +21,7 @@ export interface Apis {
  */
 export function createApis(): Apis {
   const http = import.meta.env.VITE_API === 'http'
-  return http
-    ? { drive: new HttpDriveApi(), admin: new HttpAdminApi() }
-    : { drive: new MockDriveApi({ latencyMs: 120 }), admin: new MockAdminApi() }
+  if (http) return { drive: new HttpDriveApi(), admin: new HttpAdminApi(), auth: new HttpAuthApi() }
+  const drive = new MockDriveApi({ latencyMs: 120 })
+  return { drive, admin: new MockAdminApi(), auth: new MockAuthApi(drive) }
 }
