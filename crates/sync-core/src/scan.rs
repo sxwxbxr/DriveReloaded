@@ -136,7 +136,7 @@ fn hash_source(
 }
 
 #[cfg(windows)]
-fn is_online_only(metadata: &Metadata) -> bool {
+pub(crate) fn is_online_only(metadata: &Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
     const FILE_ATTRIBUTE_OFFLINE: u32 = 0x1000;
     const FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS: u32 = 0x0040_0000;
@@ -145,14 +145,14 @@ fn is_online_only(metadata: &Metadata) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn is_online_only(metadata: &Metadata) -> bool {
+pub(crate) fn is_online_only(metadata: &Metadata) -> bool {
     use std::os::macos::fs::MetadataExt;
     const SF_DATALESS: u32 = 0x4000_0000;
     metadata.st_flags() & SF_DATALESS != 0
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn is_online_only(_metadata: &Metadata) -> bool {
+pub(crate) fn is_online_only(_metadata: &Metadata) -> bool {
     false
 }
 

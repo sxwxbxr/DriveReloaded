@@ -24,6 +24,7 @@ pub mod hash;
 pub mod ignore;
 pub mod local_fs;
 pub mod path;
+pub mod placeholder;
 pub mod plan;
 pub mod remote;
 pub mod scan;
