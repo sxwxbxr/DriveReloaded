@@ -19,7 +19,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use webauthn_rs::prelude::*;
 
-use drivereloaded_core::accounts::{SESSION_SECS, User};
+use drivereloaded_core::accounts::{Accounts, SESSION_SECS, User};
 
 use crate::auth::{me_body, session_cookie, unauthorized};
 use crate::{ApiError, ApiResult, AppState, Shared};
@@ -104,8 +104,13 @@ pub fn bootstrap_admin(s: &AppState) -> io::Result<Option<String>> {
     if s.accounts.user_count()? > 0 {
         return Ok(None);
     }
-    let (_, secret) = s.accounts.create_invite(None, None, true, 24 * 3600)?;
-    Ok(Some(format!("{}/einladung/{secret}", s.origin)))
+    admin_invite(&s.accounts, &s.origin).map(Some)
+}
+
+/// Einladungslink für ein neues Admin-Konto, 24 h gültig und nur einmal einlösbar.
+pub fn admin_invite(accounts: &Accounts, origin: &str) -> io::Result<String> {
+    let (_, secret) = accounts.create_invite(None, None, true, 24 * 3600)?;
+    Ok(format!("{origin}/einladung/{secret}"))
 }
 
 fn webauthn_failed(e: WebauthnError) -> ApiError {
