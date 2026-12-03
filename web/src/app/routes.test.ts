@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { folderFromPathname, folderHref, sectionFromPathname } from './routes'
+import { folderFromPathname, folderHref, navSectionFromPathname, sectionFromPathname } from './routes'
 
 describe('routes', () => {
   it('round-trips folder paths with special characters', () => {
@@ -15,5 +15,12 @@ describe('routes', () => {
     expect(sectionFromPathname('/ablage/Fotos')).toBe('drive')
     expect(sectionFromPathname('/papierkorb')).toBe('trash')
     expect(sectionFromPathname('/ablagerung')).toBeUndefined()
+  })
+
+  it('marks libraries and shared folders in the navigation', () => {
+    expect(navSectionFromPathname('/ablage/%40Documents/A')).toBe('libraries')
+    expect(navSectionFromPathname('/ablage/~mia/Ferien')).toBe('shared')
+    expect(navSectionFromPathname('/ablage/Fotos')).toBe('drive')
+    expect(navSectionFromPathname('/papierkorb')).toBe('trash')
   })
 })
