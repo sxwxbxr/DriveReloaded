@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { MockAdminApi } from '../../api/mock/MockAdminApi'
 import { MockDriveApi } from '../../api/mock/MockDriveApi'
 import { ApiProvider } from '../../app/ApiProvider'
-import { useUploads } from './useUploads'
+import { useUploads, type ReplaceChoice } from './useUploads'
 
 function folderFile(relativePath: string): File {
   const file = new File(['x'], relativePath.split('/').pop()!)
@@ -12,12 +12,15 @@ function folderFile(relativePath: string): File {
   return file
 }
 
-function setup() {
+function setup(choice: ReplaceChoice = 'skip') {
   const drive = new MockDriveApi()
+  const ask = vi.fn().mockResolvedValue(choice)
   const wrapper = ({ children }: { children: ReactNode }) => <ApiProvider apis={{ drive, admin: new MockAdminApi() }}>{children}</ApiProvider>
-  const { result } = renderHook(() => useUploads(vi.fn()), { wrapper })
-  return { drive, result }
+  const { result } = renderHook(() => useUploads(vi.fn(), ask), { wrapper })
+  return { drive, result, ask }
 }
+
+const names = async (drive: MockDriveApi) => (await drive.listFolder('')).map((e) => e.name).filter((n) => n.startsWith('Notizen'))
 
 describe('useUploads', () => {
   it('creates folders of a folder upload, also when they already exist', async () => {
@@ -31,5 +34,29 @@ describe('useUploads', () => {
     const { result } = setup()
     await act(() => result.current.start([folderFile('Notizen.txt/b.txt')], ''))
     expect(result.current.items[0]!.status).toBe('failed')
+  })
+
+  it('replaces an existing file with its rev after asking', async () => {
+    const { drive, result, ask } = setup('replace')
+    const before = (await drive.listFolder('')).find((e) => e.name === 'Notizen.txt')!
+    await act(() => result.current.start([folderFile('Notizen.txt')], ''))
+    expect(ask).toHaveBeenCalledWith('Notizen.txt')
+    const after = (await drive.listFolder('')).find((e) => e.name === 'Notizen.txt')!
+    expect(after.id).toBe(before.id)
+    expect(after.rev).not.toBe(before.rev)
+    expect(result.current.items[0]!.status).toBe('done')
+  })
+
+  it('keeps both under a free name', async () => {
+    const { drive, result } = setup('keep')
+    await act(() => result.current.start([folderFile('Notizen.txt')], ''))
+    expect(await names(drive)).toEqual(['Notizen (2).txt', 'Notizen.txt'].sort())
+  })
+
+  it('skips the file and drops it from the list', async () => {
+    const { drive, result } = setup('skip')
+    await act(() => result.current.start([folderFile('Notizen.txt')], ''))
+    expect(await names(drive)).toEqual(['Notizen.txt'])
+    expect(result.current.items).toEqual([])
   })
 })

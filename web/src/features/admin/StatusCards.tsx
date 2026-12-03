@@ -1,5 +1,5 @@
-import type { AdminStatus } from '../../api/adminTypes'
-import { formatBytes, formatCount, formatDuration, formatPercent, formatRate } from '../../shared/lib/format'
+import type { AdminStatus, BackupResult, DayAvailability } from '../../api/adminTypes'
+import { formatBytes, formatCount, formatDuration, formatModified, formatPercent, formatRate, formatTime } from '../../shared/lib/format'
 import { Badge, Card, Facts } from '../../shared/ui/Card'
 import { Icon } from '../../shared/ui/Icon'
 import styles from './AdminPage.module.css'
@@ -56,6 +56,44 @@ export function UptimeCard({ status }: { status: AdminStatus }) {
         items={[
           ['Dienst', formatDuration(status.uptimeSecs)],
           ['Erreichbar, 7 Tage', availability],
+        ]}
+      />
+      {status.availabilityDaily.length > 0 && <AvailabilityStrip days={status.availabilityDaily} />}
+    </Card>
+  )
+}
+
+/** Ein Balken je Tag; Tage unter 99 % fallen auf, Tage ohne Messung bleiben grau. */
+function AvailabilityStrip({ days }: { days: DayAvailability[] }) {
+  return (
+    <ol className={styles.days} aria-label="Erreichbarkeit je Tag">
+      {days.map(({ day, ratio }) => {
+        const label = `${day}: ${ratio === null ? 'keine Messung' : formatRate(ratio, 1)}`
+        const tone = ratio === null ? styles.dayNone : ratio < 0.99 ? styles.dayLow : styles.dayOk
+        return <li key={day} className={`${styles.day} ${tone}`} title={label} aria-label={label} />
+      })}
+    </ol>
+  )
+}
+
+const BACKUP_BADGE: Record<BackupResult, { tone: 'ok' | 'warn'; label: string }> = {
+  ok: { tone: 'ok', label: 'Gut' },
+  running: { tone: 'ok', label: 'Läuft' },
+  failed: { tone: 'warn', label: 'Fehlgeschlagen' },
+  never: { tone: 'warn', label: 'Noch nie' },
+}
+
+export function BackupCard({ backup }: { backup: AdminStatus['backup'] }) {
+  const badge = BACKUP_BADGE[backup.result]
+  const lastRun = backup.lastRunAt === null ? '–' : `${formatModified(backup.lastRunAt)} ${formatTime(backup.lastRunAt)}`
+  return (
+    <Card title="Backup" aside={<Badge tone={badge.tone}>{badge.label}</Badge>}>
+      <Facts
+        items={[
+          ['Letzter Lauf', lastRun],
+          ['Dauer', backup.durationSecs === null ? '–' : formatDuration(backup.durationSecs)],
+          ['Ziel', backup.target ?? '–'],
+          ...(backup.result === 'failed' ? [['Ursache', backup.message ?? '–'] as [string, string]] : []),
         ]}
       />
     </Card>

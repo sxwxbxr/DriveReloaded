@@ -21,7 +21,7 @@ async function toApiError(response: Response): Promise<ApiError> {
   return errorFromBody(await response.json().catch(() => null), response.statusText)
 }
 
-/** JSON-Anfrage an den Server. Antwort 204 ergibt `undefined`. */
+/** JSON-Anfrage an den Server. Eine Antwort ohne Inhalt (204, 202) ergibt `undefined`. */
 export async function requestJson<T>(method: string, url: string, body?: unknown): Promise<T> {
   const response = await fetch(url, {
     method,
@@ -30,5 +30,6 @@ export async function requestJson<T>(method: string, url: string, body?: unknown
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (!response.ok) throw await toApiError(response)
-  return (response.status === 204 ? undefined : await response.json()) as T
+  const text = await response.text()
+  return (text === '' ? undefined : JSON.parse(text)) as T
 }

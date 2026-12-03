@@ -1,8 +1,9 @@
 import { useCallback, useState } from 'react'
 import type { DriveApi } from '../../api/DriveApi'
+import type { DriveEntry } from '../../api/types'
 import { isApiError } from '../../api/types'
 import { useApi } from '../../app/ApiContext'
-import { joinPath, parentOf, segmentsOf } from '../../shared/lib/paths'
+import { freeName, joinPath, parentOf, segmentsOf } from '../../shared/lib/paths'
 
 export interface UploadItem {
   id: number
@@ -11,6 +12,9 @@ export interface UploadItem {
   total: number
   status: 'running' | 'done' | 'failed'
 }
+
+/** Antwort auf „Datei existiert schon“; `skip` lässt die Datei aus. */
+export type ReplaceChoice = 'replace' | 'keep' | 'skip'
 
 let nextUploadId = 1
 
@@ -39,8 +43,11 @@ async function isFolder(api: DriveApi, parent: string, name: string): Promise<bo
   return siblings.some((entry) => entry.isDir && entry.name.toLowerCase() === name.toLowerCase())
 }
 
-/** Lädt Dateien nacheinander hoch und meldet den Fortschritt jeder Datei. */
-export function useUploads(onUploaded: () => void) {
+/**
+ * Lädt Dateien nacheinander hoch und meldet den Fortschritt jeder Datei. Gibt es den Namen im
+ * Zielordner schon, entscheidet `askReplace`: ersetzen (mit `if_match`) oder als Kopie behalten.
+ */
+export function useUploads(onUploaded: () => void, askReplace: (name: string) => Promise<ReplaceChoice>) {
   const api = useApi()
   const [items, setItems] = useState<UploadItem[]>([])
 
@@ -56,11 +63,27 @@ export function useUploads(onUploaded: () => void) {
       }))
       setItems((all) => [...queued.map((q) => q.item), ...all])
       const knownFolders = new Set(segmentsOf(parentPath).map((_, i, all) => all.slice(0, i + 1).join('/')))
+      const listings = new Map<string, DriveEntry[]>()
       for (const { file, item } of queued) {
         try {
           const folder = targetFolder(parentPath, file)
           await ensureFolder(api, folder, knownFolders)
-          await api.upload(folder, file, (p) => update(item.id, { loaded: p.loadedBytes, total: p.totalBytes }))
+          const siblings = listings.get(folder) ?? (await api.listFolder(folder))
+          listings.set(folder, siblings)
+          const existing = siblings.find((e) => e.name === file.name)
+          let upload = file
+          let ifMatch: string | undefined
+          if (existing) {
+            const choice = existing.isDir ? 'keep' : await askReplace(file.name)
+            if (choice === 'skip') {
+              setItems((all) => all.filter((i) => i.id !== item.id))
+              continue
+            }
+            if (choice === 'replace') ifMatch = existing.rev
+            else upload = new File([file], freeName(file.name, (n) => siblings.some((e) => e.name === n)), { type: file.type })
+          }
+          const saved = await api.upload(folder, upload, (p) => update(item.id, { loaded: p.loadedBytes, total: p.totalBytes }), ifMatch)
+          listings.set(folder, [...siblings.filter((e) => e.id !== saved.id), saved])
           update(item.id, { status: 'done', loaded: file.size })
           onUploaded()
         } catch {
@@ -68,7 +91,7 @@ export function useUploads(onUploaded: () => void) {
         }
       }
     },
-    [api, onUploaded, update],
+    [api, askReplace, onUploaded, update],
   )
 
   const clear = useCallback(() => setItems((all) => all.filter((item) => item.status === 'running')), [])

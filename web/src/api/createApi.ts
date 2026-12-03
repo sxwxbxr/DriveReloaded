@@ -1,5 +1,6 @@
 import type { AdminApi } from './AdminApi'
 import type { DriveApi } from './DriveApi'
+import { HttpAdminApi } from './http/HttpAdminApi'
 import { HttpDriveApi } from './http/HttpDriveApi'
 import { MockAdminApi } from './mock/MockAdminApi'
 import { MockDriveApi } from './mock/MockDriveApi'
@@ -16,6 +17,7 @@ export interface Apis {
  */
 export function createApis(): Apis {
   const http = import.meta.env.VITE_API === 'http'
-  // shortcut: die Admin-Seite bleibt auf dem Mock, bis ihre HTTP-Anbindung folgt.
-  return { drive: http ? new HttpDriveApi() : new MockDriveApi({ latencyMs: 120 }), admin: new MockAdminApi() }
+  return http
+    ? { drive: new HttpDriveApi(), admin: new HttpAdminApi() }
+    : { drive: new MockDriveApi({ latencyMs: 120 }), admin: new MockAdminApi() }
 }

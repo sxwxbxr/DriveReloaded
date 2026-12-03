@@ -9,7 +9,9 @@ import { ActionsCard } from './ActionsCard'
 import styles from './AdminPage.module.css'
 import { ErrorCards } from './ErrorCards'
 import { SessionsCard } from './SessionsCard'
-import { DiskCard, SpaceCard, SystemCard, UptimeCard } from './StatusCards'
+import { InvitesCard } from './InvitesCard'
+import { UsageCard } from './UsageCard'
+import { BackupCard, DiskCard, SpaceCard, SystemCard, UptimeCard } from './StatusCards'
 
 /** Verwaltung: Zustand von Pi und Platte, Fehler, Sitzungen und Admin-Aktionen. */
 export function AdminPage() {
@@ -44,11 +46,14 @@ export function AdminPage() {
             <SpaceCard disk={status.data.disk} />
             <UptimeCard status={status.data} />
             <SystemCard system={status.data.system} />
+            <BackupCard backup={status.data.backup} />
             <ActionsCard maintenance={status.data.maintenance} onRun={run} />
           </>
         )}
+        <UsageCard />
         <ErrorCards />
         <SessionsCard />
+        <InvitesCard />
       </main>
       {notice && <Toast message={notice} onClose={() => setNotice(null)} />}
     </div>

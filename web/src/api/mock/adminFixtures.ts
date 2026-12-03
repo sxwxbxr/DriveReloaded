@@ -1,4 +1,4 @@
-import type { AdminErrors, AdminStatus, ErrorWindow, Session } from '../adminTypes'
+import type { AdminErrors, AdminStatus, ErrorWindow, Session, UsageItem } from '../adminTypes'
 
 const GB = 1024 ** 3
 const TB = 1024 ** 4
@@ -7,7 +7,12 @@ const TB = 1024 ** 4
 export const STATUS_FIXTURE: AdminStatus = {
   uptimeSecs: 6 * 86_400 + 4 * 3600,
   availability7d: 0.999,
+  availabilityDaily: Array.from({ length: 30 }, (_, i) => ({
+    day: new Date(Date.UTC(2026, 10, 4 + i)).toISOString().slice(0, 10),
+    ratio: i === 21 ? 0.97 : i < 3 ? null : 1,
+  })),
   maintenance: false,
+  backup: { result: 'ok', lastRunAt: 1_796_256_000, durationSecs: 2_460, target: 'Home-PC (D:)', message: null },
   disk: {
     totalBytes: Math.round(9.1 * TB),
     usedBytes: Math.round(5.4 * TB),
@@ -20,6 +25,15 @@ export const STATUS_FIXTURE: AdminStatus = {
   },
   system: { cpuPercent: 12, ramUsedBytes: 2 * GB, ramTotalBytes: Math.round(7.9 * GB), temperatureC: 53, undervoltage: false },
 }
+
+export const USAGE_FIXTURE: UsageItem[] = [
+  { kind: 'user', name: 'Seya', bytes: Math.round(3.9 * TB) },
+  { kind: 'library', name: 'Documents', bytes: 553 * GB },
+  { kind: 'other', name: 'Andere Daten', bytes: 370 * GB },
+  { kind: 'library', name: 'Downloads', bytes: 313 * GB },
+  { kind: 'versions', name: 'Versionen', bytes: 220 * GB },
+  { kind: 'trash', name: 'Papierkorb', bytes: 48 * GB },
+]
 
 export function errorsFixture(window: ErrorWindow, now: number): AdminErrors {
   const scale = window === '24h' ? 1 : 7

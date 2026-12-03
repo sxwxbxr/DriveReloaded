@@ -17,11 +17,11 @@ export interface DriveApi {
   /** GET /me */
   me(): Promise<Account>
 
-  /** Noch nicht im Vertrag (beim Server-Kern angefragt), bis dahin nur Mock. */
+  /** GET /libraries, je Bibliothek ein Ordner mit Pfad `@<Name>` */
   listLibraries(): Promise<DriveEntry[]>
-  /** Noch nicht im Vertrag, bis dahin nur Mock. */
+  /** GET /shared, Pfade im Namensraum `~<Besitzer>/<Name>` */
   listShared(): Promise<DriveEntry[]>
-  /** Noch nicht im Vertrag, bis dahin nur Mock. */
+  /** GET /vaults, je Tresor ein Ordner */
   listVault(): Promise<DriveEntry[]>
 
   /** POST /folders */
@@ -32,8 +32,8 @@ export interface DriveApi {
   moveToTrash(entry: DriveEntry): Promise<TrashedEntry>
   /** POST /trash/{id}/restore, liefert den Pfad nach dem Wiederherstellen */
   restore(trashId: EntryId): Promise<string>
-  /** PUT /files */
-  upload(parentPath: string, file: File, onProgress?: (progress: UploadProgress) => void): Promise<DriveEntry>
+  /** PUT /files; ohne `ifMatch` nur Neuanlage, mit der rev der vorhandenen Datei Überschreiben */
+  upload(parentPath: string, file: File, onProgress?: (progress: UploadProgress) => void, ifMatch?: string): Promise<DriveEntry>
   /** GET /files/content, taugt direkt als Download-Link */
   contentUrl(entry: DriveEntry): string
 }

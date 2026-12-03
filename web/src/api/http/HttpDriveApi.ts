@@ -6,6 +6,9 @@ import { apiUrl, errorFromBody, requestJson } from './request'
 
 type WireEntry = components['schemas']['Entry']
 type WireTrashEntry = components['schemas']['TrashEntry']
+type WireSharedEntry = components['schemas']['SharedEntry']
+/** Bibliothek und Tresor haben dieselbe Form: ein benannter Bereich mit eigenem Pfad. */
+type WireArea = Pick<components['schemas']['Library'], 'id' | 'name' | 'path'>
 interface WireMe {
   name: string
   is_admin: boolean
@@ -37,17 +40,16 @@ export class HttpDriveApi implements DriveApi {
     return { name: me.name, isAdmin: me.is_admin, usedBytes: me.used_bytes, quotaBytes: me.quota_bytes ?? null }
   }
 
-  // shortcut: Bibliotheken, Geteilt und Tresor sind erst mit dem Vertrag aus #10 beschrieben, bis dahin leer.
-  async listLibraries(): Promise<DriveEntry[]> {
-    return []
+  async listLibraries() {
+    return (await requestJson<WireArea[]>('GET', apiUrl('/libraries'))).map(toArea)
   }
 
-  async listShared(): Promise<DriveEntry[]> {
-    return []
+  async listShared() {
+    return withPathOnly(await requestJson<WireSharedEntry[]>('GET', apiUrl('/shared')))
   }
 
-  async listVault(): Promise<DriveEntry[]> {
-    return []
+  async listVault() {
+    return (await requestJson<WireArea[]>('GET', apiUrl('/vaults'))).map(toArea)
   }
 
   async createFolder(parentPath: string, name: string) {
@@ -68,12 +70,12 @@ export class HttpDriveApi implements DriveApi {
     return (await requestJson<{ path: string }>('POST', apiUrl(`/trash/${encodeURIComponent(trashId)}/restore`))).path
   }
 
-  upload(parentPath: string, file: File, onProgress?: (progress: UploadProgress) => void): Promise<DriveEntry> {
+  upload(parentPath: string, file: File, onProgress?: (progress: UploadProgress) => void, ifMatch?: string): Promise<DriveEntry> {
     const path = joinPath(parentPath, file.name)
     // XMLHttpRequest statt fetch, weil nur er Upload-Fortschritt meldet.
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest()
-      xhr.open('PUT', apiUrl('/files', { path }))
+      xhr.open('PUT', apiUrl('/files', { path, if_match: ifMatch }))
       xhr.setRequestHeader('Content-Type', 'application/octet-stream')
       xhr.upload.onprogress = (e) => onProgress?.({ loadedBytes: e.loaded, totalBytes: e.total || file.size })
       xhr.onerror = () => reject(new ApiError('internal', 'Netzwerkfehler'))
@@ -112,6 +114,11 @@ export function toEntry(wire: WireEntry, parentPath?: string): DriveEntry {
     mime: wire.mime ?? undefined,
     vault: wire.vault,
   }
+}
+
+/** Ein Bereich wird als Ordner gezeigt; Grösse und Änderungszeit kennt der Server dafür nicht. */
+export function toArea(wire: WireArea): DriveEntry {
+  return { id: wire.id, name: wire.name, path: wire.path, isDir: true, size: 0, modified: 0 }
 }
 
 /**

@@ -16,6 +16,7 @@ export interface DriveEntry {
   path: string
   isDir: boolean
   size: number
+  /** `0`, wenn unbekannt (Bibliothek, Tresor). */
   modified: number
   /** Ändert sich bei jeder Änderung; wird als `if_match` mitgeschickt. */
   rev?: string

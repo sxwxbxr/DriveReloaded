@@ -35,6 +35,7 @@ pub struct Change {
     pub id: String,
     pub path: String,
     pub kind: ChangeKind,
+    pub is_dir: bool,
     pub rev: String,
     pub size: i64,
     /// BLAKE3 des Inhalts als Hex, nur bei Dateien.
