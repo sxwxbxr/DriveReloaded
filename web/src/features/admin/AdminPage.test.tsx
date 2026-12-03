@@ -1,9 +1,13 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { MockAdminApi } from '../../api/mock/MockAdminApi'
+import { ApiError } from '../../api/types'
 import { renderApp } from '../../test/renderApp'
 
 const card = (name: string) => screen.getByRole('region', { name })
+
+afterEach(() => vi.restoreAllMocks())
 
 describe('Admin-Seite', () => {
   it('is reachable from the drive header for admins', async () => {
@@ -96,5 +100,39 @@ describe('Admin-Seite', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Sitzung Gemini CLI beenden' }))
     expect(await screen.findByRole('cell', { name: 'MacBook Air' })).toBeInTheDocument()
     expect(screen.queryByRole('cell', { name: 'Gemini CLI' })).not.toBeInTheDocument()
+  })
+
+  it('shows empty and error states per card', async () => {
+    vi.spyOn(MockAdminApi.prototype, 'sessions').mockRejectedValue(new ApiError('internal', 'kaputt'))
+    renderApp('/verwaltung')
+    expect(await within(await screen.findByRole('region', { name: 'Verbunden' })).findByRole('alert')).toHaveTextContent('Sitzungen nicht verfügbar')
+    expect(await within(card('Einladungen')).findByText('Keine offenen Einladungen')).toBeInTheDocument()
+  })
+
+  it('creates a library and rejects a taken name', async () => {
+    renderApp('/verwaltung')
+    await userEvent.click(await screen.findByRole('button', { name: 'Neue Bibliothek' }))
+    const dialog = () => screen.getByRole('dialog', { name: 'Neue Bibliothek' })
+    await userEvent.type(within(dialog()).getByRole('textbox', { name: 'Name' }), 'Documents')
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Anlegen' }))
+    expect(await within(dialog()).findByRole('alert')).toHaveTextContent('Name bereits vorhanden')
+    await userEvent.clear(within(dialog()).getByRole('textbox', { name: 'Name' }))
+    await userEvent.type(within(dialog()).getByRole('textbox', { name: 'Name' }), 'Fotos')
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Anlegen' }))
+    const row = await within(card('Bibliotheken')).findByRole('row', { name: /Fotos/ })
+    expect(row).toHaveTextContent('Seya (Schreiben)')
+  })
+
+  it('changes, removes and adds library members', async () => {
+    renderApp('/verwaltung')
+    await userEvent.click(await screen.findByRole('button', { name: 'Mitglieder von Downloads' }))
+    const dialog = screen.getByRole('dialog', { name: 'Mitglieder von Downloads' })
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Recht von Mia' }), 'write')
+    await waitFor(() => expect(within(card('Bibliotheken')).getByRole('row', { name: /Downloads/ })).toHaveTextContent('Mia (Schreiben)'))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Mia entfernen' }))
+    await waitFor(() => expect(within(dialog).queryByRole('row', { name: /Mia/ })).not.toBeInTheDocument())
+    await userEvent.selectOptions(await within(dialog).findByRole('combobox', { name: 'Nutzer' }), 'Jonas')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Aufnehmen' }))
+    await waitFor(() => expect(within(card('Bibliotheken')).getByRole('row', { name: /Downloads/ })).toHaveTextContent('Jonas (Lesen)'))
   })
 })
