@@ -286,11 +286,7 @@ mod tests {
         let web = dir.join("dist");
         std::fs::create_dir_all(&web).unwrap();
         std::fs::write(web.join("index.html"), "<!doctype html>app").unwrap();
-        let state = Arc::new(AppState {
-            store: Store::open(&dir.join("data")).unwrap(),
-            started: Instant::now(),
-        });
-        let app = with_web(router(state, 1024), &web);
+        let app = with_web(router(state("web-ui"), 1024), &web);
 
         let get = |uri: &str| Request::get(uri).body(Body::empty()).unwrap();
         let res = app.clone().oneshot(get("/verwaltung")).await.unwrap();
