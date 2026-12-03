@@ -14,6 +14,8 @@ info:
     - Bibliotheken (gemeinsame Ordner ausserhalb des eigenen Drive) haben den Pfad `@<Name>/…`.
       Ein Pfadsegment mit führendem `@` auf oberster Ebene ist dafür reserviert.
     - Zeiten sind Unix-Sekunden (UTC), Grössen Bytes.
+    - Rechte prüft immer der Server, nie nur die Oberfläche: jede Anfrage auf `/admin/*` ohne
+      `is_admin` → 403 `forbidden`, ebenso jeder Zugriff auf fremde Sitzungen, Tokens oder Einträge.
     - Fehler sind immer `Error`; Clients entscheiden nach `error.code`.
 servers:
   - url: /api
@@ -414,6 +416,7 @@ paths:
     delete:
       x-status: planned
       summary: Sitzung beenden
+      description: Eigene Sitzungen darf jeder beenden, fremde nur ein Admin (sonst 403 `forbidden`).
       parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
       responses:
         "204": { description: Beendet }
