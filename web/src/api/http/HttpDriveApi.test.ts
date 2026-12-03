@@ -29,6 +29,12 @@ describe('HttpDriveApi', () => {
     expect(trashed).toEqual({ id: '7', name: 'x.pdf', path: 'Belege/x.pdf', isDir: false, deletedAt: 99 })
   })
 
+  it('accepts 204 without a trash entry when deleting in a foreign area', async () => {
+    respond(204)
+    const entry = { id: 'e2', name: 'y.pdf', path: '@Documents/y.pdf', isDir: false, size: 1, modified: 1, rev: 'r1' }
+    expect(await api.moveToTrash(entry)).toBeNull()
+  })
+
   it('turns the error body into an ApiError by code', async () => {
     respond(409, { error: { code: 'conflict', message: 'existiert' } })
     await expect(api.createFolder('', 'Belege')).rejects.toMatchObject({ code: 'conflict' })
