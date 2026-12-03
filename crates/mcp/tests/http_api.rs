@@ -144,7 +144,7 @@ async fn unreachable_server() {
 
 #[tokio::test]
 async fn write_endpoints() {
-    let api = HttpDriveApi::new(start().await, None);
+    let api = HttpDriveApi::new(start().await, None).unwrap();
     api.write("a.txt", b"x".to_vec(), None).await.unwrap();
     api.write("a.txt", b"x".to_vec(), Some("r1")).await.unwrap();
     let stale = api.write("a.txt", b"x".to_vec(), Some("alt")).await;
