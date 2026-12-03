@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { renderApp } from '../../test/renderApp'
@@ -26,8 +26,11 @@ describe('Admin-Seite', () => {
     const toggle = await screen.findByRole('switch', { name: 'Wartungsmodus' })
     expect(toggle).toHaveAttribute('aria-checked', 'false')
     await userEvent.click(toggle)
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Wartungsmodus einschalten?' })).getByRole('button', { name: 'Einschalten' }))
     expect(await screen.findByText('Wartungsmodus', { selector: 'header *' })).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Wartungsmodus' })).toHaveAttribute('aria-checked', 'true')
+    await userEvent.click(screen.getByRole('switch', { name: 'Wartungsmodus' }))
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Wartungsmodus' })).toHaveAttribute('aria-checked', 'false'))
   })
 
   it('asks before emptying the trash', async () => {

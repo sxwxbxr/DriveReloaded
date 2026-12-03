@@ -5,13 +5,19 @@ import { Card } from '../../shared/ui/Card'
 import { Dialog, DialogActions } from '../../shared/ui/Dialog'
 import styles from './AdminPage.module.css'
 
+/** Aktionen, die alle Nutzer treffen oder Daten löschen, brauchen eine Rückfrage. */
+const CONFIRM: Partial<Record<AdminAction, { title: string; label: string }>> = {
+  maintenance_on: { title: 'Wartungsmodus einschalten?', label: 'Einschalten' },
+  empty_trash_older: { title: 'Alte Papierkorb-Einträge endgültig löschen?', label: 'Löschen' },
+}
+
 interface ActionsCardProps {
   maintenance: boolean
   onRun: (action: AdminAction) => void
 }
 
 export function ActionsCard({ maintenance, onRun }: ActionsCardProps) {
-  const [confirmEmpty, setConfirmEmpty] = useState(false)
+  const [confirming, setConfirming] = useState<AdminAction | null>(null)
 
   return (
     <Card title="Aktionen">
@@ -21,29 +27,29 @@ export function ActionsCard({ maintenance, onRun }: ActionsCardProps) {
           role="switch"
           aria-checked={maintenance}
           className={styles.switchRow}
-          onClick={() => onRun(maintenance ? 'maintenance_off' : 'maintenance_on')}
+          onClick={() => (maintenance ? onRun('maintenance_off') : setConfirming('maintenance_on'))}
         >
           Wartungsmodus
           <span className={styles.switch} aria-hidden="true" />
         </button>
         <Button onClick={() => onRun('smart_short_test')}>SMART-Kurztest starten</Button>
-        <Button variant="danger" onClick={() => setConfirmEmpty(true)}>
+        <Button variant="danger" onClick={() => setConfirming('empty_trash_older')}>
           Papierkorb leeren
         </Button>
       </div>
-      {confirmEmpty && (
-        <Dialog title="Alte Papierkorb-Einträge endgültig löschen?" onClose={() => setConfirmEmpty(false)}>
+      {confirming && (
+        <Dialog title={CONFIRM[confirming]?.title ?? ''} onClose={() => setConfirming(null)}>
           <DialogActions>
-            <Button onClick={() => setConfirmEmpty(false)}>Abbrechen</Button>
+            <Button onClick={() => setConfirming(null)}>Abbrechen</Button>
             <Button
               variant="primary"
-              className={styles.dangerConfirm}
+              className={confirming === 'empty_trash_older' ? styles.dangerConfirm : undefined}
               onClick={() => {
-                setConfirmEmpty(false)
-                onRun('empty_trash_older')
+                setConfirming(null)
+                onRun(confirming)
               }}
             >
-              Löschen
+              {CONFIRM[confirming]?.label}
             </Button>
           </DialogActions>
         </Dialog>
