@@ -1,10 +1,10 @@
 # SMART-Werte für /admin/status. Läuft als root, weil smartctl die Platte roh lesen muss;
-# der Server liest nur die Datei (DR_SMART_JSON). USB-Gehäuse braucht -d sat. Beim Einrichten /dev/sda durch
-# den stabilen Namen aus /dev/disk/by-id/ ersetzen (ls -l /dev/disk/by-id/ | grep WD), sda kann wechseln.
+# der Server liest nur die Datei (DR_SMART_JSON). USB-Gehäuse braucht -d sat. Platte über den stabilen Namen
+# wie in smartd (docs/inventar-pi.md), sdX kann beim Booten wechseln.
 [Unit]
 Description=DriveReloaded SMART-Werte lesen
 
 [Service]
 Type=oneshot
 StateDirectory=drivereloaded
-ExecStart=/bin/sh -c '/usr/sbin/smartctl -H -A -j -d sat /dev/sda > /var/lib/drivereloaded/smart.json.tmp; mv /var/lib/drivereloaded/smart.json.tmp /var/lib/drivereloaded/smart.json'
+ExecStart=/bin/sh -c '/usr/sbin/smartctl -H -A -j -d sat /dev/disk/by-id/wwn-0x50014ee26c696802 > /var/lib/drivereloaded/smart.json.tmp; mv /var/lib/drivereloaded/smart.json.tmp /var/lib/drivereloaded/smart.json'
