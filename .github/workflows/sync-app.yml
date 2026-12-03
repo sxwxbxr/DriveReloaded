@@ -35,8 +35,8 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy -p drivereloaded-sync-core -p drivereloaded-sync-http -p drivereloaded-sync-agent -p drivereloaded-sync-app --all-targets -- -D warnings
-      - run: cargo test -p drivereloaded-sync-core -p drivereloaded-sync-http -p drivereloaded-sync-agent -p drivereloaded-sync-app
+      - run: cargo clippy -p drivereloaded-sync-core -p drivereloaded-sync-cfapi -p drivereloaded-sync-http -p drivereloaded-sync-agent -p drivereloaded-sync-app --all-targets -- -D warnings
+      - run: cargo test -p drivereloaded-sync-core -p drivereloaded-sync-cfapi -p drivereloaded-sync-http -p drivereloaded-sync-agent -p drivereloaded-sync-app
       - run: cargo build --release -p drivereloaded-sync-app
       - name: Version aus Cargo.toml
         shell: bash
