@@ -27,6 +27,7 @@ describe('Zugänge', () => {
 
     const secret = await screen.findByRole('dialog', { name: 'Token für „Claude“' })
     expect(within(secret).getByRole('textbox', { name: 'Token' })).toHaveValue('dr_mock_t2')
+    expect(within(secret).getByText(/claude mcp add --transport http drivereloaded http:\/\/localhost(:\d+)?\/mcp --header "Authorization: Bearer dr_mock_t2"/)).toBeInTheDocument()
     await userEvent.click(within(secret).getByRole('button', { name: 'Fertig' }))
     expect(screen.queryByDisplayValue('dr_mock_t2')).not.toBeInTheDocument()
     const row = await screen.findByRole('row', { name: /Claude/ })
@@ -46,5 +47,24 @@ describe('Zugänge', () => {
     vi.spyOn(MockAuthApi.prototype, 'tokens').mockResolvedValue([])
     renderApp('/zugaenge')
     expect(await screen.findByText('Keine Zugänge')).toBeInTheDocument()
+  })
+
+  it('explains kinds and rights in a collapsed help', async () => {
+    renderApp('/zugaenge')
+    await userEvent.click(await screen.findByRole('button', { name: 'Neuer Zugang' }))
+    const form = screen.getByRole('dialog', { name: 'Neuer Zugang' })
+    await userEvent.click(within(form).getByText('Was wähle ich?'))
+    expect(within(form).getByText(/DriveReloaded-App auf Windows oder Mac/)).toBeVisible()
+  })
+
+  it('tells a device where the server address and token go', async () => {
+    renderApp('/zugaenge')
+    await userEvent.click(await screen.findByRole('button', { name: 'Neuer Zugang' }))
+    const form = screen.getByRole('dialog', { name: 'Neuer Zugang' })
+    await userEvent.type(within(form).getByRole('textbox', { name: 'Name' }), 'Laptop')
+    await userEvent.click(within(form).getByRole('button', { name: 'Anlegen' }))
+    const secret = await screen.findByRole('dialog', { name: 'Token für „Laptop“' })
+    expect(within(secret).getByText(/DriveReloaded-App/)).toBeInTheDocument()
+    expect(within(secret).getByText(window.location.origin)).toBeInTheDocument()
   })
 })

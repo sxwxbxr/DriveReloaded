@@ -8,11 +8,12 @@ import { Card } from '../../shared/ui/Card'
 import { Dialog, DialogActions } from '../../shared/ui/Dialog'
 import formStyles from '../../shared/ui/NameDialog.module.css'
 import styles from './AccessPage.module.css'
+import { SetupSteps, TokenHelp } from './TokenGuide'
 
 const KINDS: Record<TokenKind, string> = { mcp: 'KI (MCP)', device: 'Gerät (Sync)' }
 const SCOPES: Record<TokenScope, string> = { read: 'Nur lesen', write: 'Lesen und schreiben' }
 
-type Step = { kind: 'idle' } | { kind: 'form'; error?: string } | { kind: 'secret'; name: string; secret: string } | { kind: 'revoke'; token: ApiToken }
+type Step = { kind: 'idle' } | { kind: 'form'; error?: string } | { kind: 'secret'; token: NewToken; secret: string } | { kind: 'revoke'; token: ApiToken }
 
 /** API-Tokens für Sync-Client und KI-Clients: anlegen, Geheimnis einmal zeigen, widerrufen. */
 export function AccessPage() {
@@ -24,7 +25,7 @@ export function AccessPage() {
   const create = async (token: NewToken) => {
     try {
       const { secret } = await api.createToken(token)
-      setStep({ kind: 'secret', name: token.name, secret })
+      setStep({ kind: 'secret', token, secret })
       reload()
     } catch {
       setStep({ kind: 'form', error: 'Zugang konnte nicht angelegt werden' })
@@ -80,7 +81,7 @@ export function AccessPage() {
         </div>
       )}
       {step.kind === 'form' && <TokenDialog error={step.error} onSubmit={create} onClose={close} />}
-      {step.kind === 'secret' && <SecretDialog name={step.name} secret={step.secret} onClose={close} />}
+      {step.kind === 'secret' && <SecretDialog token={step.token} secret={step.secret} onClose={close} />}
       {step.kind === 'revoke' && (
         <Dialog title={`Zugang „${step.token.name}“ widerrufen?`} onClose={close}>
           <DialogActions>
@@ -123,6 +124,7 @@ function TokenDialog({ error, onSubmit, onClose }: { error?: string; onSubmit: (
             </option>
           ))}
         </select>
+        <TokenHelp />
         {error && (
           <p role="alert" className={formStyles.error}>
             {error}
@@ -140,7 +142,7 @@ function TokenDialog({ error, onSubmit, onClose }: { error?: string; onSubmit: (
 }
 
 /** Das Geheimnis steht nirgends sonst; nach „Fertig“ ist es weg. */
-function SecretDialog({ name, secret, onClose }: { name: string; secret: string; onClose: () => void }) {
+function SecretDialog({ token, secret, onClose }: { token: NewToken; secret: string; onClose: () => void }) {
   const [copied, setCopied] = useState(false)
   const copy = () =>
     navigator.clipboard?.writeText(secret).then(
@@ -149,9 +151,10 @@ function SecretDialog({ name, secret, onClose }: { name: string; secret: string;
     )
 
   return (
-    <Dialog title={`Token für „${name}“`} onClose={onClose}>
+    <Dialog title={`Token für „${token.name}“`} onClose={onClose}>
       <input aria-label="Token" readOnly className={formStyles.input} value={secret} onFocus={(e) => e.currentTarget.select()} />
-      <p className={styles.muted}>Wird nur jetzt angezeigt.</p>
+      <p className={styles.muted}>Wird nur jetzt angezeigt. Kopiere es, bevor du das Fenster schliesst.</p>
+      <SetupSteps kind={token.kind} secret={secret} origin={window.location.origin} />
       <DialogActions>
         <Button onClick={() => void copy()}>{copied ? 'Kopiert' : 'Kopieren'}</Button>
         <Button variant="primary" onClick={onClose}>
