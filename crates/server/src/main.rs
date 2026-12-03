@@ -35,6 +35,13 @@ struct AppState {
 
 impl AppState {
     fn new(data_dir: PathBuf) -> io::Result<Self> {
+        // Ablage aus der Zeit vor den Nutzerkonten: nie still übergehen, sonst wirken die Dateien verloren
+        if data_dir.join("files").exists() {
+            return Err(io::Error::other(format!(
+                "alte Ablage unter {} gefunden: in users/<id>/ des Besitzers verschieben, dann neu starten",
+                data_dir.join("files").display()
+            )));
+        }
         Ok(Self {
             accounts: Accounts::open(&data_dir)?,
             data_dir,
@@ -665,6 +672,14 @@ mod tests {
         let (status, _) = call(&s, get(&seya, "/api/files/meta?path=geheim.txt")).await;
         assert_eq!(status, StatusCode::OK);
         assert!(s.store_for("../seya").is_err());
+    }
+
+    #[test]
+    fn refuses_to_start_over_a_pre_account_store() {
+        let dir = std::env::temp_dir().join(format!("dr-server-alt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("files")).unwrap();
+        assert!(AppState::new(dir).is_err());
     }
 
     #[test]
