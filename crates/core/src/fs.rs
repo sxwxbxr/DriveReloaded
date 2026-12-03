@@ -19,11 +19,26 @@ pub struct Entry {
     pub rev: String,
     /// Bei Ordnern `None`.
     pub mime: Option<String>,
+    /// Inode auf der Platte: erkennt, ob am selben Pfad inzwischen eine andere Datei liegt (z. B. über Samba).
+    #[serde(skip)]
+    pub ino: Option<u64>,
     /// BLAKE3 (Hex); setzt der Store, wenn bekannt und zur aktuellen rev passend.
     pub blake3: Option<String>,
 }
 
 /// Eintrag aus den Metadaten der Datei; `id` und `path` bleiben leer.
+#[cfg(unix)]
+fn ino(meta: &std::fs::Metadata) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    Some(meta.ino())
+}
+
+// shortcut: unter Windows (nur Entwicklung) keine Identitätsprüfung; der Pi läuft unter Linux
+#[cfg(not(unix))]
+fn ino(_: &std::fs::Metadata) -> Option<u64> {
+    None
+}
+
 pub fn entry(path: &Path, name: String) -> io::Result<Entry> {
     let meta = std::fs::metadata(path)?;
     let since_epoch = meta
@@ -47,6 +62,7 @@ pub fn entry(path: &Path, name: String) -> io::Result<Entry> {
         rev: format!("{:x}-{size:x}", since_epoch.as_nanos()),
         mime,
         blake3: None,
+        ino: ino(&meta),
         name,
     })
 }

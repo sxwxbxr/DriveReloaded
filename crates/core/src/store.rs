@@ -93,19 +93,32 @@ fn check_write(target: &Path, if_match: Option<&str>) -> io::Result<()> {
 /// Stabile id zu einem Pfad, beim ersten Sehen vergeben (auch für Dateien, die über Samba kamen).
 /// Liest zuerst, damit wiederholte Listen nichts in die DB schreiben.
 // shortcut: id hängt am Pfad; wird eine Datei über Samba gelöscht und neu angelegt, erbt sie die alte id. Mit dem Änderungsjournal ids über Inode/Hash vergeben.
-fn id_for(db: &Connection, path: &str) -> io::Result<String> {
-    let select = |db: &Connection| {
-        db.query_row("SELECT id FROM ids WHERE path = ?1", [path], |r| {
-            r.get::<_, i64>(0)
+/// id für `path`. Liegt dort inzwischen eine andere Datei (andere Inode, etwa über Samba umbenannt
+/// und neu angelegt), bekommt sie eine neue id: Freigaben hängen an der id und dürfen nicht übergehen.
+/// `ino: None` prüft nicht (z. B. für schon gelöschte Einträge).
+fn id_for(db: &Connection, path: &str, ino: Option<u64>) -> io::Result<String> {
+    let known: Option<(i64, Option<i64>)> = db
+        .query_row("SELECT id, ino FROM ids WHERE path = ?1", [path], |r| {
+            Ok((r.get(0)?, r.get(1)?))
         })
         .optional()
-        .map_err(db_err)
-    };
-    let id = match select(db)? {
-        Some(id) => id,
-        None => {
-            db.execute("INSERT INTO ids (path) VALUES (?1)", [path])
+        .map_err(db_err)?;
+    let ino = ino.map(|i| i as i64);
+    let id = match known {
+        Some((id, stored)) if ino.is_none() || stored == ino => id,
+        Some((id, None)) => {
+            db.execute("UPDATE ids SET ino = ?2 WHERE id = ?1", params![id, ino])
                 .map_err(db_err)?;
+            id
+        }
+        // shortcut: auch Programme, die über Samba per Ersatzdatei speichern, bekommen so eine neue id;
+        // Freigaben gehen dann verloren statt an Fremdes über. Versionen bleiben am Pfad.
+        Some(_) | None => {
+            db.execute(
+                "INSERT OR REPLACE INTO ids (path, ino) VALUES (?1, ?2)",
+                params![path, ino],
+            )
+            .map_err(db_err)?;
             db.last_insert_rowid()
         }
     };
@@ -114,7 +127,7 @@ fn id_for(db: &Connection, path: &str) -> io::Result<String> {
 
 /// Setzt `id` und, falls zur aktuellen rev gespeichert, `blake3`.
 fn fill(db: &Connection, e: &mut fs::Entry) -> io::Result<()> {
-    e.id = id_for(db, &e.path)?;
+    e.id = id_for(db, &e.path, e.ino)?;
     e.blake3 = db
         .query_row(
             "SELECT blake3 FROM hashes WHERE path = ?1 AND rev = ?2",
@@ -241,11 +254,13 @@ impl Store {
              CREATE TABLE IF NOT EXISTS trash (id INTEGER PRIMARY KEY, path TEXT NOT NULL, is_dir INTEGER NOT NULL, deleted_at INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS versions (id INTEGER PRIMARY KEY, path TEXT NOT NULL, size INTEGER NOT NULL, created_at INTEGER NOT NULL);
              CREATE INDEX IF NOT EXISTS versions_path ON versions(path);
-             CREATE TABLE IF NOT EXISTS ids (id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL UNIQUE);
+             CREATE TABLE IF NOT EXISTS ids (id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL UNIQUE, ino INTEGER);
              CREATE TABLE IF NOT EXISTS hashes (path TEXT PRIMARY KEY, rev TEXT NOT NULL, blake3 TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS journal (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, path TEXT NOT NULL, kind TEXT NOT NULL, is_dir INTEGER NOT NULL, rev TEXT NOT NULL, size INTEGER NOT NULL, blake3 TEXT, modified INTEGER NOT NULL);",
         )
         .map_err(db_err)?;
+        // Ältere Datenbanken ohne Spalte; schlägt fehl, wenn es sie schon gibt
+        let _ = conn.execute("ALTER TABLE ids ADD COLUMN ino INTEGER", []);
         Ok(Self {
             files,
             meta,
@@ -326,7 +341,7 @@ impl Store {
         }
         // Ein delete für den ganzen Ordner, der Inhalt gilt als mitgelöscht (Vertrag)
         let gone = fs::Entry {
-            id: id_for(&db, &path)?,
+            id: id_for(&db, &path, None)?,
             path: path.clone(),
             name: String::new(),
             is_dir,
@@ -335,6 +350,7 @@ impl Store {
             rev: String::new(),
             mime: None,
             blake3: None,
+            ino: None,
         };
         journal(&db, ChangeKind::Delete, &gone)?;
         // ids und Hashes wandern mit in den Papierkorb, damit Wiederherstellen dieselben ids zurückgibt
@@ -441,6 +457,12 @@ impl Store {
         db.execute(
             "INSERT OR REPLACE INTO hashes (path, rev, blake3) VALUES (?1, ?2, ?3)",
             params![e.path, e.rev, hash],
+        )
+        .map_err(db_err)?;
+        // Die neue Fassung ist eine neue Datei (rename aus tmp): dieselbe Datei für uns, id bleibt
+        db.execute(
+            "UPDATE ids SET ino = ?2 WHERE path = ?1",
+            params![e.path, e.ino.map(|i| i as i64)],
         )
         .map_err(db_err)?;
         fill(&db, &mut e)?;
@@ -999,6 +1021,21 @@ mod tests {
         }
         // nur oberste Ebene ist reserviert
         s.create_folder("Fotos/@ok").unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_different_file_at_an_old_path_gets_a_new_id() {
+        let s = store("fremde-datei");
+        let first = s.write("a.txt", b"1", None).unwrap();
+        // eigenes Überschreiben ersetzt die Datei per rename (neue Inode), bleibt aber dieselbe
+        let second = s.write("a.txt", b"2", Some(&first.rev)).unwrap();
+        assert_eq!(second.id, first.id);
+        // über Samba umbenannt und am alten Pfad neu angelegt
+        std::fs::rename(s.files.join("a.txt"), s.files.join("b.txt")).unwrap();
+        std::fs::write(s.files.join("a.txt"), b"fremd").unwrap();
+        assert_ne!(s.entry("a.txt").unwrap().id, first.id);
+        assert_ne!(s.entry("b.txt").unwrap().id, first.id);
     }
 
     #[test]
