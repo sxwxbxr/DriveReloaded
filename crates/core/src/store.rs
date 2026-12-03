@@ -78,14 +78,25 @@ fn check_rev(abs: &Path, if_match: Option<&str>) -> io::Result<()> {
 }
 
 /// Stabile id zu einem Pfad, beim ersten Sehen vergeben (auch für Dateien, die über Samba kamen).
+/// Liest zuerst, damit wiederholte Listen nichts in die DB schreiben.
+// shortcut: id hängt am Pfad; wird eine Datei über Samba gelöscht und neu angelegt, erbt sie die alte id. Mit dem Änderungsjournal ids über Inode/Hash vergeben.
 fn id_for(db: &Connection, path: &str) -> io::Result<String> {
-    db.execute("INSERT OR IGNORE INTO ids (path) VALUES (?1)", [path])
-        .map_err(db_err)?;
-    db.query_row("SELECT id FROM ids WHERE path = ?1", [path], |r| {
-        r.get::<_, i64>(0)
-    })
-    .map(|id| id.to_string())
-    .map_err(db_err)
+    let select = |db: &Connection| {
+        db.query_row("SELECT id FROM ids WHERE path = ?1", [path], |r| {
+            r.get::<_, i64>(0)
+        })
+        .optional()
+        .map_err(db_err)
+    };
+    let id = match select(db)? {
+        Some(id) => id,
+        None => {
+            db.execute("INSERT INTO ids (path) VALUES (?1)", [path])
+                .map_err(db_err)?;
+            db.last_insert_rowid()
+        }
+    };
+    Ok(id.to_string())
 }
 
 fn join_rel(parent: &str, name: &str) -> String {

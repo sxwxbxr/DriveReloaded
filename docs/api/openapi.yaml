@@ -646,12 +646,13 @@ components:
           type: array
           items:
             type: object
-            required: [seq, id, path, kind, rev, size, modified]
+            required: [seq, id, path, kind, is_dir, rev, size, modified]
             properties:
               seq: { type: integer }
               id: { type: string }
               path: { type: string }
               kind: { type: string, enum: [upsert, delete] }
+              is_dir: { type: boolean }
               rev: { type: string }
               size: { type: integer }
               blake3: { type: [string, "null"], description: "Hex, nur bei Dateien" }
