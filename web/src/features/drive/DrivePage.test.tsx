@@ -1,6 +1,8 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { MockDriveApi } from '../../api/mock/MockDriveApi'
+import { ApiError } from '../../api/types'
 import { renderApp } from '../../test/renderApp'
 
 const rowOf = async (name: string) => (await screen.findByRole('button', { name })).closest('tr')!
@@ -119,6 +121,46 @@ describe('Nutzerseite', () => {
     const dialog = await screen.findByRole('dialog', { name: '„Notizen.txt“ ist schon vorhanden' })
     await userEvent.click(within(dialog).getByRole('button', { name: 'Beide behalten' }))
     expect(await screen.findByText('Notizen (2).txt', {}, { timeout: 3000 })).toBeInTheDocument()
+  })
+
+  it('opens with a single tap on touch screens', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }))
+    try {
+      renderApp()
+      await userEvent.click(await screen.findByRole('button', { name: 'Notizen.txt' }))
+      expect(screen.getByRole('dialog', { name: 'Notizen.txt' })).toBeInTheDocument()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('offers the actions menu on grid tiles', async () => {
+    renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Raster' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Aktionen für Notizen.txt' }))
+    expect(screen.getByRole('menu', { name: 'Aktionen für Notizen.txt' })).toBeInTheDocument()
+    localStorage.clear()
+  })
+
+  it('uploads files dropped onto the file area into the open folder', async () => {
+    renderApp('/ablage/Belege')
+    const main = (await screen.findByRole('heading', { name: 'Belege' })).closest('main')!
+    const file = new File(['x'], 'Quittung.pdf')
+    const entry = { isFile: true, isDirectory: false, fullPath: '/Quittung.pdf', file: (ok: (f: File) => void) => ok(file) }
+    const dataTransfer = { types: ['Files'], items: [{ kind: 'file', webkitGetAsEntry: () => entry }], dropEffect: 'none' }
+    fireEvent.dragOver(main, { dataTransfer })
+    fireEvent.drop(main, { dataTransfer })
+    expect(await screen.findByText('Quittung.pdf', { selector: 'td *' }, { timeout: 3000 })).toBeInTheDocument()
+  })
+
+  it('says so when the server is in maintenance', async () => {
+    const list = vi.spyOn(MockDriveApi.prototype, 'listFolder').mockRejectedValue(new ApiError('maintenance', 'Wartung'))
+    try {
+      renderApp()
+      expect(await screen.findByRole('alert')).toHaveTextContent('Wartung, bitte später erneut versuchen')
+    } finally {
+      list.mockRestore()
+    }
   })
 
   it('searches once after a typing pause, not per letter', async () => {

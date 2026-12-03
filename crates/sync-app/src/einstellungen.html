@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>DriveReloaded</title>
+<style>
+  :root {
+    --bg: #fafaf9; --text: #1c1917; --muted: #78716c; --line: #e7e5e4;
+    --accent: #0f766e; --accent-text: #fff; --error: #b91c1c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #1c1917; --text: #f5f5f4; --muted: #a8a29e; --line: #44403c;
+            --accent: #14b8a6; --accent-text: #042f2e; --error: #f87171; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; background: var(--bg); color: var(--text);
+         font: 14px/20px system-ui, -apple-system, "Segoe UI", sans-serif; }
+  h1 { font-size: 16px; line-height: 24px; font-weight: 600; margin: 0 0 16px; }
+  label { display: block; margin: 0 0 4px; color: var(--muted); }
+  .field { margin: 0 0 16px; }
+  input[type=text], input[type=password], input[type=url] {
+    width: 100%; height: 32px; padding: 0 8px; border: 1px solid var(--line); border-radius: 4px;
+    background: transparent; color: var(--text); font: inherit; }
+  input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .row { display: flex; gap: 8px; }
+  .row input { flex: 1; }
+  button { height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 4px;
+           background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .check { display: flex; gap: 8px; align-items: center; color: var(--text); margin: 0 0 16px; }
+  .footer { display: flex; justify-content: flex-end; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
+  #fehler { color: var(--error); min-height: 20px; margin: 0 0 8px; }
+</style>
+</head>
+<body>
+<h1>Einstellungen</h1>
+<form id="form">
+  <div class="field">
+    <label for="server">Server</label>
+    <input id="server" type="url" required placeholder="https://drive.sweber.dev">
+  </div>
+  <div class="field">
+    <label for="token">Geräte-Token</label>
+    <input id="token" type="password" autocomplete="off">
+  </div>
+  <div class="field">
+    <label for="geraet">Gerätename</label>
+    <input id="geraet" type="text" required>
+  </div>
+  <div class="field">
+    <label for="ordner">Sync-Ordner</label>
+    <div class="row">
+      <input id="ordner" type="text" required>
+      <button type="button" id="waehlen">Auswählen …</button>
+    </div>
+  </div>
+  <label class="check"><input id="autostart" type="checkbox"> Beim Anmelden starten</label>
+  <p id="fehler" role="alert"></p>
+  <div class="footer">
+    <button type="submit" class="primary">Speichern</button>
+  </div>
+</form>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const start = /*START*/;
+  $("server").value = start.server_url;
+  $("geraet").value = start.device_name;
+  $("ordner").value = start.sync_root;
+  $("autostart").checked = start.autostart;
+  if (start.has_token) $("token").placeholder = "Gespeichert, leer lassen zum Behalten";
+  $("waehlen").addEventListener("click", () => window.ipc.postMessage(JSON.stringify({ aktion: "ordner" })));
+  $("form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    $("fehler").textContent = "";
+    window.ipc.postMessage(JSON.stringify({
+      aktion: "speichern",
+      server_url: $("server").value,
+      token: $("token").value,
+      device_name: $("geraet").value,
+      sync_root: $("ordner").value,
+      autostart: $("autostart").checked,
+    }));
+  });
+  window.setFolder = (path) => { $("ordner").value = path; };
+  window.showError = (message) => { $("fehler").textContent = message; };
+</script>
+</body>
+</html>

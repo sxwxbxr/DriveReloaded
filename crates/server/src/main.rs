@@ -1,3 +1,5 @@
+mod auth;
+
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -8,19 +10,23 @@ use axum::extract::Request;
 use axum::extract::rejection::{BytesRejection, JsonRejection};
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
+use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tower_http::services::{ServeDir, ServeFile};
+use tower_http::set_header::SetResponseHeaderLayer;
 
+use drivereloaded_core::accounts::Accounts;
 use drivereloaded_core::fs;
 use drivereloaded_core::store::{self, Store};
 use drivereloaded_protocol::ErrorBody;
 
 struct AppState {
     store: Store,
+    accounts: Accounts,
     started: Instant,
 }
 
@@ -36,6 +42,7 @@ async fn main() -> io::Result<()> {
 
     let state = Arc::new(AppState {
         store: Store::open(&data_dir)?,
+        accounts: Accounts::open(&data_dir)?,
         started: Instant::now(),
     });
     let web_dir = PathBuf::from(std::env::var("DR_WEB_DIR").unwrap_or_else(|_| "web/dist".into()));
@@ -52,13 +59,23 @@ async fn main() -> io::Result<()> {
 /// Liefert die gebaute Weboberfläche unter `/` aus; unbekannte Pfade bekommen `index.html`
 /// (die Oberfläche löst ihre Seiten selbst auf). Unbekannte `/api/…` bleiben 404 im Fehlerformat.
 fn with_web(app: Router, web_dir: &std::path::Path) -> Router {
-    if !web_dir.join("index.html").is_file() {
+    let app = if web_dir.join("index.html").is_file() {
+        let spa = ServeDir::new(web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
+        app.route("/api/{*rest}", any(api_not_found))
+            .fallback_service(spa)
+    } else {
         tracing::warn!("keine Weboberfläche unter {}, nur API", web_dir.display());
-        return app;
-    }
-    let spa = ServeDir::new(web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
-    app.route("/api/{*rest}", any(api_not_found))
-        .fallback_service(spa)
+        app
+    };
+    // Nie in fremden Seiten einbetten: sonst Klick-Kaperung, z. B. auf „Erlauben“ der OAuth-Zustimmung
+    app.layer(SetResponseHeaderLayer::overriding(
+        header::X_FRAME_OPTIONS,
+        HeaderValue::from_static("DENY"),
+    ))
+    .layer(SetResponseHeaderLayer::if_not_present(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("frame-ancestors 'none'"),
+    ))
 }
 
 async fn api_not_found() -> ApiError {
@@ -70,7 +87,6 @@ async fn api_not_found() -> ApiError {
 
 fn router(state: Arc<AppState>, body_limit: usize) -> Router {
     Router::new()
-        .route("/api/health", get(health))
         .route(
             "/api/files",
             get(list_files).put(put_file).delete(delete_file),
@@ -82,6 +98,10 @@ fn router(state: Arc<AppState>, body_limit: usize) -> Router {
         .route("/api/trash", get(list_trash))
         .route("/api/trash/{id}/restore", post(restore))
         .route("/api/versions", get(versions))
+        .merge(auth::routes())
+        // Alles oberhalb braucht eine Anmeldung, alles darunter nicht.
+        .route_layer(middleware::from_fn_with_state(state.clone(), auth::require))
+        .route("/api/health", get(health))
         // shortcut: ganze Datei im Speicher, bis 100 MB (Cloudflare-Grenze); große Dateien kommen mit tus in Stücken
         .layer(DefaultBodyLimit::max(body_limit))
         .with_state(state)
@@ -334,18 +354,43 @@ impl IntoResponse for ApiError {
 mod tests {
     use super::*;
 
+    pub(crate) fn state(name: &str) -> Arc<AppState> {
+        let dir = std::env::temp_dir().join(format!("dr-server-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        Arc::new(AppState {
+            store: Store::open(&dir).unwrap(),
+            accounts: Accounts::open(&dir).unwrap(),
+            started: Instant::now(),
+        })
+    }
+
+    /// Anfrage durch den ganzen Router; Antwort als JSON (leer → Null).
+    pub(crate) async fn call(
+        s: &Arc<AppState>,
+        req: axum::http::Request<axum::body::Body>,
+    ) -> (StatusCode, Value) {
+        use tower::ServiceExt;
+        let res = router(s.clone(), 1024 * 1024).oneshot(req).await.unwrap();
+        let status = res.status();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
     #[tokio::test]
     async fn too_large_upload_answers_in_api_error_format() {
         use axum::body::Body;
-        use axum::http::Request;
+        use axum::http::{Request, header};
         use tower::ServiceExt;
 
-        let dir = std::env::temp_dir().join(format!("dr-server-limit-{}", std::process::id()));
-        let state = Arc::new(AppState {
-            store: Store::open(&dir).unwrap(),
-            started: Instant::now(),
-        });
+        let state = state("limit");
+        let cookie = auth::test_login(&state, "seya", false);
         let req = Request::put("/api/files?path=gross.bin")
+            .header(header::COOKIE, cookie)
             .body(Body::from(vec![0u8; 32]))
             .unwrap();
         let res = router(state, 16).oneshot(req).await.unwrap();
@@ -361,24 +406,19 @@ mod tests {
         use axum::body::Body;
         use tower::ServiceExt;
 
-        let dir = std::env::temp_dir().join(format!("dr-server-dl-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let store = Store::open(&dir).unwrap();
+        let s = state("dl");
+        let cookie = auth::test_login(&s, "seya", false);
+        let store = &s.store;
         let e = store.write("t.txt", b"0123456789", None).unwrap();
         for name in ["seite.html", "Bild ä.svg", "foto.png"] {
             store
                 .write(name, b"<script>alert(1)</script>", None)
                 .unwrap();
         }
-        let app = router(
-            Arc::new(AppState {
-                store,
-                started: Instant::now(),
-            }),
-            1024,
-        );
+        let app = router(s.clone(), 1024);
 
         let req = Request::get("/api/files/content?path=t.txt")
+            .header(header::COOKIE, &cookie)
             .header(header::RANGE, "bytes=2-4")
             .body(Body::empty())
             .unwrap();
@@ -407,6 +447,7 @@ mod tests {
             ("foto.png", true),
         ] {
             let req = Request::get(format!("/api/files/content?path={path}"))
+                .header(header::COOKIE, &cookie)
                 .body(Body::empty())
                 .unwrap();
             let res = app.clone().oneshot(req).await.unwrap();
@@ -422,6 +463,7 @@ mod tests {
             }
         }
         let req = Request::get("/api/files/content?path=Bild%20%C3%A4.svg")
+            .header(header::COOKIE, &cookie)
             .body(Body::empty())
             .unwrap();
         let res = app.clone().oneshot(req).await.unwrap();
@@ -431,6 +473,7 @@ mod tests {
         );
 
         let req = Request::post("/api/folders")
+            .header(header::COOKIE, &cookie)
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from("{kaputt"))
             .unwrap();
@@ -457,15 +500,16 @@ mod tests {
         let web = dir.join("dist");
         std::fs::create_dir_all(&web).unwrap();
         std::fs::write(web.join("index.html"), "<!doctype html>app").unwrap();
-        let state = Arc::new(AppState {
-            store: Store::open(&dir.join("data")).unwrap(),
-            started: Instant::now(),
-        });
-        let app = with_web(router(state, 1024), &web);
+        let app = with_web(router(state("web-ui"), 1024), &web);
 
         let get = |uri: &str| Request::get(uri).body(Body::empty()).unwrap();
         let res = app.clone().oneshot(get("/verwaltung")).await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(res.headers()[header::X_FRAME_OPTIONS], "DENY");
+        assert_eq!(
+            res.headers()[header::CONTENT_SECURITY_POLICY],
+            "frame-ancestors 'none'"
+        );
         let html = axum::body::to_bytes(res.into_body(), 1024).await.unwrap();
         assert!(html.ends_with(b"app"));
 

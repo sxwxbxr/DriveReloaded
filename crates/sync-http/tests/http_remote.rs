@@ -49,7 +49,33 @@ async fn content(Query(q): Params) -> Response {
     }
 }
 
+/// Ordner, die der Attrappen-Server kennt; wie der echte legt PUT keine an.
+static FOLDERS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn folder_exists(path: &str) -> bool {
+    FOLDERS.lock().unwrap().iter().any(|f| f == path)
+}
+
+fn parent(path: &str) -> Option<&str> {
+    path.rsplit_once('/').map(|(parent, _)| parent)
+}
+
+async fn folders_post(axum::Json(body): axum::Json<serde_json::Value>) -> Response {
+    let path = body["path"].as_str().unwrap().to_owned();
+    if folder_exists(&path) {
+        return error(StatusCode::CONFLICT, "conflict");
+    }
+    if parent(&path).is_some_and(|p| !folder_exists(p)) {
+        return error(StatusCode::NOT_FOUND, "not_found");
+    }
+    FOLDERS.lock().unwrap().push(path);
+    StatusCode::CREATED.into_response()
+}
+
 async fn files_put(Query(q): Params) -> Response {
+    if parent(&q["path"]).is_some_and(|p| !folder_exists(p)) {
+        return error(StatusCode::NOT_FOUND, "not_found");
+    }
     match q.get("if_match").map(String::as_str) {
         None | Some("r1") => axum::Json(
             json!({"name": "a.txt", "is_dir": false, "size": 3, "modified": 0, "rev": "r9"}),
@@ -76,6 +102,7 @@ fn start_server() -> String {
             let app = Router::new()
                 .route("/api/sync/changes", get(changes))
                 .route("/api/files/content", get(content))
+                .route("/api/folders", axum::routing::post(folders_post))
                 .route(
                     "/api/files",
                     axum::routing::put(files_put).delete(files_delete),
@@ -174,4 +201,18 @@ fn unreachable_server_is_unavailable() {
         remote.changes_since(None),
         Err(RemoteError::Unavailable(_))
     ));
+}
+
+#[test]
+fn upload_creates_missing_parent_folders() {
+    let remote = HttpRemote::new(&start_server(), "geheim").unwrap();
+    FOLDERS.lock().unwrap().push("vorhanden".into());
+
+    let written = remote
+        .upload(&path("vorhanden/neu/tief/b.txt"), &mut &b"abc"[..], None)
+        .unwrap();
+
+    assert_eq!(written.rev, Revision("r9".into()));
+    let folders = FOLDERS.lock().unwrap().clone();
+    assert!(folders.ends_with(&["vorhanden/neu".into(), "vorhanden/neu/tief".into()]));
 }

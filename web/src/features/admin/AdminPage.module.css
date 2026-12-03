@@ -117,14 +117,6 @@
   left: 18px;
 }
 
-.dangerConfirm {
-  background: var(--color-danger);
-}
-
-.dangerConfirm:hover:not(:disabled) {
-  background: var(--color-danger);
-}
-
 .segments {
   display: flex;
   overflow: hidden;
