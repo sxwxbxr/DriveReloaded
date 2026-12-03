@@ -124,6 +124,25 @@ fn fill(db: &Connection, e: &mut fs::Entry) -> io::Result<()> {
     Ok(())
 }
 
+/// Schlüssel, unter dem ids und Hashes eines Papierkorb-Eintrags liegen. `:` kommt in gültigen Namen nicht vor.
+fn trash_key(id: i64) -> String {
+    format!(":trash/{id}")
+}
+
+/// Hängt ids und Hashes von `from` (und allem darunter) auf `to` um; Reste unter `to` machen Platz.
+fn move_meta(db: &Connection, from: &str, to: &str) -> io::Result<()> {
+    for table in ["ids", "hashes"] {
+        db.execute(&format!("DELETE FROM {table} WHERE {UNDER}"), [to])
+            .map_err(db_err)?;
+        db.execute(
+            &format!("UPDATE {table} SET path = ?2 || substr(path, length(?1) + 1) WHERE {UNDER}"),
+            [from, to],
+        )
+        .map_err(db_err)?;
+    }
+    Ok(())
+}
+
 /// Pfad und alles darunter (`?1` = Pfad), ohne LIKE-Platzhalter.
 const UNDER: &str = "(path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || '/')";
 
@@ -238,11 +257,8 @@ impl Store {
             let _ = db.execute("DELETE FROM trash WHERE id = ?1", [id]);
             return Err(e);
         }
-        // shortcut: ids des Gelöschten verfallen, Wiederherstellen vergibt neue; mit move die ids mitwandern lassen
-        for table in ["ids", "hashes"] {
-            db.execute(&format!("DELETE FROM {table} WHERE {UNDER}"), [&path])
-                .map_err(db_err)?;
-        }
+        // ids und Hashes wandern mit in den Papierkorb, damit Wiederherstellen dieselben ids zurückgibt
+        move_meta(&db, &path, &trash_key(id))?;
         Ok(TrashEntry {
             id,
             path,
@@ -286,7 +302,9 @@ impl Store {
         std::fs::rename(self.meta.join("trash").join(id.to_string()), &target)?;
         db.execute("DELETE FROM trash WHERE id = ?1", [id])
             .map_err(db_err)?;
-        Ok(self.rel_of(&target.canonicalize()?))
+        let restored = self.rel_of(&target.canonicalize()?);
+        move_meta(&db, &trash_key(id), &restored)?;
+        Ok(restored)
     }
 
     /// Schreibt eine Datei. Eine bestehende Fassung wandert vorher in die Versionen.
@@ -398,14 +416,23 @@ impl Store {
 
     /// Zuletzt geänderte Dateien, ordnerübergreifend, neueste zuerst.
     pub fn recent(&self, limit: usize) -> io::Result<Vec<fs::Entry>> {
-        let mut all = self.entries(fs::walk(&self.files)?.into_iter())?;
-        all.sort_by(|a, b| {
-            b.modified
-                .cmp(&a.modified)
-                .then_with(|| a.path.cmp(&b.path))
-        });
-        all.truncate(limit);
-        Ok(all)
+        // erst nur Zeitstempel holen, sortieren und kürzen; volle Einträge (mit ids unter der Sperre) nur für die Treffer
+        let mut stamped: Vec<_> = fs::walk(&self.files)?
+            .into_iter()
+            .filter_map(|(rel, name)| {
+                let modified = std::fs::metadata(self.files.join(&rel))
+                    .and_then(|m| m.modified())
+                    .ok()?;
+                Some((modified, rel, name))
+            })
+            .collect();
+        stamped.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        self.entries(
+            stamped
+                .into_iter()
+                .take(limit)
+                .map(|(_, rel, name)| (rel, name)),
+        )
     }
 
     /// Volle Einträge zu (relativer Pfad, Name), in einer Transaktion für die ids.
@@ -872,5 +899,22 @@ mod tests {
         assert_eq!(recent.len(), 2);
         assert_eq!(recent[0].path, "neu.txt");
         assert!(!recent[0].id.is_empty());
+    }
+
+    #[test]
+    fn trash_and_restore_keep_ids() {
+        let s = store("trashids");
+        s.create_folder("Ordner").unwrap();
+        let f = s.write("Ordner/a.txt", b"x", None).unwrap();
+        let folder = s.entry("Ordner").unwrap().id;
+        let t = s.trash("Ordner", None).unwrap();
+        // in der Zwischenzeit belegt: Wiederherstellen als "Ordner (2)", ids trotzdem dieselben
+        s.create_folder("Ordner").unwrap();
+        assert_eq!(s.restore(t.id).unwrap(), "Ordner (2)");
+        assert_eq!(s.entry("Ordner (2)").unwrap().id, folder);
+        let back = s.entry("Ordner (2)/a.txt").unwrap();
+        assert_eq!(back.id, f.id);
+        assert_eq!(back.blake3, f.blake3);
+        assert_ne!(s.entry("Ordner").unwrap().id, folder);
     }
 }

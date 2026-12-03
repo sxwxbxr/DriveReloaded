@@ -459,7 +459,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Wiederherstellen; belegter Name wird zu „Name (2)“ */
+        /**
+         * Wiederherstellen; belegter Name wird zu „Name (2)“
+         * @description ids (auch des Ordnerinhalts) und blake3 bleiben dieselben wie vor dem Löschen.
+         */
         post: {
             parameters: {
                 query?: never;

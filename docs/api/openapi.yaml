@@ -211,6 +211,7 @@ paths:
     post:
       x-status: implemented
       summary: Wiederherstellen; belegter Name wird zu „Name (2)“
+      description: ids (auch des Ordnerinhalts) und blake3 bleiben dieselben wie vor dem Löschen.
       parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
       responses:
         "200":

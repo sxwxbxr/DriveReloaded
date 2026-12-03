@@ -100,9 +100,15 @@ pub fn walk(root: &Path) -> io::Result<Vec<(String, String)>> {
     let mut out = Vec::new();
     let mut stack = vec![(root.to_path_buf(), String::new())];
     while let Some((dir, rel)) = stack.pop() {
-        for item in std::fs::read_dir(&dir)? {
-            let item = item?;
-            let kind = item.file_type()?;
+        let items = match std::fs::read_dir(&dir) {
+            Ok(items) => items,
+            // ein nicht lesbarer Unterordner (z. B. fremde Rechte über Samba) soll nicht die ganze Suche kippen
+            Err(_) if !rel.is_empty() => continue,
+            Err(e) => return Err(e),
+        };
+        for item in items {
+            let Ok(item) = item else { continue };
+            let Ok(kind) = item.file_type() else { continue };
             let name = item.file_name().to_string_lossy().into_owned();
             let child = if rel.is_empty() {
                 name.clone()

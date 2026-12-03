@@ -188,11 +188,23 @@ async fn search(State(s): Shared, Query(q): Query<ListQuery>) -> ApiResult<Json<
     if q.q.trim().is_empty() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "Suchbegriff fehlt").into());
     }
-    Ok(Json(s.store.search(q.q.trim(), q.limit())?))
+    let term = q.q.trim().to_owned();
+    let limit = q.limit();
+    Ok(Json(blocking(move || s.store.search(&term, limit)).await?))
+}
+
+/// Durchläuft die ganze Ablage: auf einem Blocking-Thread, damit andere Anfragen weiterlaufen.
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> io::Result<T> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(io::Error::other)?
 }
 
 async fn recent(State(s): Shared, Query(q): Query<ListQuery>) -> ApiResult<Json<Vec<fs::Entry>>> {
-    Ok(Json(s.store.recent(q.limit())?))
+    let limit = q.limit();
+    Ok(Json(blocking(move || s.store.recent(limit)).await?))
 }
 
 async fn restore_version(State(s): Shared, Path(id): Path<i64>) -> ApiResult<Json<fs::Entry>> {
