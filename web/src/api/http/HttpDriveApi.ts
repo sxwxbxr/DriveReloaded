@@ -21,11 +21,11 @@ export class HttpDriveApi implements DriveApi {
   }
 
   async listRecent() {
-    return (await requestJson<WireEntry[]>('GET', apiUrl('/recent'))).map((e) => toEntry(e))
+    return withPathOnly(await requestJson<WireEntry[]>('GET', apiUrl('/recent')))
   }
 
   async search(query: string) {
-    return (await requestJson<WireEntry[]>('GET', apiUrl('/search', { q: query }))).map((e) => toEntry(e))
+    return withPathOnly(await requestJson<WireEntry[]>('GET', apiUrl('/search', { q: query })))
   }
 
   async listTrash() {
@@ -80,10 +80,14 @@ export class HttpDriveApi implements DriveApi {
       xhr.onload = () => {
         if (xhr.status >= 400) return reject(parseXhrError(xhr))
         // Heute antwortet der Server mit 204 ohne Inhalt, geplant ist 200 mit dem neuen Stand.
-        const wire: WireEntry = xhr.status === 204
-          ? { name: file.name, path, is_dir: false, size: file.size, modified: Math.floor(Date.now() / 1000), mime: file.type || null }
-          : JSON.parse(xhr.responseText)
-        resolve(toEntry(wire, parentPath))
+        try {
+          const wire: WireEntry = xhr.status === 204
+            ? { name: file.name, path, is_dir: false, size: file.size, modified: Math.floor(Date.now() / 1000), mime: file.type || null }
+            : JSON.parse(xhr.responseText)
+          resolve(toEntry(wire, parentPath))
+        } catch {
+          reject(new ApiError('internal', 'Ungültige Antwort'))
+        }
       }
       xhr.send(file)
     })
@@ -108,6 +112,14 @@ export function toEntry(wire: WireEntry, parentPath?: string): DriveEntry {
     mime: wire.mime ?? undefined,
     vault: wire.vault,
   }
+}
+
+/**
+ * Ordnerübergreifende Listen brauchen den Pfad vom Server; ohne ihn liesse sich der Eintrag
+ * nicht öffnen und eine Aktion träfe die Wurzel. Solche Einträge werden verworfen.
+ */
+function withPathOnly(entries: WireEntry[]): DriveEntry[] {
+  return entries.filter((e) => e.path !== undefined).map((e) => toEntry(e))
 }
 
 export function toTrashed(wire: WireTrashEntry): TrashedEntry {

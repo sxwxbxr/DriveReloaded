@@ -39,6 +39,11 @@ describe('HttpDriveApi', () => {
     await expect(api.listRecent()).rejects.toMatchObject({ code: 'internal' })
   })
 
+  it('drops search hits without a path instead of guessing the root', async () => {
+    respond(200, [{ name: 'a.pdf', is_dir: false, size: 1, modified: 1 }, { name: 'b.pdf', path: 'X/b.pdf', is_dir: false, size: 1, modified: 1 }])
+    expect((await api.search('pdf')).map((e) => e.path)).toEqual(['X/b.pdf'])
+  })
+
   it('maps /me', async () => {
     respond(200, { id: 'u1', name: 'Seya', is_admin: true, used_bytes: 5, quota_bytes: null })
     expect(await api.me()).toEqual({ name: 'Seya', isAdmin: true, usedBytes: 5, quotaBytes: null })
@@ -72,5 +77,22 @@ describe('HttpDriveApi', () => {
     expect(FakeXhr.last.url).toBe('/api/files?path=Belege%2FScan.pdf')
     expect(progress).toHaveBeenCalledWith({ loadedBytes: 2, totalBytes: 4 })
     expect(entry).toMatchObject({ path: 'Belege/Scan.pdf', size: 4, mime: 'application/pdf' })
+  })
+
+  it('rejects instead of hanging on an unreadable upload answer', async () => {
+    class BrokenXhr {
+      status = 200
+      responseText = '<html>'
+      statusText = ''
+      upload = {}
+      onload?: () => void
+      open() {}
+      setRequestHeader() {}
+      send() {
+        this.onload?.()
+      }
+    }
+    vi.stubGlobal('XMLHttpRequest', BrokenXhr)
+    await expect(api.upload('', new File(['a'], 'a.txt'))).rejects.toMatchObject({ code: 'internal' })
   })
 })
