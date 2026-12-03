@@ -721,13 +721,17 @@ components:
 
     Me:
       type: object
-      required: [id, name, is_admin, used_bytes]
+      required: [id, name, is_admin, used_bytes, auth]
       properties:
         id: { type: string }
         name: { type: string }
         is_admin: { type: boolean }
         used_bytes: { type: integer }
         quota_bytes: { type: [integer, "null"] }
+        auth:
+          type: string
+          enum: [session, mcp, device]
+          description: "Womit diese Anfrage angemeldet ist: Web-Sitzung oder Token mit `kind` mcp/device. Der MCP-Server nimmt nur `mcp` an."
 
     Entry:
       type: object

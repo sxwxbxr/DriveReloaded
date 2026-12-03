@@ -1609,6 +1609,11 @@ export interface components {
             is_admin: boolean;
             used_bytes: number;
             quota_bytes?: number | null;
+            /**
+             * @description Womit diese Anfrage angemeldet ist: Web-Sitzung oder Token mit `kind` mcp/device. Der MCP-Server nimmt nur `mcp` an.
+             * @enum {string}
+             */
+            auth: "session" | "mcp" | "device";
         };
         Entry: {
             /** @description Stabil über Überschreiben, Umbenennen und Verschieben. Nach Papierkorb und Wiederherstellen neu. */
