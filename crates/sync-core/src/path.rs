@@ -50,6 +50,14 @@ impl SyncPath {
         &self.0
     }
 
+    /// Liegt in einem fremden Bereich der Ablage: `@…` (Bibliotheken) oder
+    /// `~<Besitzer>/…` (mit mir geteilt). Der Server nimmt dort keine
+    /// Schreibzugriffe an, der Sync-Client gleicht sie nicht ab.
+    pub fn is_reserved(&self) -> bool {
+        let top = self.0.split('/').next().unwrap_or_default();
+        top.starts_with('@') || top.starts_with('~')
+    }
+
     /// Letzter Teil des Pfads, also der Datei- oder Ordnername.
     pub fn file_name(&self) -> &str {
         self.0.rsplit('/').next().unwrap_or(&self.0)
@@ -117,6 +125,16 @@ mod tests {
         let path = SyncPath::new("a/b/c.txt").unwrap();
         let local = path.to_local(root);
         assert_eq!(SyncPath::from_local(root, &local).unwrap(), path);
+    }
+
+    #[test]
+    fn libraries_and_shared_areas_are_reserved_only_at_the_top() {
+        for raw in ["@", "@/Filme/a.mkv", "~anna/Urlaub/b.jpg"] {
+            assert!(SyncPath::new(raw).unwrap().is_reserved(), "{raw}");
+        }
+        for raw in ["a.txt", "Ordner/@x", "Ordner/~y.txt", "a@b.txt"] {
+            assert!(!SyncPath::new(raw).unwrap().is_reserved(), "{raw}");
+        }
     }
 
     #[test]

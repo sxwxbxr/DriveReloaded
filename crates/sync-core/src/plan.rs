@@ -146,6 +146,7 @@ pub fn plan(
         .collect();
     paths
         .into_iter()
+        .filter(|path| !path.is_reserved())
         .filter_map(|path| {
             decide(base.get(path), local.get(path), remote.get(path)).map(|action| PlannedAction {
                 path: path.clone(),
@@ -318,6 +319,20 @@ mod tests {
                 remote: remote("y", "2")
             })
         );
+    }
+
+    #[test]
+    fn reserved_areas_are_never_planned() {
+        let library = SyncPath::new("@/Filme/a.mkv").unwrap();
+        let remote_files = BTreeMap::from([(
+            library.clone(),
+            RemoteFile {
+                path: library,
+                ..remote("x", "1")
+            },
+        )]);
+
+        assert!(plan(&BTreeMap::new(), &BTreeMap::new(), &remote_files).is_empty());
     }
 
     #[test]
