@@ -1,0 +1,570 @@
+openapi: 3.1.0
+info:
+  title: DriveReloaded API
+  version: 0.1.0
+  description: |
+    Vertrag zwischen Server und allen Clients (Web, MCP, Sync).
+    Regeln: CONTRIBUTING.md, Abschnitt „Der API-Vertrag“.
+
+    - Jeder Endpunkt trägt `x-status: implemented` (läuft) oder `planned` (Form zugesagt, gegen Mocks bauen).
+    - Adressiert wird per `path`: relativ zur Ablage des Nutzers, `/` als Trenner, kein führender `/`, `""` ist die Wurzel.
+    - Jeder Eintrag hat zusätzlich eine stabile `id` (bleibt bei Umbenennen/Verschieben) und eine `rev`
+      (neu bei jeder Änderung). Schreibende Aufrufe nehmen optional `if_match=<rev>` und antworten bei
+      Abweichung mit 412 `precondition_failed`.
+    - Zeiten sind Unix-Sekunden (UTC), Grössen Bytes.
+    - Fehler sind immer `Error`; Clients entscheiden nach `error.code`.
+servers:
+  - url: /api
+security:
+  - bearer: []
+
+paths:
+  /health:
+    get:
+      x-status: implemented
+      summary: Lebenszeichen, ohne Anmeldung
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, version, uptime_secs]
+                properties:
+                  status: { type: string, enum: [ok, maintenance] }
+                  version: { type: string }
+                  uptime_secs: { type: integer }
+
+  # ---------- Dateien ----------
+  /files:
+    get:
+      x-status: implemented
+      summary: Ordnerinhalt, Ordner zuerst, dann Name
+      description: "Heute ohne id/rev/mime/vault; diese Felder kommen (planned)."
+      parameters: [{ $ref: "#/components/parameters/Path" }]
+      responses:
+        "200":
+          description: Einträge
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Entry" } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      x-status: implemented
+      summary: Datei schreiben (bis 100 MB am Stück), alte Fassung wird Version
+      description: |
+        Ohne `if_match` heute: anlegen oder überschreiben. Ab Einführung der rev (planned):
+        ohne `if_match` nur Neuanlage (409 `conflict`, wenn vorhanden), mit `if_match` Überschreiben.
+        Grosse Dateien kommen später über tus (/uploads).
+      parameters:
+        - $ref: "#/components/parameters/Path"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/octet-stream: { schema: { type: string, format: binary } }
+      responses:
+        "204": { description: "Geschrieben (heute)" }
+        "200":
+          description: "Geschrieben, neuer Stand (planned, ersetzt 204)"
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Entry" } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      x-status: implemented
+      summary: In den Papierkorb, nie endgültig
+      parameters:
+        - $ref: "#/components/parameters/Path"
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: Papierkorb-Eintrag
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/TrashEntry" } }
+        default: { $ref: "#/components/responses/Error" }
+
+  /files/content:
+    get:
+      x-status: planned
+      summary: Dateiinhalt herunterladen, mit Range-Unterstützung
+      description: Taugt direkt als Download-URL. Antwort setzt ETag = rev und Content-Type = mime.
+      parameters: [{ $ref: "#/components/parameters/Path" }]
+      responses:
+        "200":
+          description: Inhalt
+          content:
+            "*/*": { schema: { type: string, format: binary } }
+        "206": { description: Teilinhalt (Range) }
+        default: { $ref: "#/components/responses/Error" }
+
+  /files/meta:
+    get:
+      x-status: planned
+      summary: Metadaten eines Eintrags
+      parameters: [{ $ref: "#/components/parameters/Path" }]
+      responses:
+        "200":
+          description: Eintrag
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Entry" } }
+        default: { $ref: "#/components/responses/Error" }
+
+  /files/move:
+    post:
+      x-status: planned
+      summary: Verschieben oder umbenennen (Datei oder Ordner)
+      description: Ziel belegt → 409 `conflict`. id bleibt gleich, rev wird neu.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from, to]
+              properties:
+                from: { type: string }
+                to: { type: string }
+                if_match: { type: string }
+      responses:
+        "200":
+          description: Neuer Stand
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Entry" } }
+        default: { $ref: "#/components/responses/Error" }
+
+  /folders:
+    post:
+      x-status: planned
+      summary: Ordner anlegen (Elternordner muss existieren)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path]
+              properties:
+                path: { type: string }
+      responses:
+        "201":
+          description: Angelegt
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Entry" } }
+        default: { $ref: "#/components/responses/Error" }
+
+  /search:
+    get:
+      x-status: planned
+      summary: Suche nach Name (Teilstring, ohne Gross/Klein), später Volltext
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 1 } }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+      responses:
+        "200":
+          description: Treffer, beste zuerst
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Entry" } }
+        default: { $ref: "#/components/responses/Error" }
+
+  /recent:
+    get:
+      x-status: planned
+      summary: Zuletzt geänderte Dateien, ordnerübergreifend
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+      responses:
+        "200":
+          description: Neueste zuerst
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Entry" } }
+        default: { $ref: "#/components/responses/Error" }
+
+  # ---------- Papierkorb und Versionen ----------
+  /trash:
+    get:
+      x-status: implemented
+      summary: Papierkorb, neueste zuerst
+      responses:
+        "200":
+          description: Einträge
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/TrashEntry" } }
+        default: { $ref: "#/components/responses/Error" }
+  /trash/{id}/restore:
+    post:
+      x-status: implemented
+      summary: Wiederherstellen; belegter Name wird zu „Name (2)“
+      parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
+      responses:
+        "200":
+          description: Wiederhergestellt
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [path]
+                properties:
+                  path: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+
+  /versions:
+    get:
+      x-status: implemented
+      summary: Frühere Fassungen einer Datei, neueste zuerst
+      parameters: [{ $ref: "#/components/parameters/Path" }]
+      responses:
+        "200":
+          description: Versionen
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Version" } }
+        default: { $ref: "#/components/responses/Error" }
+  /versions/{id}/restore:
+    post:
+      x-status: planned
+      summary: Version wieder zur aktuellen Fassung machen (die jetzige wird selbst Version)
+      parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
+      responses:
+        "200":
+          description: Neuer Stand
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Entry" } }
+        default: { $ref: "#/components/responses/Error" }
+
+  # ---------- Sync ----------
+  /sync/changes:
+    get:
+      x-status: planned
+      summary: Änderungsjournal ab Cursor
+      description: |
+        `since=0` liefert den Vollstand (alle Einträge als upsert). Ist `since` älter als das
+        aufbewahrte Journal → 410 `cursor_expired`, Client holt dann den Vollstand.
+        Bei `more: true` sofort mit `cursor` weiterfragen. Später zusätzlich WebSocket-Push.
+      parameters:
+        - { name: since, in: query, required: true, schema: { type: integer, minimum: 0 } }
+        - { name: limit, in: query, schema: { type: integer, default: 1000, maximum: 5000 } }
+      responses:
+        "200":
+          description: Änderungen (Typ ChangesPage in crates/protocol)
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/ChangesPage" } }
+        default: { $ref: "#/components/responses/Error" }
+
+  # ---------- Konto, Tokens, Sitzungen ----------
+  /me:
+    get:
+      x-status: planned
+      summary: Angemeldeter Nutzer und Speicherbelegung
+      responses:
+        "200":
+          description: Nutzer
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, name, is_admin, used_bytes]
+                properties:
+                  id: { type: string }
+                  name: { type: string }
+                  is_admin: { type: boolean }
+                  used_bytes: { type: integer }
+                  quota_bytes: { type: [integer, "null"] }
+        default: { $ref: "#/components/responses/Error" }
+
+  /tokens:
+    get:
+      x-status: planned
+      summary: Eigene API-Tokens (für KI-Clients und Geräte), ohne Geheimnis
+      responses:
+        "200":
+          description: Tokens
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Token" } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      x-status: planned
+      summary: Token anlegen; das Geheimnis wird genau einmal zurückgegeben
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, scope, kind]
+              properties:
+                name: { type: string }
+                scope: { $ref: "#/components/schemas/Scope" }
+                kind: { type: string, enum: [mcp, device] }
+      responses:
+        "201":
+          description: Angelegt
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Token"
+                  - type: object
+                    required: [secret]
+                    properties:
+                      secret: { type: string, description: "Als Bearer-Token verwenden. Wird nie wieder angezeigt." }
+        default: { $ref: "#/components/responses/Error" }
+  /tokens/{id}:
+    delete:
+      x-status: planned
+      summary: Token widerrufen
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "204": { description: Widerrufen }
+        default: { $ref: "#/components/responses/Error" }
+
+  /sessions:
+    get:
+      x-status: planned
+      summary: Angemeldete Sitzungen und Geräte (Admin sieht alle)
+      responses:
+        "200":
+          description: Sitzungen
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Session" } }
+        default: { $ref: "#/components/responses/Error" }
+  /sessions/{id}:
+    delete:
+      x-status: planned
+      summary: Sitzung beenden
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "204": { description: Beendet }
+        default: { $ref: "#/components/responses/Error" }
+
+  # ---------- Admin (nur is_admin) ----------
+  /admin/status:
+    get:
+      x-status: planned
+      summary: Zustand von Pi und Platte
+      responses:
+        "200":
+          description: Status
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/AdminStatus" } }
+        default: { $ref: "#/components/responses/Error" }
+  /admin/errors:
+    get:
+      x-status: planned
+      summary: Fehlerquoten je Bereich und letzte sonstige Fehler
+      parameters:
+        - { name: window, in: query, schema: { type: string, enum: [24h, 7d], default: 24h } }
+      responses:
+        "200":
+          description: Fehler
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/AdminErrors" } }
+        default: { $ref: "#/components/responses/Error" }
+  /admin/actions/{action}:
+    post:
+      x-status: planned
+      summary: Admin-Aktion auslösen
+      description: |
+        - `maintenance_on` / `maintenance_off`: Wartungsmodus. Nur Admins kommen rein, alle anderen
+          bekommen 503 `maintenance`; /health meldet `maintenance`.
+        - `smart_short_test`: SMART-Kurztest starten.
+        - `empty_trash_older`: Papierkorb-Einträge älter als die Aufbewahrungsfrist endgültig löschen.
+      parameters:
+        - name: action
+          in: path
+          required: true
+          schema: { type: string, enum: [maintenance_on, maintenance_off, smart_short_test, empty_trash_older] }
+      responses:
+        "202": { description: Angenommen }
+        default: { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: |
+        Web-Sitzung (nach Passkey-Login) oder API-Token aus /tokens.
+        Tokens mit `kind: mcp` sehen keine Tresor-Bereiche (`vault: true`): solche Pfade antworten
+        mit 403 `vault_locked`, und sie erscheinen nicht in Listen, Suche und /recent.
+        Scope `read` → schreibende Aufrufe 403 `forbidden`.
+
+  parameters:
+    Path:
+      name: path
+      in: query
+      schema: { type: string, default: "" }
+      description: Relativer Pfad, `""` = Wurzel.
+    IfMatch:
+      name: if_match
+      in: query
+      required: false
+      schema: { type: string }
+      description: Erwartete rev; bei Abweichung 412 `precondition_failed`. (planned)
+
+  responses:
+    Error:
+      description: Fehler
+      content:
+        application/json: { schema: { $ref: "#/components/schemas/Error" } }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { $ref: "#/components/schemas/ErrorCode" }
+            message: { type: string, description: "Für Menschen, nicht auswerten." }
+    ErrorCode:
+      type: string
+      description: Neue Codes können dazukommen; unbekannte wie `internal` behandeln.
+      enum:
+        - invalid_input        # 400
+        - unauthorized         # 401
+        - forbidden            # 403
+        - vault_locked         # 403, Tresor für dieses Token gesperrt
+        - not_found            # 404
+        - conflict             # 409, Ziel existiert schon
+        - cursor_expired       # 410
+        - precondition_failed  # 412, rev passt nicht
+        - payload_too_large    # 413
+        - internal             # 500
+        - maintenance          # 503
+
+    Entry:
+      type: object
+      required: [name, is_dir, size, modified]
+      properties:
+        id: { type: string, description: "Stabil über Umbenennen/Verschieben. (planned)" }
+        path: { type: string, description: "(planned)" }
+        name: { type: string }
+        is_dir: { type: boolean }
+        size: { type: integer, description: "0 bei Ordnern" }
+        modified: { type: integer }
+        rev: { type: string, description: "(planned)" }
+        mime: { type: [string, "null"], description: "null bei Ordnern. (planned)" }
+        vault: { type: boolean, description: "Liegt im Tresor. (planned)" }
+    TrashEntry:
+      type: object
+      required: [id, path, is_dir, deleted_at]
+      properties:
+        id: { type: integer }
+        path: { type: string }
+        is_dir: { type: boolean }
+        deleted_at: { type: integer }
+    Version:
+      type: object
+      required: [id, size, created_at]
+      properties:
+        id: { type: integer }
+        size: { type: integer }
+        created_at: { type: integer }
+
+    ChangesPage:
+      type: object
+      required: [cursor, changes, more]
+      properties:
+        cursor: { type: integer }
+        more: { type: boolean }
+        changes:
+          type: array
+          items:
+            type: object
+            required: [seq, id, path, kind, rev, size, modified]
+            properties:
+              seq: { type: integer }
+              id: { type: string }
+              path: { type: string }
+              kind: { type: string, enum: [upsert, delete] }
+              rev: { type: string }
+              size: { type: integer }
+              blake3: { type: [string, "null"], description: "Hex, nur bei Dateien" }
+              modified: { type: integer }
+
+    Scope:
+      type: string
+      enum: [read, write]
+    Token:
+      type: object
+      required: [id, name, scope, kind, created_at]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        scope: { $ref: "#/components/schemas/Scope" }
+        kind: { type: string, enum: [mcp, device] }
+        created_at: { type: integer }
+        last_used_at: { type: [integer, "null"] }
+    Session:
+      type: object
+      required: [id, user, kind, created_at, last_seen_at]
+      properties:
+        id: { type: string }
+        user: { type: string }
+        kind: { type: string, enum: [web, webdav, sync, mcp] }
+        device: { type: [string, "null"] }
+        created_at: { type: integer }
+        last_seen_at: { type: integer }
+
+    AdminStatus:
+      type: object
+      required: [uptime_secs, maintenance, disk, system]
+      properties:
+        uptime_secs: { type: integer }
+        availability_7d: { type: number, description: "Anteil 0..1, aus Health-Proben" }
+        maintenance: { type: boolean }
+        disk:
+          type: object
+          required: [total_bytes, used_bytes, smart_ok]
+          properties:
+            total_bytes: { type: integer }
+            used_bytes: { type: integer }
+            smart_ok: { type: boolean }
+            temperature_c: { type: [integer, "null"] }
+            power_on_hours: { type: [integer, "null"] }
+            reallocated_sectors: { type: [integer, "null"] }
+            pending_sectors: { type: [integer, "null"] }
+            last_test: { type: [string, "null"], description: "z. B. „Langtest ok, 02.12.“" }
+        system:
+          type: object
+          required: [cpu_percent, ram_used_bytes, ram_total_bytes]
+          properties:
+            cpu_percent: { type: number }
+            ram_used_bytes: { type: integer }
+            ram_total_bytes: { type: integer }
+            temperature_c: { type: [number, "null"] }
+            undervoltage: { type: boolean, description: "Unterspannung seit dem Start erkannt" }
+    AdminErrors:
+      type: object
+      required: [window, areas, recent]
+      properties:
+        window: { type: string, enum: [24h, 7d] }
+        areas:
+          type: array
+          items:
+            type: object
+            required: [area, requests, errors]
+            properties:
+              area: { type: string, enum: [web, webdav, sync, mcp, upload, download] }
+              requests: { type: integer }
+              errors: { type: integer }
+        recent:
+          type: array
+          description: Letzte sonstige Fehler, neueste zuerst
+          items:
+            type: object
+            required: [at, area, code, message]
+            properties:
+              at: { type: integer }
+              area: { type: string }
+              code: { type: string }
+              message: { type: string }

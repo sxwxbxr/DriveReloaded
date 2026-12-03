@@ -1,3 +1,4 @@
 [workspace]
 resolver = "3"
-members = ["crates/server"]
+# Neue Crates unter crates/ landen automatisch im Workspace, ohne diese Datei anzufassen.
+members = ["crates/*"]
