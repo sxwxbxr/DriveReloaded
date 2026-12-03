@@ -86,6 +86,15 @@ async fn client_with_token_lists_files_without_vault() {
 }
 
 #[tokio::test]
+async fn also_served_without_path_prefix() {
+    let url = start().await.trim_end_matches("mcp").to_owned();
+    let config = StreamableHttpClientTransportConfig::with_uri(url).auth_header("gut");
+    let client = ().serve(StreamableHttpClientTransport::from_config(config)).await.unwrap();
+    assert!(!client.list_all_tools().await.unwrap().is_empty());
+    client.cancel().await.unwrap();
+}
+
+#[tokio::test]
 async fn missing_or_wrong_token_is_401() {
     let url = start().await;
     let http = reqwest::Client::new();

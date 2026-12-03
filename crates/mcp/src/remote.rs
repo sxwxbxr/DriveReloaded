@@ -26,8 +26,10 @@ pub struct Remote {
 }
 
 pub fn router(remote: Remote) -> Router {
+    // Auch unter `/`, falls der Proxy das Präfix `/mcp` abschneidet (tailscale serve --set-path).
     Router::new()
         .route("/mcp", any(handle))
+        .route("/", any(handle))
         .with_state(Arc::new(remote))
 }
 
