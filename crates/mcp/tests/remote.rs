@@ -15,9 +15,11 @@ use serde_json::{Value, json};
 
 type Reply = Result<Json<Value>, (StatusCode, Json<ErrorBody>)>;
 
-fn check(headers: &HeaderMap) -> Result<(), (StatusCode, Json<ErrorBody>)> {
+/// `gut` ist ein Token der Art mcp, `geraet` eines der Art device.
+fn check(headers: &HeaderMap) -> Result<&'static str, (StatusCode, Json<ErrorBody>)> {
     match headers.get("authorization").and_then(|v| v.to_str().ok()) {
-        Some("Bearer gut") => Ok(()),
+        Some("Bearer gut") => Ok("mcp"),
+        Some("Bearer geraet") => Ok("device"),
         _ => Err((
             StatusCode::UNAUTHORIZED,
             Json(ErrorBody::new("unauthorized", "")),
@@ -26,9 +28,9 @@ fn check(headers: &HeaderMap) -> Result<(), (StatusCode, Json<ErrorBody>)> {
 }
 
 async fn me(headers: HeaderMap) -> Reply {
-    check(&headers)?;
+    let auth = check(&headers)?;
     Ok(Json(
-        json!({ "id": "1", "name": "seya", "is_admin": true, "used_bytes": 0 }),
+        json!({ "id": "1", "name": "seya", "is_admin": true, "used_bytes": 0, "auth": auth }),
     ))
 }
 
@@ -135,10 +137,10 @@ async fn only_local_and_public_host_are_accepted() {
 }
 
 #[tokio::test]
-async fn missing_or_wrong_token_is_401() {
+async fn missing_wrong_or_device_token_is_401() {
     let url = start().await;
     let http = reqwest::Client::new();
-    for auth in [None, Some("Bearer falsch")] {
+    for auth in [None, Some("Bearer falsch"), Some("Bearer geraet")] {
         let mut request = http
             .post(&url)
             .header("Accept", "application/json, text/event-stream")

@@ -44,9 +44,17 @@ impl HttpDriveApi {
         }
     }
 
-    /// Prüft das Token mit `GET /me`, bevor eine Fernsitzung es benutzen darf.
+    /// Prüft das Token mit `GET /me`, bevor eine Fernsitzung es benutzen darf. Nur Tokens der
+    /// Art `mcp`: nur für sie sperrt der Server den Tresor, Geräte-Tokens und Sitzungen nicht.
     pub async fn check_token(&self) -> ApiResult<()> {
-        self.send(self.get("/me")).await.map(drop)
+        let me: serde_json::Value = self.json(self.get("/me")).await?;
+        if me["auth"] != "mcp" {
+            return Err(ApiError::new(
+                ErrorKind::Unauthorized,
+                "nur Tokens der Art mcp",
+            ));
+        }
+        Ok(())
     }
 
     fn get(&self, endpoint: &str) -> RequestBuilder {
