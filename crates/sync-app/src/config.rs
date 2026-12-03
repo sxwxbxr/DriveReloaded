@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 const CONFIG_FILE: &str = "einstellungen.json";
 const STATE_FILE: &str = "stand.sqlite";
 const TRASH_DIR: &str = "Papierkorb";
+const LOCK_FILE: &str = "sperre";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
@@ -62,6 +63,19 @@ impl AppDir {
         self.0.join(TRASH_DIR)
     }
 
+    /// Sperrt den Ordner für diesen Prozess; `None`, wenn schon ein anderer
+    /// Client läuft. Zwei Clients auf demselben Abgleichsstand würden sich
+    /// gegenseitig Änderungen als Löschungen melden.
+    pub fn lock(&self) -> io::Result<Option<fs::File>> {
+        fs::create_dir_all(&self.0)?;
+        let file = fs::File::create(self.0.join(LOCK_FILE))?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(file)),
+            Err(fs::TryLockError::WouldBlock) => Ok(None),
+            Err(fs::TryLockError::Error(e)) => Err(e),
+        }
+    }
+
     /// `None`, solange der Client nicht eingerichtet ist.
     pub fn load(&self) -> Result<Option<Config>, ConfigError> {
         match fs::read(self.0.join(CONFIG_FILE)) {
@@ -76,8 +90,6 @@ impl AppDir {
     /// Dateien, die im neuen Ordner fehlen, für gelöscht und löschte sie auch
     /// auf dem Server.
     pub fn save(&self, config: &Config) -> Result<(), ConfigError> {
-        // Zuerst anlegen, damit die Prüfung auf Verschachtelung echte Pfade vergleicht.
-        fs::create_dir_all(&self.0)?;
         self.validate(config)?;
         let previous = self.load()?;
         let target_changed = previous.is_none_or(|old| {
@@ -95,7 +107,11 @@ impl AppDir {
         Ok(())
     }
 
-    fn validate(&self, config: &Config) -> Result<(), ConfigError> {
+    /// Prüft, ohne zu speichern, damit der laufende Abgleich nur für gültige
+    /// Einstellungen angehalten wird.
+    pub fn validate(&self, config: &Config) -> Result<(), ConfigError> {
+        // Zuerst anlegen, damit die Prüfung auf Verschachtelung echte Pfade vergleicht.
+        fs::create_dir_all(&self.0)?;
         if !is_secure_url(&config.server_url) {
             return Err(ConfigError::InsecureUrl);
         }
@@ -207,6 +223,16 @@ mod tests {
         config.server_url = "https://anderer.example".into();
         app.save(&config).unwrap();
         assert!(!app.state_file().exists());
+    }
+
+    #[test]
+    fn only_one_client_at_a_time() {
+        let (_temp, app, _) = setup();
+        let first = app.lock().unwrap();
+        assert!(first.is_some());
+        assert!(app.lock().unwrap().is_none());
+        drop(first);
+        assert!(app.lock().unwrap().is_some());
     }
 
     #[test]

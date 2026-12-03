@@ -1,11 +1,14 @@
-import { useCallback, useRef, useState, type ChangeEvent } from 'react'
+import { useCallback, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import { isApiError } from '../../api/types'
 import { useApi } from '../../app/ApiContext'
 import { useAuthApi } from '../../app/AuthApiContext'
 import { folderFromPathname, folderHref, LOGIN_ROUTE, loginHref, sectionFromPathname } from '../../app/routes'
+import { errorMessage } from '../../shared/lib/errorMessage'
 import { useLoad } from '../../shared/lib/useLoad'
 import { NameDialog } from '../../shared/ui/NameDialog'
+import { Toast } from '../../shared/ui/Toast'
+import { droppedFiles } from './droppedFiles'
 import type { DriveOutletContext } from './driveOutlet'
 import styles from './DriveLayout.module.css'
 import { Header } from './Header'
@@ -22,6 +25,8 @@ export function DriveLayout() {
   const { pathname, search } = useLocation()
   const [revision, setRevision] = useState(0)
   const [folderDialog, setFolderDialog] = useState<{ error?: string } | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const [dropFailed, setDropFailed] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
 
@@ -43,7 +48,7 @@ export function DriveLayout() {
       refresh()
       if (!inDrive) navigate(folderHref(targetFolder))
     } catch (error) {
-      setFolderDialog({ error: isApiError(error, 'conflict') ? 'Name bereits vorhanden' : 'Ordner konnte nicht angelegt werden' })
+      setFolderDialog({ error: errorMessage(error, 'Ordner konnte nicht angelegt werden') })
     }
   }
 
@@ -56,12 +61,34 @@ export function DriveLayout() {
     return <Navigate to={loginHref(pathname + search)} replace />
   }
 
-  const onFilesChosen = (event: ChangeEvent<HTMLInputElement>) => {
-    const files = [...(event.target.files ?? [])]
-    event.target.value = ''
+  const uploadFiles = (files: File[]) => {
     if (files.length === 0) return
     void uploads.start(files, targetFolder)
     if (!inDrive) navigate(folderHref(targetFolder))
+  }
+
+  const onFilesChosen = (event: ChangeEvent<HTMLInputElement>) => {
+    const files = [...(event.target.files ?? [])]
+    event.target.value = ''
+    uploadFiles(files)
+  }
+
+  const onDragOver = (event: DragEvent) => {
+    if (!event.dataTransfer.types.includes('Files')) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+    setDragging(true)
+  }
+
+  const onDragLeave = (event: DragEvent) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
+  }
+
+  const onDrop = (event: DragEvent) => {
+    event.preventDefault()
+    setDragging(false)
+    setDropFailed(false)
+    droppedFiles(event.dataTransfer).then(uploadFiles, () => setDropFailed(true))
   }
 
   return (
@@ -74,7 +101,12 @@ export function DriveLayout() {
           onUploadFiles={() => fileInput.current?.click()}
           onUploadFolder={() => folderInput.current?.click()}
         />
-        <main className={styles.main}>
+        <main
+          className={dragging ? `${styles.main} ${styles.dropTarget}` : styles.main}
+          onDragOver={onDragOver}
+          onDragLeave={onDragLeave}
+          onDrop={onDrop}
+        >
           <Outlet context={{ revision, refresh } satisfies DriveOutletContext} />
         </main>
       </div>
@@ -110,6 +142,7 @@ export function DriveLayout() {
         />
       )}
       <UploadPanel items={uploads.items} onClose={uploads.clear} />
+      {dropFailed && <Toast message="Abgelegte Dateien konnten nicht gelesen werden" onClose={() => setDropFailed(false)} />}
     </div>
   )
 }

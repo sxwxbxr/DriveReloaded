@@ -23,8 +23,9 @@ pub struct SyncOptions {
     /// Erscheint im Namen von Konfliktkopien.
     pub device_name: String,
     pub deletion_guard: DeletionGuard,
-    /// Vom Nutzer bestätigt: Massenlöschung trotzdem ausführen.
-    pub allow_mass_deletion: bool,
+    /// Vom Nutzer bestätigte Massenlöschung. Sie gilt nur bis zur angezeigten
+    /// Zahl; sind es inzwischen mehr, wird erneut gefragt.
+    pub allow_mass_deletion: Option<MassDeletion>,
     /// Obergrenze für Durchläufe pro [`SyncEngine::sync`]. Ein Konflikt
     /// braucht zwei: Kopie anlegen, dann Kopie hochladen.
     pub max_passes: usize,
@@ -35,7 +36,7 @@ impl SyncOptions {
         Self {
             device_name: device_name.into(),
             deletion_guard: DeletionGuard::default(),
-            allow_mass_deletion: false,
+            allow_mass_deletion: None,
             max_passes: 5,
         }
     }
@@ -141,7 +142,14 @@ impl<R: Remote> SyncEngine<R> {
         report.held_back_deletions = None;
         let allow_deletions = match self.options.deletion_guard.check(&actions, base.len()) {
             Ok(()) => true,
-            Err(_) if self.options.allow_mass_deletion => true,
+            Err(mass)
+                if self
+                    .options
+                    .allow_mass_deletion
+                    .is_some_and(|confirmed| mass.deletions <= confirmed.deletions) =>
+            {
+                true
+            }
             Err(mass) => {
                 tracing::warn!(
                     deletions = mass.deletions,
