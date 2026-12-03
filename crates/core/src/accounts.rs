@@ -164,6 +164,37 @@ impl Accounts {
             .map_err(|_| io::Error::other("Datenbanksperre nach Absturz unbrauchbar"))
     }
 
+    /// Neues Konto. Name wird geprüft; vergeben (ohne Gross/Klein) ist ein Konflikt.
+    pub fn create_user(
+        &self,
+        name: &str,
+        is_admin: bool,
+        quota_bytes: Option<i64>,
+    ) -> io::Result<User> {
+        check_user_name(name)?;
+        let user = User {
+            id: random_id()?,
+            name: name.to_owned(),
+            is_admin,
+            quota_bytes,
+        };
+        let res = self.lock()?.execute(
+            "INSERT INTO users (id, name, is_admin, quota_bytes, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![user.id, user.name, is_admin, quota_bytes, now()],
+        );
+        match res {
+            Err(rusqlite::Error::SqliteFailure(e, _))
+                if e.code == rusqlite::ErrorCode::ConstraintViolation =>
+            {
+                Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "Name ist schon vergeben",
+                ))
+            }
+            other => other.map(|_| user).map_err(db_err),
+        }
+    }
+
     // ---------- Sitzungen und Tokens ----------
 
     /// Neue Sitzung; das zurückgegebene Geheimnis kommt in den Cookie und wird nie wieder gezeigt.
@@ -488,6 +519,18 @@ mod tests {
         assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
         a.delete_session(&seya, &own[0].id).unwrap();
         assert_eq!(a.sessions(&seya).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn user_name_is_unique_ignoring_case() {
+        let a = accounts("unique");
+        a.create_user("Seya", true, None).unwrap();
+        let e = a.create_user("seya", false, None).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(
+            a.create_user("a/b", false, None).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
     }
 
     #[test]

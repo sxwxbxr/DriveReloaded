@@ -1,3 +1,5 @@
+mod auth;
+
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -7,18 +9,21 @@ use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
+use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use drivereloaded_core::accounts::Accounts;
 use drivereloaded_core::fs;
 use drivereloaded_core::store::{self, Store};
 use drivereloaded_protocol::ErrorBody;
 
 struct AppState {
     store: Store,
+    accounts: Accounts,
     started: Instant,
 }
 
@@ -34,6 +39,7 @@ async fn main() -> io::Result<()> {
 
     let state = Arc::new(AppState {
         store: Store::open(&data_dir)?,
+        accounts: Accounts::open(&data_dir)?,
         started: Instant::now(),
     });
     let app = router(state, 100 * 1024 * 1024);
@@ -48,7 +54,6 @@ async fn main() -> io::Result<()> {
 
 fn router(state: Arc<AppState>, body_limit: usize) -> Router {
     Router::new()
-        .route("/api/health", get(health))
         .route(
             "/api/files",
             get(list_files).put(put_file).delete(delete_file),
@@ -57,6 +62,10 @@ fn router(state: Arc<AppState>, body_limit: usize) -> Router {
         .route("/api/trash", get(list_trash))
         .route("/api/trash/{id}/restore", post(restore))
         .route("/api/versions", get(versions))
+        .merge(auth::routes())
+        // Alles oberhalb braucht eine Anmeldung, alles darunter nicht.
+        .route_layer(middleware::from_fn_with_state(state.clone(), auth::require))
+        .route("/api/health", get(health))
         // shortcut: ganze Datei im Speicher, bis 100 MB (Cloudflare-Grenze); große Dateien kommen mit tus in Stücken
         .layer(DefaultBodyLimit::max(body_limit))
         .with_state(state)
@@ -198,18 +207,43 @@ impl IntoResponse for ApiError {
 mod tests {
     use super::*;
 
+    pub(crate) fn state(name: &str) -> Arc<AppState> {
+        let dir = std::env::temp_dir().join(format!("dr-server-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        Arc::new(AppState {
+            store: Store::open(&dir).unwrap(),
+            accounts: Accounts::open(&dir).unwrap(),
+            started: Instant::now(),
+        })
+    }
+
+    /// Anfrage durch den ganzen Router; Antwort als JSON (leer → Null).
+    pub(crate) async fn call(
+        s: &Arc<AppState>,
+        req: axum::http::Request<axum::body::Body>,
+    ) -> (StatusCode, Value) {
+        use tower::ServiceExt;
+        let res = router(s.clone(), 1024 * 1024).oneshot(req).await.unwrap();
+        let status = res.status();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
     #[tokio::test]
     async fn too_large_upload_answers_in_api_error_format() {
         use axum::body::Body;
-        use axum::http::Request;
+        use axum::http::{Request, header};
         use tower::ServiceExt;
 
-        let dir = std::env::temp_dir().join(format!("dr-server-limit-{}", std::process::id()));
-        let state = Arc::new(AppState {
-            store: Store::open(&dir).unwrap(),
-            started: Instant::now(),
-        });
+        let state = state("limit");
+        let cookie = auth::test_login(&state, "seya", false);
         let req = Request::put("/api/files?path=gross.bin")
+            .header(header::COOKIE, cookie)
             .body(Body::from(vec![0u8; 32]))
             .unwrap();
         let res = router(state, 16).oneshot(req).await.unwrap();
