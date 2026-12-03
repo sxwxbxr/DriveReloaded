@@ -23,7 +23,6 @@ const UPLOAD_STEPS = 8
 export class MockDriveApi implements DriveApi {
   private readonly entries = new Map<EntryId, DriveEntry>()
   private readonly trash = new Map<EntryId, TrashRecord>()
-  private readonly libraries: DriveEntry[]
   private readonly latencyMs: number
   private readonly now: () => number
   private nextId = 1
@@ -32,7 +31,7 @@ export class MockDriveApi implements DriveApi {
     this.latencyMs = options.latencyMs ?? 0
     this.now = options.now ?? (() => Math.floor(Date.now() / 1000))
     for (const entry of driveFixture(this.now())) this.entries.set(entry.id, entry)
-    this.libraries = libraryFixture(this.now())
+    for (const entry of libraryFixture(this.now())) this.entries.set(entry.id, entry)
   }
 
   listFolder(path: string) {
@@ -71,7 +70,7 @@ export class MockDriveApi implements DriveApi {
   }
 
   listLibraries() {
-    return this.respond(() => [...this.libraries])
+    return this.respond(() => [...this.entries.values()].filter((e) => isLibrary(e.path)))
   }
 
   listShared() {
@@ -191,7 +190,8 @@ export class MockDriveApi implements DriveApi {
   }
 
   private childrenOf(path: string): DriveEntry[] {
-    return [...this.entries.values()].filter((e) => parentOf(e.path) === path)
+    // Bibliotheken hängen nicht in der eigenen Ablage, auch wenn ihr Pfad keinen Elternordner hat.
+    return [...this.entries.values()].filter((e) => parentOf(e.path) === path && !(path === '' && isLibrary(e.path)))
   }
 
   private descendantsOf(path: string): DriveEntry[] {
@@ -221,4 +221,8 @@ function sortForDisplay(entries: DriveEntry[]): DriveEntry[] {
   return [...entries].sort(
     (a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name, 'de', { sensitivity: 'base' }),
   )
+}
+
+function isLibrary(path: string): boolean {
+  return path.startsWith('@') && !path.includes('/')
 }

@@ -8,12 +8,15 @@ const TB = 1024 * GB
 
 type Seed = Omit<DriveEntry, 'id' | 'modified' | 'rev'> & { daysAgo: number }
 
+/** Name ohne Präfix des Bereichs: `@Documents` heisst „Documents“. */
+const nameOf = (path: string) => (path.split('/').pop() ?? path).replace(/^@/, '')
+
 function folder(path: string, daysAgo: number): Seed {
-  return { name: path.split('/').pop() ?? path, path, isDir: true, size: 0, daysAgo }
+  return { name: nameOf(path), path, isDir: true, size: 0, daysAgo }
 }
 
 function file(path: string, size: number, mime: string, daysAgo: number): Seed {
-  return { name: path.split('/').pop() ?? path, path, isDir: false, size, mime, daysAgo }
+  return { name: nameOf(path), path, isDir: false, size, mime, daysAgo }
 }
 
 const DRIVE_SEEDS: Seed[] = [
@@ -35,7 +38,13 @@ const DRIVE_SEEDS: Seed[] = [
   file('Fotos/Schnee.jpg', 2.9 * MB, 'image/jpeg', 31),
 ]
 
-const LIBRARY_SEEDS: Seed[] = [folder('Documents', 38), folder('Downloads', 313)]
+/** Bibliotheken liegen wie im Vertrag unter `@<Name>` im selben Pfadraum. */
+const LIBRARY_SEEDS: Seed[] = [
+  folder('@Documents', 38),
+  folder('@Downloads', 313),
+  file('@Documents/Steuererklärung 2025.pdf', 1.8 * MB, 'application/pdf', 38),
+  file('@Downloads/Handbuch Pi 5.pdf', 6.2 * MB, 'application/pdf', 313),
+]
 
 function materialize(seeds: Seed[], prefix: string, now: number): DriveEntry[] {
   return seeds.map(({ daysAgo, ...seed }, index) => ({
@@ -52,8 +61,7 @@ export function driveFixture(now: number): DriveEntry[] {
 }
 
 export function libraryFixture(now: number): DriveEntry[] {
-  const sizes = [554 * GB, 2.5 * TB]
-  return materialize(LIBRARY_SEEDS, 'l', now).map((entry, i) => ({ ...entry, size: Math.round(sizes[i] ?? 0) }))
+  return materialize(LIBRARY_SEEDS, 'l', now)
 }
 
 export const ACCOUNT_FIXTURE: Account = { name: 'Seya', isAdmin: true, usedBytes: Math.round(3.1 * TB), quotaBytes: Math.round(9.1 * TB) }

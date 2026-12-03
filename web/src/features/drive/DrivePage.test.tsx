@@ -93,4 +93,20 @@ describe('Nutzerseite', () => {
     expect(localStorage.getItem('drivereloaded.layout')).toBe('grid')
     localStorage.clear()
   })
+
+  it('opens a library and leads back to the libraries in the path', async () => {
+    const { router } = renderApp('/bibliotheken')
+    await userEvent.dblClick(await screen.findByRole('button', { name: 'Documents' }))
+    expect(router.state.location.pathname).toBe('/ablage/%40Documents')
+    expect(await screen.findByRole('heading', { name: 'Documents' })).toBeInTheDocument()
+    expect(await screen.findByText('Steuererklärung 2025.pdf')).toBeInTheDocument()
+    await userEvent.click(within(screen.getByRole('navigation', { name: 'Pfad' })).getByRole('link', { name: 'Bibliotheken' }))
+    expect(router.state.location.pathname).toBe('/bibliotheken')
+  })
+
+  it('keeps libraries out of the own drive root', async () => {
+    renderApp('/ablage')
+    await screen.findByText('Notizen.txt')
+    expect(screen.queryByText('Documents')).not.toBeInTheDocument()
+  })
 })
