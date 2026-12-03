@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 const CONFIG_FILE: &str = "einstellungen.json";
 const STATE_FILE: &str = "stand.sqlite";
 const TRASH_DIR: &str = "Papierkorb";
+const FETCH_DIR: &str = "Abruf";
 const LOCK_FILE: &str = "sperre";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,6 +19,9 @@ pub struct Config {
     pub sync_root: PathBuf,
     /// Erscheint im Namen von Konfliktkopien.
     pub device_name: String,
+    /// Server-Dateien nur als Platzhalter anlegen (Windows).
+    #[serde(default)]
+    pub files_on_demand: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -65,6 +69,11 @@ impl AppDir {
 
     pub fn trash_dir(&self) -> PathBuf {
         self.0.join(TRASH_DIR)
+    }
+
+    /// Zwischendateien, während ein Platzhalter seinen Inhalt abruft.
+    pub fn fetch_dir(&self) -> PathBuf {
+        self.0.join(FETCH_DIR)
     }
 
     /// Sperrt den Ordner für diesen Prozess; `None`, wenn schon ein anderer
@@ -190,6 +199,7 @@ mod tests {
             server_url: "https://drive.example".into(),
             sync_root: root,
             device_name: "PC".into(),
+            files_on_demand: false,
         };
         (temp, app, config)
     }

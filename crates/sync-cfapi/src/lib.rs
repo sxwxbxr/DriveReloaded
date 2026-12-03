@@ -49,13 +49,16 @@ pub fn register(root: &Path, account: &str) -> io::Result<SyncRootId> {
     Ok(id)
 }
 
+/// Die Verbindung zu Windows; solange sie lebt, lassen sich Platzhalter öffnen.
+pub type Provider<R> = Connection<Filter<R>>;
+
 /// Verbindet den angemeldeten Ordner; Inhalte kommen von `remote`, die
 /// Zwischendateien beim Abruf liegen in `temp_dir`.
 pub fn connect<R: Remote + Send + Sync + 'static>(
     root: &Path,
     remote: R,
     temp_dir: PathBuf,
-) -> io::Result<Connection<Filter<R>>> {
+) -> io::Result<Provider<R>> {
     fs::create_dir_all(&temp_dir)?;
     Ok(Session::new().connect(
         root,

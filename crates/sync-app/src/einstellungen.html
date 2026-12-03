@@ -29,6 +29,7 @@
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
   .check { display: flex; gap: 8px; align-items: center; color: var(--text); margin: 0 0 16px; }
   .footer { display: flex; justify-content: flex-end; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
+  [hidden] { display: none !important; }
   #fehler { color: var(--error); min-height: 20px; margin: 0 0 8px; }
 </style>
 </head>
@@ -55,6 +56,7 @@
     </div>
   </div>
   <label class="check"><input id="autostart" type="checkbox"> Beim Anmelden starten</label>
+  <label class="check" id="bedarf-zeile"><input id="bedarf" type="checkbox"> Dateien bei Bedarf herunterladen</label>
   <p id="fehler" role="alert"></p>
   <div class="footer">
     <button type="submit" class="primary">Speichern</button>
@@ -67,6 +69,8 @@
   $("geraet").value = start.device_name;
   $("ordner").value = start.sync_root;
   $("autostart").checked = start.autostart;
+  $("bedarf").checked = start.files_on_demand;
+  $("bedarf-zeile").hidden = !start.on_demand_supported;
   if (start.has_token) $("token").placeholder = "Gespeichert, leer lassen zum Behalten";
   $("waehlen").addEventListener("click", () => window.ipc.postMessage(JSON.stringify({ aktion: "ordner" })));
   $("form").addEventListener("submit", (event) => {
@@ -79,6 +83,7 @@
       device_name: $("geraet").value,
       sync_root: $("ordner").value,
       autostart: $("autostart").checked,
+      files_on_demand: $("bedarf").checked,
     }));
   });
   window.setFolder = (path) => { $("ordner").value = path; };
