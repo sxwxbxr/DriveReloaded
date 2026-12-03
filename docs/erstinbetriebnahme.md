@@ -4,7 +4,7 @@ Konten entstehen nur über Einladungslinks; ein Passwort gibt es nicht. Den erst
 
 ## Ablauf nach dem ersten Deploy
 
-1. Deploy wie im README (`scripts/deploy-pi.sh …`). Das Skript setzt `DR_ORIGIN=https://<pi>.<tailnet>.ts.net` in `/etc/drivereloaded.env`. Passkeys funktionieren nur unter genau dieser Adresse und nur über HTTPS.
+1. Deploy wie im README (`scripts/deploy-pi.sh …`). Das Skript setzt `DR_ORIGIN=https://<pi>.<tailnet>.ts.net` in `/etc/drivereloaded.env`. Passkeys funktionieren nur unter genau dieser Adresse und nur über HTTPS. Auf dem Pi muss `sqlite3` installiert sein (`sudo apt install sqlite3`), weil das Skript vor jedem Deploy die Kontodatenbank sichert.
 2. Link holen, auf dem Pi:
    ```
    journalctl -u drivereloaded | grep -o 'https://.*/einladung/[A-Za-z0-9_-]*' | tail -1
