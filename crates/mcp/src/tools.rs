@@ -180,6 +180,8 @@ impl<A: DriveApi> DriveTools<A> {
     )]
     async fn read_text_file(&self, Parameters(args): Parameters<ReadArgs>) -> ToolResult<TextPage> {
         let path = self.policy.readable(&args.path).map_err(fail)?;
+        let entry = self.api.meta(path.as_str()).await.map_err(fail)?;
+        text::check_readable(entry.is_dir, entry.size).map_err(fail)?;
         let bytes = self.api.read(path.as_str()).await.map_err(fail)?;
         let max_chars = args
             .max_chars

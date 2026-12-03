@@ -8,6 +8,11 @@ use serde::Serialize;
 /// Obergrenze pro Abschnitt, damit eine Antwort ins Kontextfenster eines KI-Clients passt.
 pub const MAX_CHARS: usize = 50_000;
 
+/// Grösste Datei, die als Text gelesen wird. Jeder Abschnitt lädt die ganze Datei,
+/// deshalb begrenzt das Speicher und Datenmenge pro Aufruf.
+// shortcut: ganze Datei pro Abschnitt; bei Bedarf auf Range-Abrufe über Byte-Offsets umstellen
+pub const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 pub struct TextPage {
     pub text: String,
@@ -21,8 +26,21 @@ pub struct TextPage {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum TextError {
+    #[error("die Datei ist mit {0} Bytes zu gross zum Lesen als Text (höchstens 8 MiB)")]
+    TooLarge(u64),
+    #[error("das ist ein Ordner, keine Datei")]
+    Folder,
     #[error("die Datei ist keine Textdatei (Binärinhalt); Text daraus lesen geht noch nicht")]
     Binary,
+}
+
+/// Prüft vor dem Herunterladen, ob ein Eintrag als Text gelesen werden darf.
+pub fn check_readable(is_dir: bool, size: u64) -> Result<(), TextError> {
+    match (is_dir, size) {
+        (true, _) => Err(TextError::Folder),
+        (false, size) if size > MAX_FILE_BYTES => Err(TextError::TooLarge(size)),
+        _ => Ok(()),
+    }
 }
 
 /// Liefert einen Abschnitt des Texts ab `offset`, höchstens `max_chars` Zeichen.
@@ -61,6 +79,16 @@ mod tests {
     fn offset_past_end_is_empty() {
         let p = page(b"abc", 10, 5).unwrap();
         assert_eq!((p.text.as_str(), p.next_offset), ("", None));
+    }
+
+    #[test]
+    fn checks_size_and_kind_before_download() {
+        assert_eq!(check_readable(false, MAX_FILE_BYTES), Ok(()));
+        assert_eq!(
+            check_readable(false, MAX_FILE_BYTES + 1),
+            Err(TextError::TooLarge(MAX_FILE_BYTES + 1))
+        );
+        assert_eq!(check_readable(true, 0), Err(TextError::Folder));
     }
 
     #[test]
