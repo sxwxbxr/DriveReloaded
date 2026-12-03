@@ -120,4 +120,12 @@ describe('Nutzerseite', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Beide behalten' }))
     expect(await screen.findByText('Notizen (2).txt', {}, { timeout: 3000 })).toBeInTheDocument()
   })
+
+  it('searches once after a typing pause, not per letter', async () => {
+    const { router } = renderApp()
+    const box = await screen.findByRole('searchbox', { name: 'In Drive suchen' })
+    await userEvent.type(box, 'velo')
+    expect(router.state.location.search).toBe('')
+    await waitFor(() => expect(router.state.location.search).toBe('?q=velo'))
+  })
 })
