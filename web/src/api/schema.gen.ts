@@ -1561,6 +1561,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Alle Nutzer (für Auswahllisten) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Nutzer */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            name: string;
+                        }[];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/libraries": {
         parameters: {
             query?: never;
@@ -1829,8 +1869,12 @@ export interface components {
             owner: string;
             /** @description Nutzer-id des Empfängers */
             user: string;
+            /** @description Nutzername des Empfängers */
+            user_name: string;
             /** @description Stabile id des geteilten Eintrags; übersteht Umbenennen und Verschieben */
             entry_id: string;
+            /** @description Aktueller Pfad des Eintrags beim Besitzer */
+            path: string;
             /** @description Name beim Empfänger unter `~<Besitzer>/` */
             name: string;
             permission: components["schemas"]["Scope"];
@@ -1844,6 +1888,8 @@ export interface components {
             members: {
                 /** @description Nutzer-id */
                 user: string;
+                /** @description Nutzername */
+                user_name: string;
                 permission: components["schemas"]["Scope"];
             }[];
         };

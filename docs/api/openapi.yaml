@@ -645,6 +645,24 @@ paths:
         "204": { description: Zurückgezogen }
         default: { $ref: "#/components/responses/Error" }
 
+  /admin/users:
+    get:
+      x-status: planned
+      summary: Alle Nutzer (für Auswahllisten)
+      responses:
+        "200":
+          description: Nutzer
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, name]
+                  properties:
+                    id: { type: string }
+                    name: { type: string }
+        default: { $ref: "#/components/responses/Error" }
   /admin/libraries:
     get:
       x-status: planned
@@ -857,12 +875,14 @@ components:
         permission: { $ref: "#/components/schemas/Scope" }
     Share:
       type: object
-      required: [id, owner, user, entry_id, name, permission, created_at]
+      required: [id, owner, user, user_name, entry_id, path, name, permission, created_at]
       properties:
         id: { type: string }
         owner: { type: string, description: Nutzer-id des Besitzers (ich) }
         user: { type: string, description: Nutzer-id des Empfängers }
+        user_name: { type: string, description: Nutzername des Empfängers }
         entry_id: { type: string, description: "Stabile id des geteilten Eintrags; übersteht Umbenennen und Verschieben" }
+        path: { type: string, description: "Aktueller Pfad des Eintrags beim Besitzer" }
         name: { type: string, description: "Name beim Empfänger unter `~<Besitzer>/`" }
         permission: { $ref: "#/components/schemas/Scope" }
         created_at: { type: integer }
@@ -877,9 +897,10 @@ components:
           type: array
           items:
             type: object
-            required: [user, permission]
+            required: [user, user_name, permission]
             properties:
               user: { type: string, description: Nutzer-id }
+              user_name: { type: string, description: Nutzername }
               permission: { $ref: "#/components/schemas/Scope" }
     SharedEntry:
       allOf:
