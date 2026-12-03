@@ -212,6 +212,8 @@ struct ConsentReq {
     scope: Option<String>,
     state: Option<String>,
     resource: Option<String>,
+    /// Der Name, den die Seite angezeigt hat; stammt aus der Adresse und muss zur client_id passen.
+    client_name: Option<String>,
     approve: bool,
 }
 
@@ -231,6 +233,9 @@ async fn consent(
     let client = oauth::client(&req.client_id).ok_or_else(|| invalid("client_id unbekannt"))?;
     if !client.redirect_uris.contains(&req.redirect_uri) {
         return Err(invalid("redirect_uri nicht registriert"));
+    }
+    if req.client_name.as_ref().is_some_and(|n| *n != client.name) {
+        return Err(invalid("client_name passt nicht zur client_id"));
     }
     if req.code_challenge_method != "S256" {
         return Err(invalid("code_challenge_method: nur S256"));
@@ -441,6 +446,18 @@ mod tests {
                 ))
                 .unwrap()
         };
+        let mut forged = consent(true, (header::COOKIE, &cookie));
+        *forged.body_mut() = Body::from(
+            json!({"client_id": cid, "redirect_uri": CB, "code_challenge": challenge,
+                   "code_challenge_method": "S256", "client_name": "Bank", "approve": true})
+            .to_string(),
+        );
+        let (st, _) = call(&s, forged).await;
+        assert_eq!(
+            st,
+            StatusCode::BAD_REQUEST,
+            "angezeigter Name muss zur client_id passen"
+        );
         let (_, denied) = call(&s, consent(false, (header::COOKIE, &cookie))).await;
         let q = query_of(denied["redirect"].as_str().unwrap());
         assert_eq!(
