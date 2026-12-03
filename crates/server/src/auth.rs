@@ -42,6 +42,18 @@ fn secret_from(headers: &HeaderMap) -> Option<&str> {
         .find_map(|c| c.trim().strip_prefix("dr_session="))
 }
 
+/// 503 `maintenance`, solange die Wartung läuft.
+pub fn not_in_maintenance(s: &AppState) -> ApiResult<()> {
+    if s.maintenance.load(std::sync::atomic::Ordering::Relaxed) {
+        return Err(error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "maintenance",
+            "Wartung: nur lesen, Änderungen bitte später",
+        ));
+    }
+    Ok(())
+}
+
 fn error(status: StatusCode, code: &'static str, message: &str) -> ApiError {
     ApiError {
         status,
@@ -62,13 +74,8 @@ pub async fn require(State(s): Shared, mut req: Request, next: Next) -> ApiResul
     let auth = auth.ok_or_else(unauthorized)?;
     let writes = !matches!(*req.method(), Method::GET | Method::HEAD);
     // Wartung heisst nur lesen: Nutzer sehen und laden weiter, ändern kann nur ein Admin; abmelden geht immer.
-    let maintenance = s.maintenance.load(std::sync::atomic::Ordering::Relaxed);
-    if maintenance && writes && !auth.user.is_admin && req.uri().path() != "/api/auth/logout" {
-        return Err(error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "maintenance",
-            "Wartung: nur lesen, Änderungen bitte später",
-        ));
+    if writes && !auth.user.is_admin && req.uri().path() != "/api/auth/logout" {
+        not_in_maintenance(&s)?;
     }
     // SameSite=Strict schützt nicht vor Nachbarn unter sweber.dev; Schreiben mit Cookie nur von der eigenen Seite.
     let same_origin =

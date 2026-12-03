@@ -21,7 +21,7 @@ use webauthn_rs::prelude::*;
 
 use drivereloaded_core::accounts::{Accounts, SESSION_SECS, User};
 
-use crate::auth::{me_body, session_cookie, unauthorized};
+use crate::auth::{me_body, not_in_maintenance, session_cookie, unauthorized};
 use crate::{ApiError, ApiResult, AppState, Shared};
 
 const CEREMONY_TTL: Duration = Duration::from_secs(300);
@@ -195,6 +195,8 @@ async fn register_start(
     Path(token): Path<String>,
     body: Result<Json<RegisterStart>, JsonRejection>,
 ) -> ApiResult<Json<Value>> {
+    // Wartung heisst nur lesen, also auch keine neuen Konten; anmelden geht weiter.
+    not_in_maintenance(&s)?;
     let Json(b) = body?;
     s.accounts.invite(&token)?;
     drivereloaded_core::accounts::check_user_name(&b.name)?;
@@ -232,6 +234,7 @@ async fn register_finish(
     Path(token): Path<String>,
     body: Result<Json<RegisterFinish>, JsonRejection>,
 ) -> ApiResult<Response> {
+    not_in_maintenance(&s)?;
     let Json(b) = body?;
     let Some(Ceremony::Register {
         reg,
@@ -300,6 +303,25 @@ mod tests {
         let sel = &body["options"]["authenticatorSelection"];
         assert_eq!(sel["residentKey"], "required");
         assert_eq!(body["options"]["user"]["name"], "anna");
+    }
+
+    #[tokio::test]
+    async fn maintenance_blocks_registration_but_not_login() {
+        let s = state("passkey-wartung");
+        s.maintenance
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        let (_, secret) = s.accounts.create_invite(None, None, false, 3600).unwrap();
+        for step in ["start", "finish"] {
+            let uri = format!("/api/invites/{secret}/register/{step}");
+            let (status, body) = call(&s, post_json(&uri, r#"{"name":"anna"}"#)).await;
+            assert_eq!(
+                (status, body["error"]["code"].as_str()),
+                (StatusCode::SERVICE_UNAVAILABLE, Some("maintenance")),
+                "{step}"
+            );
+        }
+        let (status, _) = call(&s, post_json("/api/auth/login/start", "")).await;
+        assert_eq!(status, StatusCode::OK);
     }
 
     #[tokio::test]
