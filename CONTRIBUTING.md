@@ -28,6 +28,8 @@ Neue Crates unter `crates/` landen automatisch im Workspace (`members = ["crates
 
 ## Code-Regeln
 
+Grundhaltung ist [Ponytail](.claude/ponytail.md): erst prüfen, ob etwas überhaupt nötig ist, dann Vorhandenes im Repo, dann Standardbibliothek, dann eine installierte Abhängigkeit, erst zuletzt neuer Code. Keine Abstraktion, Option oder Konfiguration, die niemand braucht. Nie gespart wird an Prüfung an der Vertrauensgrenze, Fehlerbehandlung gegen Datenverlust, Sicherheit und Barrierefreiheit.
+
 - **Klein und benannt.** Funktionen tun eine Sache; Namen sagen was, Kommentare nur warum.
 - **Fehler:** In Bibliotheken `Result` zurückgeben, kein `unwrap`/`expect` ausser in Tests und bei echten Invarianten (dann mit Begründung im `expect`). Fehler werden an genau einer Stelle in HTTP übersetzt (`ApiError` im Server). Interne Details (Pfade auf dem Pi) gehen nie in die Antwort, nur ins Log.
 - **Vertrauensgrenze:** Alles von aussen (Pfade, Namen, Grössen) wird im Server geprüft, bevor es die Platte berührt. Pfade immer über `fs::resolve`.
