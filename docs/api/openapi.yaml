@@ -11,7 +11,17 @@ info:
     - Jeder Eintrag hat zusätzlich eine stabile `id` (bleibt bei Umbenennen/Verschieben) und eine `rev`
       (neu bei jeder Änderung). Schreibende Aufrufe nehmen optional `if_match=<rev>` und antworten bei
       Abweichung mit 412 `precondition_failed`.
+    - Reservierte Namensräume auf oberster Ebene, beide über /files, /files/content usw. erreichbar:
+      - `@<Name>/…`: Bibliotheken (gemeinsame Ordner ausserhalb des eigenen Drive).
+      - `~<Besitzer>/<Name>/…`: mit mir geteilte Einträge. `<Name>` ist der Name des geteilten
+        Eintrags; teilt derselbe Besitzer zwei gleichnamige, wird der zweite zu `<Name> (2)`.
+      Eigene Einträge auf oberster Ebene, deren Name mit `@` oder `~` beginnt, lehnen
+      `PUT /files`, `POST /folders` und `POST /files/move` mit 400 `invalid_input` ab. Schon
+      vorhandene solche Ordner benennt der Server beim Einführen der Namensräume einmalig in
+      `_<Name>` um. Sync-Kern und MCP behandeln `@` und `~` als fremde Bereiche.
     - Zeiten sind Unix-Sekunden (UTC), Grössen Bytes.
+    - Rechte prüft immer der Server, nie nur die Oberfläche: jede Anfrage auf `/admin/*` ohne
+      `is_admin` → 403 `forbidden`, ebenso jeder Zugriff auf fremde Sitzungen, Tokens oder Einträge.
     - Fehler sind immer `Error`; Clients entscheiden nach `error.code`.
 servers:
   - url: /api
@@ -255,6 +265,81 @@ paths:
             application/json: { schema: { $ref: "#/components/schemas/ChangesPage" } }
         default: { $ref: "#/components/responses/Error" }
 
+  # ---------- Bibliotheken, Geteilt, Tresor ----------
+  /libraries:
+    get:
+      x-status: planned
+      summary: Bibliotheken, auf die der Nutzer Zugriff hat
+      description: Inhalt über /files mit `path=@<name>`.
+      responses:
+        "200":
+          description: Bibliotheken
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Library" } }
+        default: { $ref: "#/components/responses/Error" }
+
+  /shared:
+    get:
+      x-status: planned
+      summary: Mit mir geteilte Einträge
+      description: "`path` jedes Eintrags liegt im Namensraum `~<Besitzer>/<Name>`, Inhalt über /files damit."
+      responses:
+        "200":
+          description: Geteilte Einträge
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/SharedEntry" } }
+        default: { $ref: "#/components/responses/Error" }
+  /shares:
+    post:
+      x-status: planned
+      summary: Eigenen Ordner oder Datei mit einem anderen Nutzer teilen
+      description: "`user` ist der Nutzername. Einträge im Tresor sind nicht teilbar (403 `vault_locked`)."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path, user, permission]
+              properties:
+                path: { type: string }
+                user: { type: string }
+                permission: { $ref: "#/components/schemas/Scope" }
+      responses:
+        "201":
+          description: Geteilt
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+  /shares/{id}:
+    delete:
+      x-status: planned
+      summary: Teilen beenden
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "204": { description: Beendet }
+        default: { $ref: "#/components/responses/Error" }
+
+  /vaults:
+    get:
+      x-status: planned
+      summary: Tresor-Bereiche des Nutzers
+      description: "Für Tokens mit `kind: mcp` immer leer. Inhalt über /files mit `path`."
+      responses:
+        "200":
+          description: Tresore
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Vault" } }
+        default: { $ref: "#/components/responses/Error" }
+
   # ---------- Konto, Tokens, Sitzungen ----------
   /me:
     get:
@@ -338,6 +423,7 @@ paths:
     delete:
       x-status: planned
       summary: Sitzung beenden
+      description: Eigene Sitzungen darf jeder beenden, fremde nur ein Admin (sonst 403 `forbidden`).
       parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
       responses:
         "204": { description: Beendet }
@@ -366,6 +452,73 @@ paths:
           content:
             application/json: { schema: { $ref: "#/components/schemas/AdminErrors" } }
         default: { $ref: "#/components/responses/Error" }
+  /admin/usage:
+    get:
+      x-status: planned
+      summary: Plattenbelegung nach Bereichen, grösste zuerst
+      responses:
+        "200":
+          description: Belegung
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [kind, name, bytes]
+                  properties:
+                    kind: { type: string, enum: [user, library, trash, versions, other] }
+                    name: { type: string, description: "Nutzername, Bibliotheksname oder Bereich" }
+                    bytes: { type: integer }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/invites:
+    get:
+      x-status: planned
+      summary: Offene Einladungen
+      responses:
+        "200":
+          description: Einladungen
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Invite" } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      x-status: planned
+      summary: Nutzer einladen; der Link meldet per Passkey an und legt das Konto an
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [valid_hours]
+              properties:
+                name: { type: [string, "null"], description: "Vorschlag für den Nutzernamen" }
+                quota_bytes: { type: [integer, "null"], description: "null = ohne Kontingent" }
+                valid_hours: { type: integer, minimum: 1, maximum: 720 }
+      responses:
+        "201":
+          description: Angelegt; `url` wird nur hier einmal geliefert
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Invite"
+                  - type: object
+                    required: [url]
+                    properties:
+                      url: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+  /admin/invites/{id}:
+    delete:
+      x-status: planned
+      summary: Einladung zurückziehen
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "204": { description: Zurückgezogen }
+        default: { $ref: "#/components/responses/Error" }
+
   /admin/actions/{action}:
     post:
       x-status: planned
@@ -375,11 +528,17 @@ paths:
           bekommen 503 `maintenance`; /health meldet `maintenance`.
         - `smart_short_test`: SMART-Kurztest starten.
         - `empty_trash_older`: Papierkorb-Einträge älter als die Aufbewahrungsfrist endgültig löschen.
+        Alle Aktionen nur für Admin-Sitzungen, nie für API-Tokens (403 `forbidden`).
+        - `backup_start`: Backup sofort starten; Fortschritt in /admin/status `backup.result = running`.
+        - `restart_service`: DriveReloaded neu starten (systemd). Die Antwort kommt vor dem Neustart;
+          danach /health abfragen, bis es wieder `ok` meldet.
       parameters:
         - name: action
           in: path
           required: true
-          schema: { type: string, enum: [maintenance_on, maintenance_off, smart_short_test, empty_trash_older] }
+          schema:
+            type: string
+            enum: [maintenance_on, maintenance_off, smart_short_test, empty_trash_older, backup_start, restart_service]
       responses:
         "202": { description: Angenommen }
         default: { $ref: "#/components/responses/Error" }
@@ -491,6 +650,39 @@ components:
               blake3: { type: [string, "null"], description: "Hex, nur bei Dateien" }
               modified: { type: integer }
 
+    Library:
+      type: object
+      required: [id, name, path, permission]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        path: { type: string, description: "`@<name>`" }
+        permission: { $ref: "#/components/schemas/Scope" }
+    SharedEntry:
+      allOf:
+        - $ref: "#/components/schemas/Entry"
+        - type: object
+          required: [owner, permission]
+          properties:
+            owner: { type: string }
+            permission: { $ref: "#/components/schemas/Scope" }
+    Vault:
+      type: object
+      required: [id, name, path]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        path: { type: string }
+    Invite:
+      type: object
+      required: [id, created_at, expires_at]
+      properties:
+        id: { type: string }
+        name: { type: [string, "null"] }
+        quota_bytes: { type: [integer, "null"] }
+        created_at: { type: integer }
+        expires_at: { type: integer }
+
     Scope:
       type: string
       enum: [read, write]
@@ -521,7 +713,25 @@ components:
       properties:
         uptime_secs: { type: integer }
         availability_7d: { type: number, description: "Anteil 0..1, aus Health-Proben" }
+        availability_daily:
+          type: array
+          description: Letzte 30 Tage, ältester zuerst
+          items:
+            type: object
+            required: [day, ratio]
+            properties:
+              day: { type: string, format: date }
+              ratio: { type: [number, "null"], description: "0..1, null = keine Messung" }
         maintenance: { type: boolean }
+        backup:
+          type: object
+          required: [result]
+          properties:
+            result: { type: string, enum: [ok, failed, running, never] }
+            last_run_at: { type: [integer, "null"] }
+            duration_secs: { type: [integer, "null"] }
+            target: { type: [string, "null"], description: "Lesbar, z. B. „Offsite (restic)“, keine Zugangsdaten" }
+            message: { type: [string, "null"], description: "Bei failed die Ursache" }
         disk:
           type: object
           required: [total_bytes, used_bytes, smart_ok]
