@@ -26,7 +26,7 @@ Nur bei Scope `write`:
 | `move_to_trash` | `DELETE /files` (nie endgültig) |
 | `restore_from_trash` | `POST /trash/{id}/restore` |
 
-Endgültiges Löschen gibt es über MCP bewusst nicht.
+Endgültiges Löschen gibt es über MCP bewusst nicht. Bibliotheken (`@…`) und mit mir Geteiltes (`~…`) sind fremde Bereiche: lesbar, aber nie Ziel oder Quelle eines Schreibwerkzeugs.
 
 ## Einstellungen
 
@@ -37,17 +37,43 @@ Endgültiges Löschen gibt es über MCP bewusst nicht.
 | `DR_MCP_SCOPE` | `read` | `read` oder `write` |
 | `DR_MCP_VAULT_FOLDERS` | `Tresor` | Ordner auf oberster Ebene, kommagetrennt, nie erreichbar |
 
-## In einem KI-Client eintragen (stdio)
+## Ausprobieren auf dem Windows-PC
 
-```json
-{
-  "mcpServers": {
-    "drivereloaded": {
-      "command": "drivereloaded-mcp",
-      "env": { "DR_API_URL": "https://drive.sweber.dev", "DR_API_TOKEN": "<token>" }
-    }
-  }
-}
-```
+Solange es noch keine Anmeldung gibt, laufen Server und MCP-Server lokal, ohne Token.
+
+1. Bauen (im Repo-Ordner, PowerShell):
+   ```
+   cargo build --release -p drivereloaded-server -p drivereloaded-mcp
+   ```
+2. Server mit einem Testordner starten und offen lassen:
+   ```
+   $env:DR_DATA_DIR="$HOME\DriveReloaded-Test"; .\target\release\drivereloaded-server.exe
+   ```
+3. In Claude Code eintragen (neues Terminal, im Repo-Ordner):
+   ```
+   claude mcp add drivereloaded --env DR_API_URL=http://127.0.0.1:8080 --env DR_MCP_SCOPE=write -- "$PWD\target\release\drivereloaded-mcp.exe"
+   ```
+   Für Claude Desktop stattdessen in `%APPDATA%\Claude\claude_desktop_config.json`:
+   ```json
+   {
+     "mcpServers": {
+       "drivereloaded": {
+         "command": "F:\\Repositories\\DriveReloaded\\target\\release\\drivereloaded-mcp.exe",
+         "env": { "DR_API_URL": "http://127.0.0.1:8080", "DR_MCP_SCOPE": "write" }
+       }
+     }
+   }
+   ```
+   und Claude Desktop neu starten.
+4. Claude bitten, z. B. „Leg in DriveReloaded einen Ordner Notizen mit einer Einkaufsliste an“
+   oder „Was liegt in meinem Drive?“. Die Dateien erscheinen unter `DR_DATA_DIR\files`.
+
+`DR_MCP_SCOPE` weglassen ergibt einen reinen Lesezugang. Suche und „zuletzt geändert“ melden
+„noch nicht angeboten“, bis der Server sie hat.
+
+## Später mit Anmeldung
+
+Sobald der Server Tokens ausgibt (`POST /api/tokens` mit `kind: mcp`), kommt das Token als
+`DR_API_TOKEN` dazu und `DR_API_URL` zeigt auf `https://drive.sweber.dev`.
 
 Logs gehen nach stderr (`RUST_LOG=info`), stdout gehört dem Protokoll.

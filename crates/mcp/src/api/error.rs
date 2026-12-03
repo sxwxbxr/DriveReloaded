@@ -15,6 +15,8 @@ pub enum ErrorKind {
     Internal,
     /// Server nicht erreichbar oder Antwort nicht lesbar.
     Unreachable,
+    /// Der Endpunkt fehlt im Server (noch `planned` im Vertrag).
+    NotAvailable,
 }
 
 impl ErrorKind {
@@ -47,6 +49,7 @@ impl ErrorKind {
             Self::Maintenance => "der Server ist in Wartung, später erneut versuchen",
             Self::Internal => "Serverfehler",
             Self::Unreachable => "Server nicht erreichbar",
+            Self::NotAvailable => "der Server bietet das noch nicht an",
         }
     }
 }
