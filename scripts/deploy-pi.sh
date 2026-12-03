@@ -33,6 +33,8 @@ ssh "$PI" 'set -e
   # Voraussetzung: MagicDNS und HTTPS-Zertifikate sind im Tailnet aktiviert (Admin-Konsole, DNS).
   sudo tailscale serve --bg --https=443 http://127.0.0.1:8080 >/dev/null
   sudo tailscale serve --bg --https=443 --set-path /mcp http://127.0.0.1:8091 >/dev/null
-  sleep 2
+  # Start dauert auf der Platte bis ~15 s (SQLite-fsyncs), deshalb warten statt einmal fragen
+  for i in $(seq 30); do curl -fsS "https://$HOST/api/health" 2>/dev/null && break; sleep 1; done
+  echo
   systemctl is-active drivereloaded drivereloaded-mcp
   curl -fsS "https://$HOST/api/health"'
