@@ -1,6 +1,7 @@
 mod admin;
 mod auth;
 mod passkey;
+mod stats;
 mod sysinfo;
 
 use std::io;
@@ -35,6 +36,7 @@ struct AppState {
     origin: String,
     /// Wartungsmodus: nur Admins kommen rein, alle anderen 503.
     maintenance: std::sync::atomic::AtomicBool,
+    stats: stats::Stats,
     started: Instant,
 }
 
@@ -62,6 +64,7 @@ async fn main() -> io::Result<()> {
         ceremonies: passkey::Ceremonies::default(),
         origin,
         maintenance: Default::default(),
+        stats: Default::default(),
         started: Instant::now(),
     });
     if let Some(url) = passkey::bootstrap_admin(&state)? {
@@ -120,6 +123,8 @@ fn router(state: Arc<AppState>, body_limit: usize) -> Router {
         .merge(auth::routes())
         .merge(admin::routes())
         // Alles oberhalb braucht eine Anmeldung, alles darunter nicht.
+        // Innen zählt `stats` (sieht schon die Anmeldung), aussen prüft `auth::require`.
+        .route_layer(middleware::from_fn_with_state(state.clone(), stats::record))
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::require))
         .route("/api/health", get(health))
         .merge(passkey::routes())
@@ -293,6 +298,7 @@ mod tests {
             ceremonies: passkey::Ceremonies::default(),
             origin: "http://localhost:8080".into(),
             maintenance: Default::default(),
+            stats: Default::default(),
             started: Instant::now(),
         })
     }

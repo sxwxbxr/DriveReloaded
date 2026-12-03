@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
@@ -13,13 +13,14 @@ use serde_json::{Value, json};
 
 use drivereloaded_core::accounts::Invite;
 
-use crate::{ApiResult, AppState, Shared, sysinfo};
+use crate::{ApiResult, AppState, Shared, stats, sysinfo};
 
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/api/admin/invites", get(invites).post(create_invite))
         .route("/api/admin/invites/{id}", delete(revoke_invite))
         .route("/api/admin/status", get(status))
+        .route("/api/admin/errors", get(errors))
         .route("/api/admin/actions/{action}", post(action))
 }
 
@@ -64,12 +65,12 @@ async fn revoke_invite(State(s): Shared, Path(id): Path<String>) -> ApiResult<St
 
 async fn status(State(s): Shared) -> Json<Value> {
     let disk_dir = s.store.files.clone();
-    let device = std::env::var("DR_DISK").ok();
-    // df und smartctl blockieren kurz; nicht auf dem Async-Thread.
+    let smart_file = std::env::var_os("DR_SMART_JSON").map(std::path::PathBuf::from);
+    // df blockiert kurz; nicht auf dem Async-Thread.
     let (usage, smart) = tokio::task::spawn_blocking(move || {
         (
             sysinfo::disk_usage(&disk_dir),
-            sysinfo::smart(device.as_deref()),
+            sysinfo::smart(smart_file.as_deref()),
         )
     })
     .await
@@ -88,6 +89,30 @@ async fn status(State(s): Shared) -> Json<Value> {
     }))
 }
 
+#[derive(Deserialize)]
+struct Window {
+    window: Option<String>,
+}
+
+async fn errors(State(s): Shared, Query(q): Query<Window>) -> ApiResult<Json<Value>> {
+    let window = q.window.unwrap_or_else(|| "24h".into());
+    let hours = match window.as_str() {
+        "24h" => 24,
+        "7d" => 7 * 24,
+        _ => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "window: 24h oder 7d",
+            )
+            .into());
+        }
+    };
+    let (areas, recent) = s.stats.report(stats::now(), hours);
+    Ok(Json(
+        json!({ "window": window, "areas": areas, "recent": recent }),
+    ))
+}
+
 async fn action(State(s): Shared, Path(action): Path<String>) -> ApiResult<StatusCode> {
     match action.as_str() {
         "maintenance_on" | "maintenance_off" => {
@@ -100,6 +125,7 @@ async fn action(State(s): Shared, Path(action): Path<String>) -> ApiResult<Statu
         "restart_service" => {
             tracing::warn!("Neustart über Admin-Seite");
             // Antwort zuerst ausliefern; systemd (Restart=on-failure) startet den Dienst neu.
+            // shortcut: hängt an Restart=on-failure der Unit und meldet sich als Fehler; mit systemctl-Recht sauber neu starten
             tokio::spawn(async {
                 tokio::time::sleep(std::time::Duration::from_millis(500)).await;
                 std::process::exit(1);
@@ -228,5 +254,29 @@ mod tests {
             .body(Body::empty())
             .unwrap();
         assert_eq!(call(&s, req).await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn errors_count_own_requests_by_area() {
+        let s = state("admin-fehler");
+        let admin = test_login(&s, "seya", true);
+        let get = |uri: &str| {
+            Request::get(uri)
+                .header(header::COOKIE, &admin)
+                .body(Body::empty())
+                .unwrap()
+        };
+        call(&s, get("/api/me")).await;
+        let (status, body) = call(&s, get("/api/admin/errors?window=7d")).await;
+        assert_eq!(
+            (status, body["window"].as_str()),
+            (StatusCode::OK, Some("7d"))
+        );
+        assert_eq!(body["areas"][0]["area"], "web");
+        assert!(body["areas"][0]["requests"].as_u64().unwrap() >= 1);
+        assert_eq!(
+            call(&s, get("/api/admin/errors?window=1h")).await.0,
+            StatusCode::BAD_REQUEST
+        );
     }
 }

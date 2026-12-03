@@ -121,22 +121,24 @@ mod tests {
     }
 }
 
-/// SMART-Werte der Platte `DR_DISK` (z. B. `/dev/sda`) über `smartctl -j`.
-/// Nicht lesbar (kein DR_DISK, keine Rechte, kein smartctl) heisst `smart_ok: false`: lieber ein falscher Alarm als ein falsches „ok“.
-pub fn smart(device: Option<&str>) -> Value {
-    let out = device.and_then(|d| {
-        Command::new("smartctl")
-            .args(["-H", "-A", "-j", d])
-            .output()
-            .ok()
-    });
-    let parsed = out.and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok());
+/// SMART-Werte aus der Datei `DR_SMART_JSON`, die ein root-Timer mit `smartctl -H -A -j` schreibt
+/// (der Dienst selbst darf die Platte nicht roh lesen). Fehlt sie oder ist sie älter als zwei Tage,
+/// heisst das `smart_ok: false`: lieber ein falscher Alarm als ein falsches „ok“.
+pub fn smart(file: Option<&Path>) -> Value {
+    const MAX_AGE: Duration = Duration::from_secs(2 * 24 * 3600);
+    let fresh = file
+        .and_then(|f| std::fs::metadata(f).ok()?.modified().ok()?.elapsed().ok())
+        .is_some_and(|age| age < MAX_AGE);
+    let parsed = file
+        .filter(|_| fresh)
+        .and_then(|f| std::fs::read(f).ok())
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok());
     parse_smart(parsed.as_ref())
 }
 
 fn parse_smart(v: Option<&Value>) -> Value {
     let Some(v) = v.filter(|v| v["smart_status"]["passed"].is_boolean()) else {
-        return json!({ "smart_ok": false, "last_test": "SMART nicht lesbar" });
+        return json!({ "smart_ok": false, "last_test": "SMART nicht lesbar oder veraltet" });
     };
     let attr = |id: u64| {
         v["ata_smart_attributes"]["table"]
@@ -177,6 +179,10 @@ mod smart_tests {
             (Some(38), Some(2))
         );
         assert_eq!(parse_smart(None)["smart_ok"], false);
+        assert_eq!(smart(None)["smart_ok"], false);
+        let f = std::env::temp_dir().join(format!("dr-smart-{}.json", std::process::id()));
+        std::fs::write(&f, v.to_string()).unwrap();
+        assert_eq!(smart(Some(&f))["smart_ok"], true);
         assert_eq!(
             parse_smart(Some(&json!({"smartctl": {"exit_status": 2}})))["smart_ok"],
             false
