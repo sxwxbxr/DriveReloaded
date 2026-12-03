@@ -65,12 +65,12 @@ async fn revoke_invite(State(s): Shared, Path(id): Path<String>) -> ApiResult<St
 
 async fn status(State(s): Shared) -> Json<Value> {
     let disk_dir = s.store.files.clone();
-    let device = std::env::var("DR_DISK").ok();
-    // df und smartctl blockieren kurz; nicht auf dem Async-Thread.
+    let smart_file = std::env::var_os("DR_SMART_JSON").map(std::path::PathBuf::from);
+    // df blockiert kurz; nicht auf dem Async-Thread.
     let (usage, smart) = tokio::task::spawn_blocking(move || {
         (
             sysinfo::disk_usage(&disk_dir),
-            sysinfo::smart(device.as_deref()),
+            sysinfo::smart(smart_file.as_deref()),
         )
     })
     .await
@@ -125,6 +125,7 @@ async fn action(State(s): Shared, Path(action): Path<String>) -> ApiResult<Statu
         "restart_service" => {
             tracing::warn!("Neustart über Admin-Seite");
             // Antwort zuerst ausliefern; systemd (Restart=on-failure) startet den Dienst neu.
+            // shortcut: hängt an Restart=on-failure der Unit und meldet sich als Fehler; mit systemctl-Recht sauber neu starten
             tokio::spawn(async {
                 tokio::time::sleep(std::time::Duration::from_millis(500)).await;
                 std::process::exit(1);
