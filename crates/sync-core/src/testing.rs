@@ -22,6 +22,7 @@ struct Inner {
     failures: Option<FailureInjection>,
     corrupt_downloads: bool,
     hide_hashes: bool,
+    token_revoked: bool,
     cursor_expired: bool,
 }
 
@@ -63,6 +64,11 @@ impl FakeRemote {
     }
 
     /// Die nächste Journal-Abfrage mit Cursor antwortet mit `CursorExpired`.
+    /// Jede Journal-Abfrage scheitert wie bei einem widerrufenen Token.
+    pub fn revoke_token(&self, revoked: bool) {
+        self.lock().token_revoked = revoked;
+    }
+
     pub fn expire_cursor(&self) {
         self.lock().cursor_expired = true;
     }
@@ -131,6 +137,9 @@ fn unavailable() -> RemoteError {
 impl Remote for FakeRemote {
     fn changes_since(&self, cursor: Option<u64>) -> Result<RemoteChanges, RemoteError> {
         let mut inner = self.lock();
+        if inner.token_revoked {
+            return Err(RemoteError::Unauthorized);
+        }
         if inner.roll_failure().is_some() {
             return Err(unavailable());
         }

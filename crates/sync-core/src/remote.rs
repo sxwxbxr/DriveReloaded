@@ -69,6 +69,9 @@ pub enum RemoteError {
     /// Netz weg, Server nicht erreichbar oder überlastet. Später erneut versuchen.
     #[error("Server nicht erreichbar: {0}")]
     Unavailable(String),
+    /// Das Geräte-Token fehlt, ist ungültig oder widerrufen (HTTP 401).
+    #[error("Geräte-Token ungültig oder widerrufen")]
+    Unauthorized,
     /// Der Server lehnt die Anfrage ab (Fehlercode aus dem API-Vertrag, z. B.
     /// `forbidden`). Erneutes Versuchen hilft erst nach einer Änderung.
     #[error("Server lehnt ab: {0}")]

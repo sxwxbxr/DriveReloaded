@@ -84,6 +84,7 @@ export interface paths {
          * Datei schreiben (bis 100 MB am Stück), alte Fassung wird Version
          * @description Ohne `if_match` nur Neuanlage; existiert der Pfad schon → 409 `conflict`.
          *     Mit `if_match` nur Überschreiben genau dieser Fassung, sonst 412 `precondition_failed`.
+         *     Der Elternordner muss existieren, sonst 404 `not_found` (anlegen mit POST /folders).
          *     Grosse Dateien kommen später über tus (/uploads).
          */
         put: {

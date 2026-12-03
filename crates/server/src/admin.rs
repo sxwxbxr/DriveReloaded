@@ -23,12 +23,63 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/admin/status", get(status))
         .route("/api/admin/errors", get(errors))
         .route("/api/admin/actions/{action}", post(action))
+        .route("/api/admin/usage", get(usage))
         .route("/api/admin/users", get(users))
         .route("/api/admin/libraries", get(libraries).post(create_library))
         .route(
             "/api/admin/libraries/{id}/members/{user}",
             put(set_member).delete(remove_member),
         )
+}
+
+/// Bytes unter `dir`, ohne Symlinks zu folgen; Unlesbares zählt nicht (Statistik, kein Abbruch).
+fn dir_size(dir: &std::path::Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|e| match e.metadata() {
+            Ok(m) if m.is_dir() => dir_size(&e.path()),
+            Ok(m) => m.len(),
+            Err(_) => 0,
+        })
+        .sum()
+}
+
+/// Belegung je Nutzer, Bibliothek, Papierkorb und Versionen, grösste zuerst.
+async fn usage(State(s): Shared) -> ApiResult<Json<Value>> {
+    let users = s.accounts.users()?;
+    let libraries = s.accounts.all_libraries()?;
+    let dir = s.data_dir.clone();
+    let rows = tokio::task::spawn_blocking(move || {
+        let mut rows: Vec<(&str, String, u64)> = Vec::new();
+        let (mut trash, mut versions) = (0, 0);
+        for (id, name) in users {
+            let base = dir.join("users").join(&id);
+            rows.push(("user", name, dir_size(&base.join("files"))));
+            trash += dir_size(&base.join("meta/trash"));
+            versions += dir_size(&base.join("meta/versions"));
+        }
+        for lib in libraries {
+            let base = dir.join("libraries").join(&lib.id);
+            rows.push(("library", lib.name, dir_size(&base.join("files"))));
+            trash += dir_size(&base.join("meta/trash"));
+            versions += dir_size(&base.join("meta/versions"));
+        }
+        rows.push(("trash", "Papierkorb".into(), trash));
+        rows.push(("versions", "Versionen".into(), versions));
+        rows.sort_by_key(|r| std::cmp::Reverse(r.2));
+        rows
+    })
+    .await
+    .map_err(std::io::Error::other)?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|(kind, name, bytes)| json!({ "kind": kind, "name": name, "bytes": bytes }))
+            .collect::<Vec<_>>()
+            .into(),
+    ))
 }
 
 async fn users(State(s): Shared) -> ApiResult<Json<Value>> {
@@ -123,7 +174,7 @@ async fn revoke_invite(State(s): Shared, Path(id): Path<String>) -> ApiResult<St
 }
 
 async fn status(State(s): Shared) -> Json<Value> {
-    let disk_dir = s.store.files.clone();
+    let disk_dir = s.data_dir.clone();
     let smart_file = std::env::var_os("DR_SMART_JSON").map(std::path::PathBuf::from);
     // df blockiert kurz; nicht auf dem Async-Thread.
     let (usage, smart) = tokio::task::spawn_blocking(move || {
@@ -213,6 +264,48 @@ mod tests {
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(body.to_owned()))
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn usage_counts_files_trash_and_versions_per_user() {
+        let s = state("admin-belegung");
+        let admin = test_login(&s, "seya", true);
+        let gast = test_login(&s, "gast", false);
+        let put = |cookie: &str, path: &str, n: usize, if_match: Option<&str>| {
+            let uri = match if_match {
+                Some(rev) => format!("/api/files?path={path}&if_match={rev}"),
+                None => format!("/api/files?path={path}"),
+            };
+            Request::put(uri)
+                .header(header::COOKIE, cookie)
+                .body(Body::from(vec![b'x'; n]))
+                .unwrap()
+        };
+        let (st, e) = call(&s, put(&gast, "a.bin", 1000, None)).await;
+        assert_eq!(st, StatusCode::OK, "{e}");
+        let rev = e["rev"].as_str().unwrap().to_owned();
+        call(&s, put(&gast, "a.bin", 300, Some(&rev))).await;
+        call(&s, put(&admin, "b.bin", 10, None)).await;
+
+        let get = Request::get("/api/admin/usage")
+            .header(header::COOKIE, &admin)
+            .body(Body::empty())
+            .unwrap();
+        let (st, rows) = call(&s, get).await;
+        assert_eq!(st, StatusCode::OK);
+        let bytes = |kind: &str, name: &str| {
+            rows.as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["kind"] == kind && r["name"] == name)
+                .unwrap()["bytes"]
+                .as_u64()
+                .unwrap()
+        };
+        assert_eq!(bytes("user", "gast"), 300);
+        assert_eq!(bytes("user", "seya"), 10);
+        assert_eq!(bytes("versions", "Versionen"), 1000);
+        assert_eq!(rows[0]["bytes"], 1000, "grösste zuerst");
     }
 
     #[tokio::test]
