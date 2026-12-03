@@ -1,5 +1,6 @@
-//! Fachlogik von DriveReloaded ohne HTTP: Ablage, Papierkorb, Versionen.
+//! Fachlogik von DriveReloaded ohne HTTP: Ablage, Papierkorb, Versionen, Konten.
 //! Server, MCP und Sync-Client bauen darauf auf; nichts hier kennt axum.
 
+pub mod accounts;
 pub mod fs;
 pub mod store;
