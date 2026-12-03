@@ -98,7 +98,12 @@ async fn shared(State(s): Shared, Extension(auth): Extension<Auth>) -> ApiResult
         let Some(path) = owner_store.path_of(&share.entry_id)? else {
             continue;
         };
-        let mut entry = owner_store.entry(&path)?;
+        // Zwischen path_of und entry kann der Besitzer die Datei löschen; dann fehlt sie hier einfach.
+        let mut entry = match owner_store.entry(&path) {
+            Ok(e) => e,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e.into()),
+        };
         entry.path = format!("~{}/{}", share.owner, share.name);
         entry.name = share.name;
         let mut v = serde_json::to_value(entry).map_err(std::io::Error::other)?;
@@ -175,6 +180,34 @@ mod tests {
         );
         let (_, none) = call(&s, req("GET", "/api/shared", &dritt, Value::Null)).await;
         assert_eq!(none, json!([]));
+
+        let (_, token) = s
+            .accounts
+            .create_token(
+                &s.accounts
+                    .users()
+                    .unwrap()
+                    .into_iter()
+                    .find(|u| u.1 == "seya")
+                    .unwrap()
+                    .0,
+                "MCP",
+                "write",
+                "mcp",
+            )
+            .unwrap();
+        let by_token = Request::post("/api/shares")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({"path": "Neu.txt", "user": "gast", "permission": "write"}).to_string(),
+            ))
+            .unwrap();
+        assert_eq!(
+            call(&s, by_token).await.0,
+            StatusCode::FORBIDDEN,
+            "Freigaben nur mit Web-Sitzung"
+        );
 
         let del = format!("/api/shares/{id}");
         assert_eq!(
