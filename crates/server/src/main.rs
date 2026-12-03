@@ -1,3 +1,4 @@
+mod admin;
 mod auth;
 mod passkey;
 
@@ -75,6 +76,7 @@ fn router(state: Arc<AppState>, body_limit: usize) -> Router {
         .route("/api/trash/{id}/restore", post(restore))
         .route("/api/versions", get(versions))
         .merge(auth::routes())
+        .merge(admin::routes())
         // Alles oberhalb braucht eine Anmeldung, alles darunter nicht.
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::require))
         .route("/api/health", get(health))
