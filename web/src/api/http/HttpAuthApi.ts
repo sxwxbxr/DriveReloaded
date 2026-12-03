@@ -28,8 +28,8 @@ export class HttpAuthApi implements AuthApi {
     return { name: wire.name, expiresAt: wire.expires_at }
   }
 
-  async consent(request: ConsentRequest, allow: boolean): Promise<string> {
-    const { redirect } = await requestJson<{ redirect: string }>('POST', apiUrl('/oauth/consent'), { ...request, allow })
+  async consent(request: ConsentRequest, approve: boolean): Promise<string> {
+    const { redirect } = await requestJson<{ redirect: string }>('POST', apiUrl('/oauth/consent'), { ...request, approve })
     return redirect
   }
 
@@ -64,6 +64,7 @@ function toToken(wire: WireToken): ApiToken {
     scope: wire.scope,
     createdAt: wire.created_at,
     lastUsedAt: wire.last_used_at ?? null,
+    expiresAt: wire.expires_at ?? null,
   }
 }
 

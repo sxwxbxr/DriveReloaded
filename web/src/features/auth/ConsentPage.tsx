@@ -13,10 +13,27 @@ import styles from './AuthPage.module.css'
 
 /** Liest die Anfrage aus der Adresse, die /oauth/authorize gebaut hat; `null`, wenn etwas fehlt. */
 function consentRequest(params: URLSearchParams): ConsentRequest | null {
-  const [client_id, redirect_uri, code_challenge, state] = ['client_id', 'redirect_uri', 'code_challenge', 'state'].map((k) => params.get(k))
-  if (!client_id || !redirect_uri || !code_challenge || !state) return null
-  const scope = params.get('scope') === 'read' ? 'read' : 'write'
-  return { client_id, redirect_uri, code_challenge, scope, state, resource: params.get('resource') ?? '' }
+  const [client_id, redirect_uri, code_challenge] = ['client_id', 'redirect_uri', 'code_challenge'].map((k) => params.get(k))
+  if (!client_id || !redirect_uri || !code_challenge || params.get('code_challenge_method') !== 'S256' || !URL.canParse(redirect_uri)) return null
+  const state = params.get('state')
+  const resource = params.get('resource')
+  return {
+    client_id,
+    redirect_uri,
+    code_challenge,
+    code_challenge_method: 'S256',
+    // Wie /oauth/authorize: ohne Angabe nur lesen.
+    scope: params.get('scope') === 'write' ? 'write' : 'read',
+    ...(state === null ? {} : { state }),
+    ...(resource === null ? {} : { resource }),
+  }
+}
+
+/** Nur https oder http auf dem eigenen Rechner (Loopback-Clients nach RFC 8252), nie `javascript:` o. ä. */
+function isSafeRedirect(url: string): boolean {
+  if (!URL.canParse(url)) return false
+  const { protocol, hostname } = new URL(url)
+  return protocol === 'https:' || (protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(hostname))
 }
 
 /** Zustimmung für einen OAuth-Client (claude.ai-Connector). Der Name aus der Adresse dient nur der Anzeige, der Server prüft selbst. */
@@ -33,12 +50,15 @@ export function ConsentPage() {
 
   if (me.status === 'error' && isApiError(me.error, 'unauthorized')) return <Navigate to={loginHref(pathname + search)} replace />
 
-  const answer = async (allow: boolean) => {
+  const answer = async (approve: boolean) => {
     if (!request) return
     setBusy(true)
     setError(null)
     try {
-      leavePage(await auth.consent({ ...request, scope: readOnly ? 'read' : 'write' }, allow))
+      const redirect = await auth.consent({ ...request, scope: readOnly ? 'read' : 'write' }, approve)
+      if (isSafeRedirect(redirect)) return leavePage(redirect)
+      setError('Anfrage ungültig')
+      setBusy(false)
     } catch (e) {
       setError(isApiError(e, 'invalid_input') ? 'Anfrage ungültig' : 'Server nicht erreichbar')
       setBusy(false)
@@ -50,6 +70,8 @@ export function ConsentPage() {
       <div className={styles.card}>
         <Logo />
         <h1 className={styles.title}>{params.get('client_name') || 'Unbekannte Anwendung'}</h1>
+        {/* client_name wählt der Client selbst; massgeblich ist, wohin der Code geht. */}
+        {request && <p className={styles.host}>{new URL(request.redirect_uri).host}</p>}
         {!request ? (
           <p role="alert" className={styles.error}>
             Anfrage ungültig

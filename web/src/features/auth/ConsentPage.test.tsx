@@ -11,6 +11,7 @@ const QUERY = new URLSearchParams({
   client_name: 'Claude',
   redirect_uri: 'https://claude.ai/api/mcp/auth_callback',
   code_challenge: 'abc',
+  code_challenge_method: 'S256',
   scope: 'write',
   state: 's1',
   resource: 'https://drive.example/mcp',
@@ -37,6 +38,28 @@ describe('OAuth-Zustimmung', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Ablehnen' }))
     await waitFor(() => expect(leavePage).toHaveBeenCalledOnce())
     expect(leftTo().searchParams.get('error')).toBe('access_denied')
+  })
+
+  it('shows where the code goes, since the name is chosen by the client', async () => {
+    renderApp(`/oauth/zustimmung?${QUERY}`)
+    expect(await screen.findByText('claude.ai')).toBeInTheDocument()
+  })
+
+  it('asks for read access only when no scope is given', async () => {
+    const query = new URLSearchParams(QUERY)
+    query.delete('scope')
+    renderApp(`/oauth/zustimmung?${query}`)
+    expect(await screen.findByRole('checkbox', { name: 'Nur lesen' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Nur lesen' })).toBeDisabled()
+  })
+
+  it('never follows a redirect that is not https or loopback', async () => {
+    const query = new URLSearchParams(QUERY)
+    query.set('redirect_uri', 'javascript:alert(1)')
+    renderApp(`/oauth/zustimmung?${query}`)
+    await userEvent.click(await screen.findByRole('button', { name: 'Erlauben' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Anfrage ungültig')
+    expect(leavePage).not.toHaveBeenCalled()
   })
 
   it('rejects an incomplete request without leaving', async () => {

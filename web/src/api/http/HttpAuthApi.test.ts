@@ -53,7 +53,7 @@ describe('HttpAuthApi', () => {
     vi.stubGlobal('fetch', fetchMock)
     const created = await new HttpAuthApi().createToken({ name: 'Claude', kind: 'mcp', scope: 'read' })
     expect(created).toEqual({
-      token: { id: 't1', name: 'Claude', kind: 'mcp', scope: 'read', createdAt: 10, lastUsedAt: null },
+      token: { id: 't1', name: 'Claude', kind: 'mcp', scope: 'read', createdAt: 10, lastUsedAt: null, expiresAt: null },
       secret: 's3cret',
     })
     expect(fetchMock.mock.calls[0]![0]).toBe('/api/tokens')
@@ -63,9 +63,14 @@ describe('HttpAuthApi', () => {
   it('sends the consent with the decision and returns the redirect', async () => {
     const fetchMock = vi.fn().mockResolvedValue(json({ redirect: 'https://claude.ai/cb?code=x&state=s' }))
     vi.stubGlobal('fetch', fetchMock)
-    const request = { client_id: 'c', redirect_uri: 'https://claude.ai/cb', code_challenge: 'h', scope: 'read' as const, state: 's', resource: 'r' }
+    const request = { client_id: 'c', redirect_uri: 'https://claude.ai/cb', code_challenge: 'h', code_challenge_method: 'S256' as const, scope: 'read' as const, state: 's' }
     expect(await new HttpAuthApi().consent(request, false)).toBe('https://claude.ai/cb?code=x&state=s')
     expect(fetchMock.mock.calls[0]![0]).toBe('/api/oauth/consent')
-    expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({ ...request, allow: false })
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({ ...request, approve: false })
+  })
+
+  it('reads the expiry of OAuth tokens', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json([{ id: 't2', name: 'Claude', scope: 'read', kind: 'mcp', created_at: 1, expires_at: 3601 }])))
+    expect((await new HttpAuthApi().tokens())[0]).toMatchObject({ expiresAt: 3601, lastUsedAt: null })
   })
 })
