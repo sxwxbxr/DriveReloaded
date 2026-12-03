@@ -1575,6 +1575,8 @@ export interface paths {
                 content: {
                     "application/json": {
                         client_id: string;
+                        /** @description Der angezeigte Name; passt er nicht zum Namen in der client_id → 400 `invalid_input` */
+                        client_name?: string;
                         redirect_uri: string;
                         code_challenge: string;
                         /** @enum {string} */

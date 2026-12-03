@@ -691,6 +691,7 @@ paths:
               required: [client_id, redirect_uri, code_challenge, code_challenge_method, approve]
               properties:
                 client_id: { type: string }
+                client_name: { type: string, description: "Der angezeigte Name; passt er nicht zum Namen in der client_id → 400 `invalid_input`" }
                 redirect_uri: { type: string }
                 code_challenge: { type: string }
                 code_challenge_method: { type: string, enum: [S256] }
