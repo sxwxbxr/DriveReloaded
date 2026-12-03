@@ -81,3 +81,34 @@
 .meter::-moz-meter-bar {
   background: var(--color-accent);
 }
+
+/* Schmal (iPad hochkant, Telefon): Navigation als Leiste über dem Inhalt statt als Spalte. */
+@media (max-width: 900px) {
+  .sidebar {
+    flex-basis: 100%;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    max-width: none;
+    padding-bottom: 4px;
+    overflow-x: auto;
+  }
+
+  .newButton {
+    flex-shrink: 0;
+    height: 44px;
+    margin: 0 8px 0 0;
+  }
+
+  .link {
+    flex-shrink: 0;
+    gap: 8px;
+    height: 44px;
+  }
+
+  .storage {
+    flex-shrink: 0;
+    min-width: 140px;
+    margin: 0 8px;
+  }
+}
