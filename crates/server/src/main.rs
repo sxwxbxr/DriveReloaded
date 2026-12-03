@@ -1,6 +1,3 @@
-mod fs;
-mod store;
-
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -9,12 +6,15 @@ use std::time::Instant;
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use store::Store;
+use drivereloaded_core::fs;
+use drivereloaded_core::store::{self, Store};
+use drivereloaded_protocol::ErrorBody;
 
 struct AppState {
     store: Store,
@@ -22,7 +22,7 @@ struct AppState {
 }
 
 type Shared = State<Arc<AppState>>;
-type ApiResult<T> = Result<T, (StatusCode, String)>;
+type ApiResult<T> = Result<T, ApiError>;
 
 #[tokio::main]
 async fn main() -> io::Result<()> {
@@ -31,10 +31,16 @@ async fn main() -> io::Result<()> {
     let data_dir = PathBuf::from(std::env::var("DR_DATA_DIR").unwrap_or_else(|_| "data".into()));
     let bind = std::env::var("DR_BIND").unwrap_or_else(|_| "127.0.0.1:8080".into());
 
-    let state = Arc::new(AppState { store: Store::open(&data_dir)?, started: Instant::now() });
+    let state = Arc::new(AppState {
+        store: Store::open(&data_dir)?,
+        started: Instant::now(),
+    });
     let app = Router::new()
         .route("/api/health", get(health))
-        .route("/api/files", get(list_files).put(put_file).delete(delete_file))
+        .route(
+            "/api/files",
+            get(list_files).put(put_file).delete(delete_file),
+        )
         .route("/api/trash", get(list_trash))
         .route("/api/trash/{id}/restore", post(restore))
         .route("/api/versions", get(versions))
@@ -43,7 +49,10 @@ async fn main() -> io::Result<()> {
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind(&bind).await?;
-    tracing::info!("DriveReloaded hört auf {bind}, Daten in {}", data_dir.display());
+    tracing::info!(
+        "DriveReloaded hört auf {bind}, Daten in {}",
+        data_dir.display()
+    );
     axum::serve(listener, app).await
 }
 
@@ -63,38 +72,101 @@ struct PathQuery {
 
 // shortcut: blockierendes std::fs/SQLite in den Handlern, reicht für wenige Nutzer; bei Last auf spawn_blocking umstellen
 
-async fn list_files(State(s): Shared, Query(q): Query<PathQuery>) -> ApiResult<Json<Vec<fs::Entry>>> {
-    let dir = fs::resolve(&s.store.files, &q.path).map_err(to_http)?;
-    fs::list(&dir).map(Json).map_err(to_http)
+async fn list_files(
+    State(s): Shared,
+    Query(q): Query<PathQuery>,
+) -> ApiResult<Json<Vec<fs::Entry>>> {
+    let dir = fs::resolve(&s.store.files, &q.path)?;
+    Ok(Json(fs::list(&dir)?))
 }
 
-async fn put_file(State(s): Shared, Query(q): Query<PathQuery>, body: Bytes) -> ApiResult<StatusCode> {
-    s.store.write(&q.path, &body).map_err(to_http)?;
+async fn put_file(
+    State(s): Shared,
+    Query(q): Query<PathQuery>,
+    body: Bytes,
+) -> ApiResult<StatusCode> {
+    s.store.write(&q.path, &body)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn delete_file(State(s): Shared, Query(q): Query<PathQuery>) -> ApiResult<Json<store::TrashEntry>> {
-    s.store.trash(&q.path).map(Json).map_err(to_http)
+async fn delete_file(
+    State(s): Shared,
+    Query(q): Query<PathQuery>,
+) -> ApiResult<Json<store::TrashEntry>> {
+    Ok(Json(s.store.trash(&q.path)?))
 }
 
 async fn list_trash(State(s): Shared) -> ApiResult<Json<Vec<store::TrashEntry>>> {
-    s.store.list_trash().map(Json).map_err(to_http)
+    Ok(Json(s.store.list_trash()?))
 }
 
 async fn restore(State(s): Shared, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
-    s.store.restore(id).map(|path| Json(json!({ "path": path }))).map_err(to_http)
+    let path = s.store.restore(id)?;
+    Ok(Json(json!({ "path": path })))
 }
 
-async fn versions(State(s): Shared, Query(q): Query<PathQuery>) -> ApiResult<Json<Vec<store::Version>>> {
-    s.store.versions(&q.path).map(Json).map_err(to_http)
+async fn versions(
+    State(s): Shared,
+    Query(q): Query<PathQuery>,
+) -> ApiResult<Json<Vec<store::Version>>> {
+    Ok(Json(s.store.versions(&q.path)?))
 }
 
-fn to_http(e: io::Error) -> (StatusCode, String) {
-    let code = match e.kind() {
-        io::ErrorKind::NotFound => StatusCode::NOT_FOUND,
-        io::ErrorKind::PermissionDenied => StatusCode::FORBIDDEN,
-        io::ErrorKind::InvalidInput | io::ErrorKind::NotADirectory | io::ErrorKind::IsADirectory => StatusCode::BAD_REQUEST,
-        _ => StatusCode::INTERNAL_SERVER_ERROR,
-    };
-    (code, e.to_string())
+/// Einziger Weg, wie ein Fehler die API verlässt: immer `{"error":{"code","message"}}`.
+#[derive(Debug)]
+struct ApiError {
+    status: StatusCode,
+    code: &'static str,
+    message: String,
+}
+
+impl From<io::Error> for ApiError {
+    fn from(e: io::Error) -> Self {
+        let (status, code) = match e.kind() {
+            io::ErrorKind::NotFound => (StatusCode::NOT_FOUND, "not_found"),
+            io::ErrorKind::PermissionDenied => (StatusCode::FORBIDDEN, "forbidden"),
+            io::ErrorKind::InvalidInput
+            | io::ErrorKind::NotADirectory
+            | io::ErrorKind::IsADirectory => (StatusCode::BAD_REQUEST, "invalid_input"),
+            io::ErrorKind::AlreadyExists => (StatusCode::CONFLICT, "conflict"),
+            _ => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
+        };
+        if status == StatusCode::INTERNAL_SERVER_ERROR {
+            tracing::error!("interner Fehler: {e}");
+            // Interna (Pfade auf dem Pi) nicht nach aussen geben.
+            return Self {
+                status,
+                code,
+                message: "Interner Fehler".into(),
+            };
+        }
+        Self {
+            status,
+            code,
+            message: e.to_string(),
+        }
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (self.status, Json(ErrorBody::new(self.code, self.message))).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn io_errors_map_to_stable_codes() {
+        let e = ApiError::from(io::Error::new(io::ErrorKind::NotFound, "x"));
+        assert_eq!((e.status, e.code), (StatusCode::NOT_FOUND, "not_found"));
+        let e = ApiError::from(io::Error::other("/mnt/media/geheim"));
+        assert_eq!(e.code, "internal");
+        assert!(
+            !e.message.contains("/mnt"),
+            "interne Pfade dürfen nicht nach aussen"
+        );
+    }
 }

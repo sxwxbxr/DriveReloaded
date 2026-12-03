@@ -16,7 +16,12 @@ pub struct Entry {
 /// Löst einen vom Client gelieferten relativen Pfad unterhalb von `root` auf.
 /// Vertrauensgrenze: lehnt absolute Pfade, `..` und Symlinks ab, die aus `root` herausführen.
 pub fn resolve(root: &Path, rel: &str) -> io::Result<PathBuf> {
-    let denied = || io::Error::new(io::ErrorKind::PermissionDenied, "Pfad ausserhalb des Datenordners");
+    let denied = || {
+        io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Pfad ausserhalb des Datenordners",
+        )
+    };
     let mut path = root.to_path_buf();
     for c in Path::new(rel).components() {
         match c {
@@ -48,7 +53,11 @@ pub fn list(dir: &Path) -> io::Result<Vec<Entry>> {
         });
     }
     // Ordner zuerst, dann nach Name, wie in Drive
-    out.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    out.sort_by(|a, b| {
+        b.is_dir
+            .cmp(&a.is_dir)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
     Ok(out)
 }
 
@@ -70,11 +79,23 @@ mod tests {
         assert!(resolve(&root, "").is_ok());
         assert!(resolve(&root, "Ordner").is_ok());
         assert!(resolve(&root, "./b.txt").is_ok());
-        assert_eq!(resolve(&root, "../").unwrap_err().kind(), io::ErrorKind::PermissionDenied);
-        assert_eq!(resolve(&root, "Ordner/../../x").unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(
+            resolve(&root, "../").unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert_eq!(
+            resolve(&root, "Ordner/../../x").unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
         let abs = if cfg!(windows) { "C:\\Windows" } else { "/etc" };
-        assert_eq!(resolve(&root, abs).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
-        assert_eq!(resolve(&root, "fehlt").unwrap_err().kind(), io::ErrorKind::NotFound);
+        assert_eq!(
+            resolve(&root, abs).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert_eq!(
+            resolve(&root, "fehlt").unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
     }
 
     #[test]
