@@ -4,6 +4,7 @@ import type { DriveEntry } from '../../api/types'
 import { isApiError } from '../../api/types'
 import { useApi } from '../../app/ApiContext'
 import { errorMessage } from '../../shared/lib/errorMessage'
+import { formatBytes } from '../../shared/lib/format'
 import { freeName, joinPath, parentOf, segmentsOf } from '../../shared/lib/paths'
 
 export interface UploadItem {
@@ -68,7 +69,7 @@ export function useUploads(onUploaded: () => void, askReplace: (name: string) =>
   }, [])
 
   const start = useCallback(
-    async (files: File[], parentPath: string) => {
+    async (files: File[], parentPath: string, maxBytes = Infinity) => {
       const queued = files.map((file) => ({
         file,
         item: { id: nextUploadId++, name: file.name, loaded: 0, total: file.size, status: 'running' as const },
@@ -81,6 +82,11 @@ export function useUploads(onUploaded: () => void, askReplace: (name: string) =>
         const signal = controllers.current.get(item.id)!.signal
         try {
           signal.throwIfAborted()
+          // Vorab prüfen, statt Gigabytes hochzuladen und dann ein 413 zu bekommen.
+          if (file.size > maxBytes) {
+            update(item.id, { status: 'failed', error: `Zu gross, höchstens ${formatBytes(maxBytes)}` })
+            continue
+          }
           const folder = targetFolder(parentPath, file)
           await ensureFolder(api, folder, knownFolders)
           const siblings = listings.get(folder) ?? (await api.listFolder(folder))

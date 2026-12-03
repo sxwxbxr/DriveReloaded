@@ -65,6 +65,14 @@ describe('useUploads', () => {
     expect(upload).toHaveBeenCalledTimes(1)
   })
 
+  it('refuses a file over the server limit without uploading it', async () => {
+    const { drive, result } = setup()
+    const upload = vi.spyOn(drive, 'upload')
+    await act(() => result.current.start([folderFile('gross.bin')], '', 0))
+    expect(result.current.items[0]).toMatchObject({ status: 'failed', error: 'Zu gross, höchstens 0 Byte' })
+    expect(upload).not.toHaveBeenCalled()
+  })
+
   it('replaces an existing file with its rev after asking', async () => {
     const { drive, result, ask } = setup('replace')
     const before = (await drive.listFolder('')).find((e) => e.name === 'Notizen.txt')!

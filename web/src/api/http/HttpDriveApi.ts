@@ -119,7 +119,7 @@ export class HttpDriveApi implements DriveApi {
 }
 
 export function toAccount(me: WireMe): Account {
-  return { name: me.name, isAdmin: me.is_admin, usedBytes: me.used_bytes, quotaBytes: me.quota_bytes ?? null }
+  return { name: me.name, isAdmin: me.is_admin, usedBytes: me.used_bytes, quotaBytes: me.quota_bytes ?? null, maxUploadBytes: me.max_upload_bytes }
 }
 
 /** Ältere Server liefern `id` und `path` noch nicht; dann dient der Pfad als id. */

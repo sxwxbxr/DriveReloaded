@@ -75,4 +75,4 @@ export function sharedFixture(now: number): DriveEntry[] {
   return materialize(SHARED_SEEDS, 's', now)
 }
 
-export const ACCOUNT_FIXTURE: Account = { name: 'Seya', isAdmin: true, usedBytes: Math.round(3.1 * TB), quotaBytes: Math.round(9.1 * TB) }
+export const ACCOUNT_FIXTURE: Account = { name: 'Seya', isAdmin: true, usedBytes: Math.round(3.1 * TB), quotaBytes: Math.round(9.1 * TB), maxUploadBytes: 50 * GB }

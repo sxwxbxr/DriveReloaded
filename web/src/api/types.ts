@@ -67,6 +67,8 @@ export interface Account {
   usedBytes: number
   /** `null`: kein Kontingent gesetzt. */
   quotaBytes: number | null
+  /** Grösste Datei, die der Server annimmt. */
+  maxUploadBytes: number
 }
 
 export interface UploadProgress {
