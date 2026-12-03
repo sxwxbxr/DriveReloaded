@@ -1,6 +1,8 @@
 use drivereloaded_protocol::ErrorBody;
 use reqwest::{Method, RequestBuilder, Response};
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde_json::json;
 
 use super::{ApiError, ApiResult, DriveApi, Entry, ErrorKind, TrashEntry, Version};
 
@@ -56,6 +58,11 @@ impl HttpDriveApi {
     }
 }
 
+#[derive(Deserialize)]
+struct Restored {
+    path: String,
+}
+
 fn unreachable(error: reqwest::Error) -> ApiError {
     ApiError::new(ErrorKind::Unreachable, error.to_string())
 }
@@ -98,5 +105,43 @@ impl DriveApi for HttpDriveApi {
     async fn versions(&self, path: &str) -> ApiResult<Vec<Version>> {
         self.json(self.get("/versions").query(&[("path", path)]))
             .await
+    }
+
+    async fn write(&self, path: &str, content: Vec<u8>, if_match: Option<&str>) -> ApiResult<()> {
+        let mut request = self.request(Method::PUT, "/files").query(&[("path", path)]);
+        if let Some(rev) = if_match {
+            request = request.query(&[("if_match", rev)]);
+        }
+        self.send(request.body(content)).await.map(drop)
+    }
+
+    async fn create_folder(&self, path: &str) -> ApiResult<Entry> {
+        self.json(
+            self.request(Method::POST, "/folders")
+                .json(&json!({ "path": path })),
+        )
+        .await
+    }
+
+    async fn move_entry(&self, from: &str, to: &str) -> ApiResult<Entry> {
+        self.json(
+            self.request(Method::POST, "/files/move")
+                .json(&json!({ "from": from, "to": to })),
+        )
+        .await
+    }
+
+    async fn trash(&self, path: &str) -> ApiResult<TrashEntry> {
+        self.json(
+            self.request(Method::DELETE, "/files")
+                .query(&[("path", path)]),
+        )
+        .await
+    }
+
+    async fn restore(&self, trash_id: i64) -> ApiResult<String> {
+        let endpoint = format!("/trash/{trash_id}/restore");
+        let restored: Restored = self.json(self.request(Method::POST, &endpoint)).await?;
+        Ok(restored.path)
     }
 }

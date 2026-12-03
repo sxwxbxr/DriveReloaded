@@ -2,9 +2,9 @@
 
 use std::collections::HashMap;
 
-use axum::extract::Query;
+use axum::extract::{Path, Query};
 use axum::http::{HeaderMap, StatusCode};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use drivereloaded_mcp::api::{DriveApi, ErrorKind, HttpDriveApi};
 use drivereloaded_protocol::ErrorBody;
@@ -40,9 +40,33 @@ async fn search(Query(q): Params) -> Json<Value> {
     Json(Value::Array(vec![entry; limit]))
 }
 
+async fn put_file(Query(q): Params) -> Result<StatusCode, (StatusCode, Json<ErrorBody>)> {
+    match q.get("if_match").map(String::as_str) {
+        None | Some("r1") => Ok(StatusCode::NO_CONTENT),
+        Some(_) => Err(error(
+            StatusCode::PRECONDITION_FAILED,
+            "precondition_failed",
+        )),
+    }
+}
+
+async fn move_entry(Json(body): Json<Value>) -> Json<Value> {
+    Json(json!({ "name": "neu", "path": body["to"], "is_dir": false, "size": 0, "modified": 0 }))
+}
+
+async fn trash(Query(q): Params) -> Json<Value> {
+    Json(json!({ "id": 9, "path": q["path"], "is_dir": false, "deleted_at": 0 }))
+}
+
+async fn restore(Path(id): Path<i64>) -> Json<Value> {
+    Json(json!({ "path": format!("zurück/{id}") }))
+}
+
 async fn start() -> String {
     let app = Router::new()
-        .route("/api/files", get(files))
+        .route("/api/files", get(files).put(put_file).delete(trash))
+        .route("/api/files/move", post(move_entry))
+        .route("/api/trash/{id}/restore", post(restore))
         .route("/api/files/content", get(|| async { "Inhalt" }))
         .route("/api/search", get(search))
         .route(
@@ -113,4 +137,23 @@ async fn maps_error_codes() {
 async fn unreachable_server() {
     let api = HttpDriveApi::new("http://127.0.0.1:1", None);
     assert_eq!(api.list("").await.unwrap_err().kind, ErrorKind::Unreachable);
+}
+
+#[tokio::test]
+async fn write_endpoints() {
+    let api = HttpDriveApi::new(start().await, None);
+    api.write("a.txt", b"x".to_vec(), None).await.unwrap();
+    api.write("a.txt", b"x".to_vec(), Some("r1")).await.unwrap();
+    let stale = api.write("a.txt", b"x".to_vec(), Some("alt")).await;
+    assert_eq!(stale.unwrap_err().kind, ErrorKind::PreconditionFailed);
+    assert_eq!(
+        api.move_entry("a.txt", "b/c.txt")
+            .await
+            .unwrap()
+            .path
+            .as_deref(),
+        Some("b/c.txt")
+    );
+    assert_eq!(api.trash("b/c.txt").await.unwrap().id, 9);
+    assert_eq!(api.restore(9).await.unwrap(), "zurück/9");
 }
