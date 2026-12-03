@@ -24,6 +24,7 @@ struct Inner {
     hide_hashes: bool,
     token_revoked: bool,
     cursor_expired: bool,
+    max_upload: Option<u64>,
 }
 
 /// Lässt Aufrufe zufällig, aber reproduzierbar scheitern.
@@ -71,6 +72,11 @@ impl FakeRemote {
 
     pub fn expire_cursor(&self) {
         self.lock().cursor_expired = true;
+    }
+
+    /// Lehnt ab jetzt Uploads über `bytes` ab, wie der Server mit HTTP 413.
+    pub fn max_upload(&self, bytes: Option<u64>) {
+        self.lock().max_upload = bytes;
     }
 
     pub fn stop_failures(&self) {
@@ -208,6 +214,9 @@ impl Remote for FakeRemote {
         let failure = inner.roll_failure();
         if matches!(failure, Some(FailurePoint::Before)) {
             return Err(unavailable());
+        }
+        if inner.max_upload.is_some_and(|max| bytes.len() as u64 > max) {
+            return Err(RemoteError::TooLarge);
         }
         let current = inner.files.get(path).map(|(file, _)| &file.rev);
         if current != expected {
