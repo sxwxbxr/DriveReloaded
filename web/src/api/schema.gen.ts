@@ -1632,8 +1632,9 @@ export interface paths {
         };
         put?: never;
         /**
-         * Bibliothek anlegen (noch ohne Mitglieder)
-         * @description Name schon vergeben → 409 `conflict`; `@`, `~` und `/` im Namen → 400 `invalid_input`.
+         * Bibliothek anlegen; der anlegende Admin wird Mitglied mit `write`
+         * @description Name: 1–32 Zeichen aus Buchstaben, Ziffern, `.`, `_` und `-` (keine Leerzeichen), sonst
+         *     400 `invalid_input`. Name schon vergeben → 409 `conflict`.
          */
         post: {
             parameters: {
@@ -1674,7 +1675,7 @@ export interface paths {
             header?: never;
             path: {
                 id: string;
-                /** @description Nutzer-id */
+                /** @description Nutzername */
                 user: string;
             };
             cookie?: never;
@@ -1687,7 +1688,7 @@ export interface paths {
                 header?: never;
                 path: {
                     id: string;
-                    /** @description Nutzer-id */
+                    /** @description Nutzername */
                     user: string;
                 };
                 cookie?: never;
@@ -1718,7 +1719,7 @@ export interface paths {
                 header?: never;
                 path: {
                     id: string;
-                    /** @description Nutzer-id */
+                    /** @description Nutzername */
                     user: string;
                 };
                 cookie?: never;
@@ -1865,12 +1866,10 @@ export interface components {
         };
         Share: {
             id: string;
-            /** @description Nutzer-id des Besitzers (ich) */
+            /** @description Nutzername des Besitzers (ich) */
             owner: string;
-            /** @description Nutzer-id des Empfängers */
+            /** @description Nutzername des Empfängers, wie bei POST /shares */
             user: string;
-            /** @description Nutzername des Empfängers */
-            user_name: string;
             /** @description Stabile id des geteilten Eintrags; übersteht Umbenennen und Verschieben */
             entry_id: string;
             /** @description Aktueller Pfad des Eintrags beim Besitzer */
@@ -1886,10 +1885,8 @@ export interface components {
             /** @description `@<name>` */
             path: string;
             members: {
-                /** @description Nutzer-id */
-                user: string;
                 /** @description Nutzername */
-                user_name: string;
+                user: string;
                 permission: components["schemas"]["Scope"];
             }[];
         };
