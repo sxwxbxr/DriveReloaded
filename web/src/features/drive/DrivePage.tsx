@@ -1,6 +1,7 @@
+import { errorMessage } from '../../shared/lib/errorMessage'
 import { useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
-import { isApiError, type DriveEntry, type EntryId } from '../../api/types'
+import type { DriveEntry, EntryId } from '../../api/types'
 import { useApi } from '../../app/ApiContext'
 import { folderFromPathname, folderHref, type SectionId } from '../../app/routes'
 import { startDownload } from '../../shared/lib/download'
@@ -54,7 +55,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
       await action()
       if (success) setNotice(success)
     } catch (error) {
-      setNotice({ message: failureMessage(error) })
+      setNotice({ message: errorMessage(error, 'Aktion fehlgeschlagen') })
     }
     refresh()
   }
@@ -80,7 +81,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
       setRenaming(null)
       refresh()
     } catch (error) {
-      setRenaming({ entry, error: failureMessage(error) })
+      setRenaming({ entry, error: errorMessage(error, 'Aktion fehlgeschlagen') })
     }
   }
 
@@ -159,11 +160,3 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
 }
 
 /** Texte nach Fehlercode, nie nach der Servermeldung (siehe CONTRIBUTING.md). */
-function failureMessage(error: unknown): string {
-  if (isApiError(error, 'conflict')) return 'Name bereits vorhanden'
-  if (isApiError(error, 'invalid_input')) return 'Ungültiger Name'
-  if (isApiError(error, 'precondition_failed')) return 'Inzwischen geändert, bitte neu laden'
-  if (isApiError(error, 'not_found')) return 'Nicht mehr vorhanden'
-  if (isApiError(error, 'maintenance')) return 'Wartung, bitte später erneut versuchen'
-  return 'Aktion fehlgeschlagen'
-}

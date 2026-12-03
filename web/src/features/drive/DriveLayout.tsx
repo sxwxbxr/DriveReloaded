@@ -1,3 +1,4 @@
+import { errorMessage } from '../../shared/lib/errorMessage'
 import { useCallback, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import { isApiError } from '../../api/types'
@@ -47,7 +48,7 @@ export function DriveLayout() {
       refresh()
       if (!inDrive) navigate(folderHref(targetFolder))
     } catch (error) {
-      setFolderDialog({ error: isApiError(error, 'conflict') ? 'Name bereits vorhanden' : 'Ordner konnte nicht angelegt werden' })
+      setFolderDialog({ error: errorMessage(error, 'Ordner konnte nicht angelegt werden') })
     }
   }
 

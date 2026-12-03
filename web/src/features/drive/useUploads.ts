@@ -1,3 +1,4 @@
+import { errorMessage } from '../../shared/lib/errorMessage'
 import { useCallback, useState } from 'react'
 import type { DriveApi } from '../../api/DriveApi'
 import type { DriveEntry } from '../../api/types'
@@ -11,6 +12,7 @@ export interface UploadItem {
   loaded: number
   total: number
   status: 'running' | 'done' | 'failed'
+  error?: string
 }
 
 /** Antwort auf „Datei existiert schon“; `skip` lässt die Datei aus. */
@@ -86,8 +88,8 @@ export function useUploads(onUploaded: () => void, askReplace: (name: string) =>
           listings.set(folder, [...siblings.filter((e) => e.id !== saved.id), saved])
           update(item.id, { status: 'done', loaded: file.size })
           onUploaded()
-        } catch {
-          update(item.id, { status: 'failed' })
+        } catch (error) {
+          update(item.id, { status: 'failed', error: errorMessage(error, 'Fehlgeschlagen') })
         }
       }
     },
