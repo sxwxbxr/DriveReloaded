@@ -1,14 +1,20 @@
 name: web
 
+# Nur, was die Weboberfläche oder den Server betrifft, den der E2E-Test startet (nicht mcp, sync)
 on:
   push:
     branches: [main]
-    paths: ['web/**', 'docs/api/openapi.yaml', 'crates/**', 'Cargo.lock', '.github/workflows/web.yml']
+    paths: ['web/**', 'docs/api/openapi.yaml', 'crates/server/**', 'crates/core/**', 'crates/protocol/**', '.github/workflows/web.yml', '!**/*.md']
   pull_request:
-    paths: ['web/**', 'docs/api/openapi.yaml', 'crates/**', 'Cargo.lock', '.github/workflows/web.yml']
+    paths: ['web/**', 'docs/api/openapi.yaml', 'crates/server/**', 'crates/core/**', 'crates/protocol/**', '.github/workflows/web.yml', '!**/*.md']
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
@@ -17,6 +23,7 @@ defaults:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -35,6 +42,7 @@ jobs:
   # Weboberfläche gegen den echten Server, Passkeys über Chromiums virtuellen Authenticator.
   e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

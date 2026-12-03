@@ -2,19 +2,28 @@ name: sync-app
 
 # Baut und prüft den Sync-Client auf den Zielsystemen; die Linux-CI deckt
 # den plattformabhängigen Teil (Schlüsselbund, Ordner) nicht ab.
+# macOS-Minuten zählen zehnfach, Windows doppelt: darum nur auf Anfrage, nicht bei jedem Push.
+# Auslöser: von Hand (Actions → sync-app → Run), ein Release-Tag `sync-v*` oder das Label
+# `mac-win` an einem PR, der den Sync-Client ändert. Kein Pflicht-Check.
 on:
-  push:
-    branches: [main]
-    paths: ['crates/sync-*/**', 'crates/protocol/**', 'Cargo.lock', '.github/workflows/sync-app.yml']
-  pull_request:
-    paths: ['crates/sync-*/**', 'crates/protocol/**', 'Cargo.lock', '.github/workflows/sync-app.yml']
   workflow_dispatch:
+  push:
+    tags: ['sync-v*']
+  pull_request:
+    types: [labeled, synchronize]
+    paths: ['crates/sync-*/**', '.github/workflows/sync-app.yml', '!**/*.md']
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-win')
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
