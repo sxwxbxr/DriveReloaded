@@ -107,7 +107,7 @@ export function DriveLayout() {
           onDragLeave={onDragLeave}
           onDrop={onDrop}
         >
-          <Outlet context={{ revision, refresh } satisfies DriveOutletContext} />
+          <Outlet context={{ revision, refresh, account } satisfies DriveOutletContext} />
         </main>
       </div>
 

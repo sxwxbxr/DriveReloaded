@@ -9,9 +9,10 @@ import styles from './AdminPage.module.css'
 
 const KIND_LABELS: Record<SessionKind, string> = { web: 'Web', webdav: 'WebDAV', sync: 'Sync', mcp: 'KI (MCP)' }
 
-export function SessionsCard() {
+/** Ohne `user` alle Sitzungen (Verwaltung), mit `user` nur dessen eigene (Profil; der Server liefert Admins alle). */
+export function SessionsCard({ user }: { user?: string }) {
   const api = useAdminApi()
-  const [loaded, reload] = useLoad(() => api.sessions(), 'sessions')
+  const [loaded, reload] = useLoad(() => api.sessions().then((all) => (user === undefined ? all : all.filter((s) => s.user === user))), `sessions:${user ?? ''}`)
   const [failed, setFailed] = useState(false)
 
   const end = async (id: string) => {
@@ -30,7 +31,7 @@ export function SessionsCard() {
           <table className={styles.table}>
             <thead>
               <tr>
-                <th scope="col">Nutzer</th>
+                {user === undefined && <th scope="col">Nutzer</th>}
                 <th scope="col">Art</th>
                 <th scope="col">Gerät</th>
                 <th scope="col">Zuletzt</th>
@@ -42,7 +43,7 @@ export function SessionsCard() {
             <tbody>
               {loaded.data.map((session) => (
                 <tr key={session.id}>
-                  <th scope="row">{session.user}</th>
+                  {user === undefined && <th scope="row">{session.user}</th>}
                   <td>{KIND_LABELS[session.kind]}</td>
                   <td>{session.device ?? '–'}</td>
                   <td className={styles.muted}>

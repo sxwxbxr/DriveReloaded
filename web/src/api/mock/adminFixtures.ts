@@ -56,14 +56,15 @@ export function errorsFixture(window: ErrorWindow, now: number): AdminErrors {
 }
 
 export function sessionsFixture(now: number): Session[] {
-  const session = (id: string, kind: Session['kind'], device: string, secondsAgo: number): Session => ({
-    id, user: 'Seya', kind, device, createdAt: now - 86_400, lastSeenAt: now - secondsAgo,
+  const session = (id: string, kind: Session['kind'], device: string, secondsAgo: number, user = 'Seya'): Session => ({
+    id, user, kind, device, createdAt: now - 86_400, lastSeenAt: now - secondsAgo,
   })
   return [
     session('s1', 'web', 'Home-PC · Chrome', 0),
     session('s2', 'sync', 'MacBook Air', 120),
     session('s3', 'sync', 'Home-PC', 300),
     session('s4', 'mcp', 'Gemini CLI', 3600),
+    session('s5', 'web', 'Mias iPad', 7200, 'Mia'),
   ]
 }
 
