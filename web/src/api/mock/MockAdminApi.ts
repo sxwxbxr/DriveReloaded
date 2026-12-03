@@ -34,5 +34,7 @@ export class MockAdminApi implements AdminApi {
   async runAction(action: AdminAction) {
     if (action === 'maintenance_on' || action === 'maintenance_off') this.state.maintenance = action === 'maintenance_on'
     if (action === 'smart_short_test') this.state.disk.lastTest = 'Kurztest läuft'
+    if (action === 'backup_start') this.state.backup.result = 'running'
+    if (action === 'restart_service') this.state.uptimeSecs = 0
   }
 }

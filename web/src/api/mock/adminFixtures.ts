@@ -7,7 +7,12 @@ const TB = 1024 ** 4
 export const STATUS_FIXTURE: AdminStatus = {
   uptimeSecs: 6 * 86_400 + 4 * 3600,
   availability7d: 0.999,
+  availabilityDaily: Array.from({ length: 30 }, (_, i) => ({
+    day: new Date(Date.UTC(2026, 10, 4 + i)).toISOString().slice(0, 10),
+    ratio: i === 21 ? 0.97 : i < 3 ? null : 1,
+  })),
   maintenance: false,
+  backup: { result: 'ok', lastRunAt: 1_796_256_000, durationSecs: 2_460, target: 'Home-PC (D:)', message: null },
   disk: {
     totalBytes: Math.round(9.1 * TB),
     usedBytes: Math.round(5.4 * TB),
