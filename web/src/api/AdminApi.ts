@@ -1,4 +1,4 @@
-import type { AdminAction, AdminErrors, AdminStatus, ErrorWindow, Invite, NewInvite, Session, UsageItem } from './adminTypes'
+import type { AdminAction, AdminLibrary, AdminUser, LibraryPermission, AdminErrors, AdminStatus, ErrorWindow, Invite, NewInvite, Session, UsageItem } from './adminTypes'
 
 /** Alles, was die Admin-Seite vom Server braucht. Getrennt von `DriveApi`, nur für Admins. */
 export interface AdminApi {
@@ -14,6 +14,16 @@ export interface AdminApi {
   createInvite(invite: NewInvite): Promise<Invite & { url: string }>
   /** DELETE /admin/invites/{id} */
   revokeInvite(id: string): Promise<void>
+  /** GET /admin/users */
+  users(): Promise<AdminUser[]>
+  /** GET /admin/libraries */
+  libraries(): Promise<AdminLibrary[]>
+  /** POST /admin/libraries; der anlegende Admin wird Mitglied mit `write` */
+  createLibrary(name: string): Promise<AdminLibrary>
+  /** PUT /admin/libraries/{id}/members/{user}, `user` ist der Nutzername */
+  setMember(libraryId: string, user: string, permission: LibraryPermission): Promise<void>
+  /** DELETE /admin/libraries/{id}/members/{user} */
+  removeMember(libraryId: string, user: string): Promise<void>
   /** GET /sessions */
   sessions(): Promise<Session[]>
   /** DELETE /sessions/{id} */

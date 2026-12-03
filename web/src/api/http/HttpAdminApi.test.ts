@@ -33,6 +33,14 @@ describe('HttpAdminApi', () => {
     expect(fetchMock.mock.calls[0]![0]).toBe('/api/admin/actions/backup_start')
   })
 
+  it('addresses library members by encoded user name', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await new HttpAdminApi().setMember('l 1', 'Mia/x', 'write')
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/admin/libraries/l%201/members/Mia%2Fx')
+    expect(fetchMock.mock.calls[0]![1]).toMatchObject({ method: 'PUT', body: JSON.stringify({ permission: 'write' }) })
+  })
+
   it('waits after a restart until /health comes from the new process', async () => {
     let now = 0
     vi.spyOn(Date, 'now').mockImplementation(() => now)
