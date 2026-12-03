@@ -1413,6 +1413,7 @@ export interface paths {
         /**
          * Weiteren Passkey für das eigene Konto anlegen, Schritt 1
          * @description Antwort wie bei /invites/{token}/register/start; schon vorhandene Passkeys stehen in `excludeCredentials`.
+         *     Sitzung älter als 5 Minuten → 403 `reauth_required`.
          */
         post: {
             parameters: {
@@ -1509,7 +1510,9 @@ export interface paths {
         post?: never;
         /**
          * Passkey entfernen
-         * @description Der letzte Passkey eines Kontos lässt sich nicht entfernen (409 `conflict`), sonst käme niemand mehr hinein.
+         * @description Beendet auch alle Sitzungen, die mit diesem Passkey angemeldet wurden (verlorenes Gerät).
+         *     Der letzte Passkey eines Kontos lässt sich nicht entfernen (409 `conflict`), sonst käme niemand mehr hinein.
+         *     Sitzung älter als 5 Minuten → 403 `reauth_required`.
          */
         delete: {
             parameters: {
@@ -2330,7 +2333,7 @@ export interface components {
          * @description Neue Codes können dazukommen; unbekannte wie `internal` behandeln.
          * @enum {string}
          */
-        ErrorCode: "invalid_input" | "unauthorized" | "forbidden" | "vault_locked" | "not_found" | "conflict" | "cursor_expired" | "gone" | "precondition_failed" | "payload_too_large" | "insufficient_storage" | "internal" | "maintenance";
+        ErrorCode: "invalid_input" | "unauthorized" | "forbidden" | "vault_locked" | "reauth_required" | "not_found" | "conflict" | "cursor_expired" | "gone" | "precondition_failed" | "payload_too_large" | "insufficient_storage" | "internal" | "maintenance";
         Me: {
             id: string;
             name: string;

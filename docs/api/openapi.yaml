@@ -575,6 +575,9 @@ paths:
 
   # ---------- Eigenes Profil: Passkeys ----------
   # Nur mit Web-Sitzung (Tokens 403 `forbidden`). Sitzungen und Tokens verwaltet jeder über /sessions und /tokens.
+  # Passkey hinzufügen und entfernen verlangt eine frische Anmeldung: die Sitzung muss jünger als 5 Minuten sein,
+  # sonst 403 `reauth_required`; das Web meldet dann neu an (/auth/login/*, neue Sitzung) und wiederholt.
+  # Ein erbeutetes Sitzungs-Cookie reicht so nicht, um sich mit einem eigenen Passkey festzusetzen.
   /me/passkeys:
     get:
       x-status: planned
@@ -590,14 +593,16 @@ paths:
     post:
       x-status: planned
       summary: Weiteren Passkey für das eigene Konto anlegen, Schritt 1
-      description: Antwort wie bei /invites/{token}/register/start; schon vorhandene Passkeys stehen in `excludeCredentials`.
+      description: |
+        Antwort wie bei /invites/{token}/register/start; schon vorhandene Passkeys stehen in `excludeCredentials`.
+        Sitzung älter als 5 Minuten → 403 `reauth_required`.
       requestBody:
         content:
           application/json:
             schema:
               type: object
               properties:
-                name: { type: string, description: "Bezeichnung, z. B. Gerät; leer heisst `Passkey`." }
+                name: { type: string, maxLength: 64, description: "Bezeichnung, z. B. Gerät; leer heisst `Passkey`." }
       responses:
         "200":
           description: WebAuthn-Optionen
@@ -641,7 +646,7 @@ paths:
               type: object
               required: [name]
               properties:
-                name: { type: string }
+                name: { type: string, maxLength: 64 }
       responses:
         "200":
           description: Umbenannt
@@ -651,7 +656,10 @@ paths:
     delete:
       x-status: planned
       summary: Passkey entfernen
-      description: Der letzte Passkey eines Kontos lässt sich nicht entfernen (409 `conflict`), sonst käme niemand mehr hinein.
+      description: |
+        Beendet auch alle Sitzungen, die mit diesem Passkey angemeldet wurden (verlorenes Gerät).
+        Der letzte Passkey eines Kontos lässt sich nicht entfernen (409 `conflict`), sonst käme niemand mehr hinein.
+        Sitzung älter als 5 Minuten → 403 `reauth_required`.
       responses:
         "204": { description: Entfernt }
         default: { $ref: "#/components/responses/Error" }
@@ -1064,6 +1072,7 @@ components:
         - unauthorized         # 401
         - forbidden            # 403
         - vault_locked         # 403, Tresor für dieses Token gesperrt
+        - reauth_required      # 403, erst neu mit Passkey anmelden (Sitzung älter als 5 Minuten)
         - not_found            # 404
         - conflict             # 409, Ziel existiert schon
         - cursor_expired       # 410
