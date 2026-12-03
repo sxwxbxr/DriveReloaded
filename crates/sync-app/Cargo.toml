@@ -22,6 +22,13 @@ keyring = { version = "3.6", features = ["windows-native"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3.6", features = ["apple-native"] }
 
+# Tray-Symbol und Ereignisschleife nur auf den Zielsystemen; unter Linux
+# bräuchten sie GTK, das die Linux-CI nicht hat.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+open = "5.4"
+tao = "0.38"
+tray-icon = "0.28"
+
 [target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
 keyring = "3.6"
 
