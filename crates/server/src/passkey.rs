@@ -63,6 +63,19 @@ impl Ceremonies {
     }
 }
 
+/// Form, die Browser im Origin-Header schicken (klein, ohne Standard-Port, ohne `/`); sonst wäre jeder Schreibzugriff 403.
+pub fn normalize_origin(origin: &str) -> io::Result<String> {
+    let url = Url::parse(origin).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+    let o = url.origin();
+    if !o.is_tuple() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "DR_ORIGIN ist keine Web-Adresse",
+        ));
+    }
+    Ok(o.ascii_serialization())
+}
+
 /// RP-ID ist der Host von `origin`, z. B. `https://drive.sweber.dev`.
 pub fn webauthn(origin: &str) -> io::Result<Webauthn> {
     let url = Url::parse(origin).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
@@ -332,6 +345,19 @@ mod tests {
             (status, body["error"]["code"].as_str()),
             (StatusCode::UNAUTHORIZED, Some("unauthorized"))
         );
+    }
+
+    #[test]
+    fn origin_is_normalized_like_browsers_send_it() {
+        assert_eq!(
+            normalize_origin("HTTPS://Drive.Example:443/").unwrap(),
+            "https://drive.example"
+        );
+        assert_eq!(
+            normalize_origin("http://localhost:5173").unwrap(),
+            "http://localhost:5173"
+        );
+        assert!(normalize_origin("drive.example").is_err());
     }
 
     #[test]
