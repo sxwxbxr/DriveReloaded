@@ -11,8 +11,14 @@ info:
     - Jeder Eintrag hat zusätzlich eine stabile `id` (bleibt bei Umbenennen/Verschieben) und eine `rev`
       (neu bei jeder Änderung). Schreibende Aufrufe nehmen optional `if_match=<rev>` und antworten bei
       Abweichung mit 412 `precondition_failed`.
-    - Bibliotheken (gemeinsame Ordner ausserhalb des eigenen Drive) haben den Pfad `@<Name>/…`.
-      Ein Pfadsegment mit führendem `@` auf oberster Ebene ist dafür reserviert.
+    - Reservierte Namensräume auf oberster Ebene, beide über /files, /files/content usw. erreichbar:
+      - `@<Name>/…`: Bibliotheken (gemeinsame Ordner ausserhalb des eigenen Drive).
+      - `~<Besitzer>/<Name>/…`: mit mir geteilte Einträge. `<Name>` ist der Name des geteilten
+        Eintrags; teilt derselbe Besitzer zwei gleichnamige, wird der zweite zu `<Name> (2)`.
+      Eigene Einträge auf oberster Ebene, deren Name mit `@` oder `~` beginnt, lehnen
+      `PUT /files`, `POST /folders` und `POST /files/move` mit 400 `invalid_input` ab. Schon
+      vorhandene solche Ordner benennt der Server beim Einführen der Namensräume einmalig in
+      `_<Name>` um. Sync-Kern und MCP behandeln `@` und `~` als fremde Bereiche.
     - Zeiten sind Unix-Sekunden (UTC), Grössen Bytes.
     - Rechte prüft immer der Server, nie nur die Oberfläche: jede Anfrage auf `/admin/*` ohne
       `is_admin` → 403 `forbidden`, ebenso jeder Zugriff auf fremde Sitzungen, Tokens oder Einträge.
@@ -277,7 +283,7 @@ paths:
     get:
       x-status: planned
       summary: Mit mir geteilte Einträge
-      description: Inhalt über /files mit dem `path` des Eintrags.
+      description: "`path` jedes Eintrags liegt im Namensraum `~<Besitzer>/<Name>`, Inhalt über /files damit."
       responses:
         "200":
           description: Geteilte Einträge
@@ -289,6 +295,7 @@ paths:
     post:
       x-status: planned
       summary: Eigenen Ordner oder Datei mit einem anderen Nutzer teilen
+      description: "`user` ist der Nutzername. Einträge im Tresor sind nicht teilbar (403 `vault_locked`)."
       requestBody:
         required: true
         content:
@@ -324,7 +331,7 @@ paths:
     get:
       x-status: planned
       summary: Tresor-Bereiche des Nutzers
-      description: Für Tokens mit `kind: mcp` immer leer. Inhalt über /files mit `path`.
+      description: "Für Tokens mit `kind: mcp` immer leer. Inhalt über /files mit `path`."
       responses:
         "200":
           description: Tresore
@@ -521,6 +528,7 @@ paths:
           bekommen 503 `maintenance`; /health meldet `maintenance`.
         - `smart_short_test`: SMART-Kurztest starten.
         - `empty_trash_older`: Papierkorb-Einträge älter als die Aufbewahrungsfrist endgültig löschen.
+        Alle Aktionen nur für Admin-Sitzungen, nie für API-Tokens (403 `forbidden`).
         - `backup_start`: Backup sofort starten; Fortschritt in /admin/status `backup.result = running`.
         - `restart_service`: DriveReloaded neu starten (systemd). Die Antwort kommt vor dem Neustart;
           danach /health abfragen, bis es wieder `ok` meldet.
