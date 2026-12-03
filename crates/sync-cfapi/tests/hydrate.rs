@@ -4,7 +4,7 @@
 use std::fs;
 use std::os::windows::fs::MetadataExt;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use cloud_filter::root::SyncRootId;
 use drivereloaded_sync_cfapi::{CloudPlaceholders, connect, register};
@@ -13,6 +13,9 @@ use drivereloaded_sync_core::testing::FakeRemote;
 use drivereloaded_sync_core::{Remote, RemoteChange, RemoteFile, StateDb, SyncEngine, SyncOptions};
 
 const RECALL_ON_DATA_ACCESS: u32 = 0x0040_0000;
+/// Zwei gleichzeitige erste Anmeldungen scheiterten einmal mit „Element not
+/// found“; der Client selbst meldet nur einmal an.
+static ONE_ROOT_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 /// Meldet den Testordner auch dann wieder ab, wenn der Test scheitert.
 struct Unregister(SyncRootId);
@@ -38,6 +41,7 @@ fn server_file(remote: &FakeRemote, path: &str) -> RemoteFile {
 
 #[test]
 fn placeholder_is_filled_on_first_read_and_only_with_the_expected_version() {
+    let _one = ONE_ROOT_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     // Auf einem echten Rechner lässt sich der Ort vorgeben, z. B. ein Testordner.
     let base = std::env::var_os("DR_TEST_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
     let temp = tempfile::tempdir_in(base).unwrap();
@@ -74,6 +78,7 @@ fn placeholder_is_filled_on_first_read_and_only_with_the_expected_version() {
 
 #[test]
 fn unknown_placeholder_at_target_is_never_overwritten() {
+    let _one = ONE_ROOT_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let base = std::env::var_os("DR_TEST_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
     let temp = tempfile::tempdir_in(base).unwrap();
     let root = temp.path().join("Drive");
