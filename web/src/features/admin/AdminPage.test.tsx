@@ -135,4 +135,14 @@ describe('Admin-Seite', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Aufnehmen' }))
     await waitFor(() => expect(within(card('Bibliotheken')).getByRole('row', { name: /Downloads/ })).toHaveTextContent('Jonas (Lesen)'))
   })
+
+  it('marks admin invites', async () => {
+    vi.spyOn(MockAdminApi.prototype, 'invites').mockResolvedValue([
+      { id: 'i9', name: null, quotaBytes: null, isAdmin: true, createdAt: 1_764_700_000, expiresAt: 1_764_786_400 },
+    ])
+    renderApp('/verwaltung')
+    const row = await within(card('Einladungen')).findByRole('row', { name: /Wählt die Person selbst/ })
+    expect(row).toHaveTextContent('Admin')
+    expect(row).toHaveTextContent('Unbegrenzt')
+  })
 })

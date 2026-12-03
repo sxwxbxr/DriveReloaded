@@ -83,6 +83,8 @@ export interface Invite {
   name: string | null
   /** `null`: ohne Kontingent */
   quotaBytes: number | null
+  /** Lädt zu einem Admin-Konto ein; ohne Namen meist die automatische vom ersten Start. */
+  isAdmin: boolean
   createdAt: number
   expiresAt: number
 }

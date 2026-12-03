@@ -139,6 +139,7 @@ function toInvite(wire: Wire['Invite']): Invite {
     id: wire.id,
     name: wire.name ?? null,
     quotaBytes: wire.quota_bytes ?? null,
+    isAdmin: wire.is_admin,
     createdAt: wire.created_at,
     expiresAt: wire.expires_at,
   }
