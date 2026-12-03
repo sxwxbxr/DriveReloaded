@@ -248,12 +248,22 @@ impl App {
     }
 
     fn handle_settings(&mut self, message: &str) {
-        let Some(window) = &self.settings else { return };
+        if self.settings.is_none() {
+            return;
+        }
         match serde_json::from_str::<Request>(message) {
-            Ok(Request::Ordner) => window.pick_folder(),
+            Ok(Request::Ordner) => {
+                if let Some(window) = &self.settings {
+                    window.pick_folder();
+                }
+            }
             Ok(Request::Speichern(form)) => match self.save(form) {
                 Ok(()) => self.settings = None,
-                Err(error) => window.show_error(&error.to_string()),
+                Err(error) => {
+                    if let Some(window) = &self.settings {
+                        window.show_error(&error.to_string());
+                    }
+                }
             },
             Err(error) => tracing::warn!(%error, "Unbekannte Nachricht des Einstellungsfensters"),
         }
