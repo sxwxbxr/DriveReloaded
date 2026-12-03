@@ -573,6 +573,89 @@ paths:
         "204": { description: Beendet }
         default: { $ref: "#/components/responses/Error" }
 
+  # ---------- Eigenes Profil: Passkeys ----------
+  # Nur mit Web-Sitzung (Tokens 403 `forbidden`). Sitzungen und Tokens verwaltet jeder über /sessions und /tokens.
+  /me/passkeys:
+    get:
+      x-status: planned
+      summary: Eigene Passkeys, älteste zuerst
+      responses:
+        "200":
+          description: Passkeys
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Passkey" } }
+        default: { $ref: "#/components/responses/Error" }
+  /me/passkeys/register/start:
+    post:
+      x-status: planned
+      summary: Weiteren Passkey für das eigene Konto anlegen, Schritt 1
+      description: Antwort wie bei /invites/{token}/register/start; schon vorhandene Passkeys stehen in `excludeCredentials`.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, description: "Bezeichnung, z. B. Gerät; leer heisst `Passkey`." }
+      responses:
+        "200":
+          description: WebAuthn-Optionen
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [options]
+                properties:
+                  options: { type: object, description: "PublicKeyCredentialCreationOptions für navigator.credentials.create" }
+        default: { $ref: "#/components/responses/Error" }
+  /me/passkeys/register/finish:
+    post:
+      x-status: planned
+      summary: Weiteren Passkey anlegen, Schritt 2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [credential]
+              properties:
+                credential: { type: object, description: "Ergebnis von navigator.credentials.create" }
+      responses:
+        "201":
+          description: Angelegt
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Passkey" } }
+        default: { $ref: "#/components/responses/Error" }
+  /me/passkeys/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    patch:
+      x-status: planned
+      summary: Passkey umbenennen
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+      responses:
+        "200":
+          description: Umbenannt
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Passkey" } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      x-status: planned
+      summary: Passkey entfernen
+      description: Der letzte Passkey eines Kontos lässt sich nicht entfernen (409 `conflict`), sonst käme niemand mehr hinein.
+      responses:
+        "204": { description: Entfernt }
+        default: { $ref: "#/components/responses/Error" }
+
   # ---------- OAuth 2.1 für entfernte MCP-Clients (z. B. claude.ai-Connector) ----------
   # Die drei Protokoll-Endpunkte liegen ausserhalb von /api (Pfad-Server `/`) und antworten mit
   # Fehlern nach RFC 6749 (`OAuthError`), nicht im `Error`-Format.
@@ -998,7 +1081,7 @@ components:
         id: { type: string }
         name: { type: string }
         is_admin: { type: boolean }
-        used_bytes: { type: integer }
+        used_bytes: { type: integer, description: "Belegung der eigenen Ablage (ohne Papierkorb und Versionen)." }
         quota_bytes: { type: [integer, "null"] }
         max_upload_bytes: { type: integer, description: "Grösste Datei für PUT /files; Clients warnen vorab statt nach dem Hochladen." }
         auth:
@@ -1148,6 +1231,14 @@ components:
         device: { type: [string, "null"] }
         created_at: { type: integer }
         last_seen_at: { type: integer }
+
+    Passkey:
+      type: object
+      required: [id, name, created_at]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        created_at: { type: integer }
 
     AdminStatus:
       type: object
