@@ -50,6 +50,7 @@ async fn main() -> io::Result<()> {
         );
         "http://localhost:8080".into()
     });
+    let origin = passkey::normalize_origin(&origin)?;
 
     let state = Arc::new(AppState {
         store: Store::open(&data_dir)?,
@@ -296,6 +297,13 @@ mod tests {
         req: axum::http::Request<axum::body::Body>,
     ) -> (StatusCode, Value) {
         use tower::ServiceExt;
+        let mut req = req;
+        // Wie ein Browser auf der eigenen Seite; fremde Herkunft prüft auth::tests eigens.
+        req.headers_mut()
+            .entry(axum::http::header::ORIGIN)
+            .or_insert(axum::http::HeaderValue::from_static(
+                "http://localhost:8080",
+            ));
         let res = router(s.clone(), 1024 * 1024).oneshot(req).await.unwrap();
         let status = res.status();
         let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
@@ -317,6 +325,7 @@ mod tests {
         let cookie = auth::test_login(&state, "seya", false);
         let req = Request::put("/api/files?path=gross.bin")
             .header(header::COOKIE, cookie)
+            .header(header::ORIGIN, "http://localhost:8080")
             .body(Body::from(vec![0u8; 32]))
             .unwrap();
         let res = router(state, 16).oneshot(req).await.unwrap();
