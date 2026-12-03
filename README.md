@@ -16,7 +16,7 @@ cargo run -p drivereloaded-server
 
 Umgebungsvariablen: `DR_DATA_DIR` (Standard `data`), `DR_BIND` (Standard `127.0.0.1:8080`), `DR_WEB_DIR` (Standard `web/dist`, gebaute Weboberfläche, wird unter `/` ausgeliefert; Bau mit `VITE_API=http npm run build`).
 
-Auf den Pi: `scripts/deploy-pi.sh <Ordner aus dem CI-Artefakt drivereloaded-aarch64>`, Dienste siehe `deploy/` (Server und MCP). Erreichbar per HTTPS nur im Tailnet über `tailscale serve` (`https://<pi>.<tailnet>.ts.net`, MCP unter `/mcp`). Unter `DR_DATA_DIR` liegen `files/` (die Nutzerdateien als normale Dateien) und `meta/` (Papierkorb, Versionen, SQLite).
+Auf den Pi: `scripts/deploy-pi.sh <aarch64-Binärdatei aus der CI>`, Dienst siehe `deploy/drivereloaded.service`. Erreichbar per HTTPS nur im Tailnet über `tailscale serve` (`https://<pi>.<tailnet>.ts.net`). Unter `DR_DATA_DIR` liegen `files/` (die Nutzerdateien als normale Dateien) und `meta/` (Papierkorb, Versionen, SQLite).
 
 Heute laufende Endpunkte (alle, auch die geplanten: [openapi.yaml](docs/api/openapi.yaml)):
 
