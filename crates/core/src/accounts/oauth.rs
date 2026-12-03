@@ -29,10 +29,22 @@ fn invalid_grant() -> io::Error {
     io::Error::other(InvalidGrant)
 }
 
-/// Erlaubte Rückruf-Adressen: claude.ai und lokale Clients (`/callback` auf beliebigem Port).
+/// Erlaubte Rückruf-Adressen: claude.ai, ChatGPT und lokale Clients (`/callback` auf beliebigem Port).
 pub fn allowed_redirect(uri: &str) -> bool {
-    if uri == "https://claude.ai/api/mcp/auth_callback" {
+    // ChatGPT: fester Rückruf, weil wir `iss` (RFC 9207) liefern; sonst einer je Konnektor mit eigener Kennung
+    if matches!(
+        uri,
+        "https://claude.ai/api/mcp/auth_callback"
+            | "https://chatgpt.com/connector_platform_oauth_redirect"
+    ) {
         return true;
+    }
+    if let Some(id) = uri.strip_prefix("https://chatgpt.com/connector/oauth/") {
+        // Nur eine Kennung, kein weiterer Pfad, keine Query
+        return (1..=128).contains(&id.len())
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
     }
     let Some(rest) = uri
         .strip_prefix("http://localhost")
@@ -242,8 +254,14 @@ mod tests {
     use crate::accounts::tests::accounts;
 
     #[test]
-    fn only_claude_and_loopback_callbacks_are_allowed() {
+    fn only_claude_chatgpt_and_loopback_callbacks_are_allowed() {
         assert!(allowed_redirect("https://claude.ai/api/mcp/auth_callback"));
+        assert!(allowed_redirect(
+            "https://chatgpt.com/connector_platform_oauth_redirect"
+        ));
+        assert!(allowed_redirect(
+            "https://chatgpt.com/connector/oauth/abc_DEF-123"
+        ));
         assert!(allowed_redirect("http://localhost/callback"));
         assert!(allowed_redirect("http://127.0.0.1:53682/callback"));
         for bad in [
@@ -254,6 +272,14 @@ mod tests {
             "http://localhost/callback?x=1",
             "http://127.0.0.1@evil.com/callback",
             "https://evil.com/callback",
+            "https://chatgpt.com/connector_platform_oauth_redirect?x=1",
+            "https://chatgpt.com/connector/oauth/",
+            "https://chatgpt.com/connector/oauth/a/b",
+            "https://chatgpt.com/connector/oauth/a?x=1",
+            "https://chatgpt.com/connector/oauth/a#x",
+            "https://chatgpt.com/connector/oauth/a%2Fb",
+            "https://chatgpt.com.evil.com/connector/oauth/a",
+            "http://chatgpt.com/connector/oauth/a",
         ] {
             assert!(!allowed_redirect(bad), "{bad}");
         }
