@@ -1,0 +1,378 @@
+//! Freigaben (ein Eintrag der eigenen Ablage für einen anderen Nutzer) und Bibliotheken (gemeinsame Ablagen mit Mitgliedern).
+//! Hier stehen nur Rechte; welche Datei gemeint ist und wo sie liegt, löst der Server über die Ablagen auf.
+//! Eine Freigabe merkt sich die stabile Entry-id, damit Umbenennen und Verschieben sie nicht brechen.
+
+use super::*;
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Share {
+    pub id: String,
+    /// Nutzername des Besitzers
+    pub owner: String,
+    /// Nutzername des Empfängers
+    pub user: String,
+    pub entry_id: i64,
+    /// Name unter `~<Besitzer>/` beim Empfänger
+    pub name: String,
+    pub permission: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Library {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    pub permission: String,
+}
+
+fn check_permission(p: &str) -> io::Result<()> {
+    if matches!(p, "read" | "write") {
+        Ok(())
+    } else {
+        Err(invalid("permission read|write"))
+    }
+}
+
+fn user_id_by_name(db: &Connection, name: &str) -> io::Result<String> {
+    db.query_row(
+        "SELECT id FROM users WHERE name_key = ?1",
+        [name_key(name)],
+        |r| r.get(0),
+    )
+    .optional()
+    .map_err(db_err)?
+    .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Nutzer unbekannt"))
+}
+
+/// Eindeutigkeit verletzt → 409 mit `msg`, alles andere bleibt ein Datenbankfehler.
+fn conflict(res: rusqlite::Result<usize>, msg: &str) -> io::Result<()> {
+    match res {
+        Err(rusqlite::Error::SqliteFailure(e, _))
+            if e.code == rusqlite::ErrorCode::ConstraintViolation =>
+        {
+            Err(io::Error::new(io::ErrorKind::AlreadyExists, msg.to_owned()))
+        }
+        other => other.map(|_| ()).map_err(db_err),
+    }
+}
+
+const SHARE_COLS: &str =
+    "shares.id, o.name, g.name, entry_id, shares.name, permission, shares.created_at
+     FROM shares JOIN users o ON o.id = shares.owner_id JOIN users g ON g.id = shares.grantee_id";
+
+fn share_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Share> {
+    Ok(Share {
+        id: r.get(0)?,
+        owner: r.get(1)?,
+        user: r.get(2)?,
+        entry_id: r.get(3)?,
+        name: r.get(4)?,
+        permission: r.get(5)?,
+        created_at: r.get(6)?,
+    })
+}
+
+impl Accounts {
+    /// Eintrag `entry_id` (Name `name`) von `owner_id` mit dem Nutzer `user` teilen.
+    pub fn create_share(
+        &self,
+        owner_id: &str,
+        entry_id: i64,
+        name: &str,
+        user: &str,
+        permission: &str,
+    ) -> io::Result<Share> {
+        check_permission(permission)?;
+        if name.is_empty() || name.contains(['/', '\\']) {
+            return Err(invalid("Name ohne Trenner"));
+        }
+        let db = self.lock()?;
+        let grantee = user_id_by_name(&db, user)?;
+        if grantee == owner_id {
+            return Err(invalid("mit sich selbst teilen geht nicht"));
+        }
+        let id = random_id()?;
+        conflict(
+            db.execute(
+                "INSERT INTO shares (id, owner_id, entry_id, name, grantee_id, permission, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![id, owner_id, entry_id, name, grantee, permission, now()],
+            ),
+            "schon geteilt oder Name beim Empfänger belegt",
+        )?;
+        db.query_row(
+            &format!("SELECT {SHARE_COLS} WHERE shares.id = ?1"),
+            [&id],
+            share_from_row,
+        )
+        .map_err(db_err)
+    }
+
+    /// Eigene Freigaben (`outgoing`) oder die mit mir geteilten, neueste zuerst.
+    pub fn shares(&self, user_id: &str, outgoing: bool) -> io::Result<Vec<Share>> {
+        let db = self.lock()?;
+        let col = if outgoing { "owner_id" } else { "grantee_id" };
+        let mut stmt = db
+            .prepare(&format!(
+                "SELECT {SHARE_COLS} WHERE shares.{col} = ?1 ORDER BY shares.created_at DESC"
+            ))
+            .map_err(db_err)?;
+        stmt.query_map([user_id], share_from_row)
+            .map_err(db_err)?
+            .collect::<Result<_, _>>()
+            .map_err(db_err)
+    }
+
+    /// Besitzer und Empfänger dürfen eine Freigabe beenden; Dritte bekommen 403.
+    pub fn delete_share(&self, user_id: &str, id: &str) -> io::Result<()> {
+        let db = self.lock()?;
+        let row: Option<(String, String)> = db
+            .query_row(
+                "SELECT owner_id, grantee_id FROM shares WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(db_err)?;
+        match row {
+            None => Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "Freigabe nicht gefunden",
+            )),
+            Some((o, g)) if o != user_id && g != user_id => Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "fremde Freigabe",
+            )),
+            Some(_) => {
+                db.execute("DELETE FROM shares WHERE id = ?1", [id])
+                    .map_err(db_err)?;
+                Ok(())
+            }
+        }
+    }
+
+    /// `~<owner_name>/<name>` für `grantee_id` → (Besitzer-id, Entry-id, Recht); `None` heisst nicht geteilt.
+    pub fn share_for(
+        &self,
+        grantee_id: &str,
+        owner_name: &str,
+        name: &str,
+    ) -> io::Result<Option<(String, i64, String)>> {
+        self.lock()?
+            .query_row(
+                "SELECT shares.owner_id, entry_id, permission FROM shares JOIN users o ON o.id = shares.owner_id
+                 WHERE grantee_id = ?1 AND o.name_key = ?2 AND shares.name = ?3",
+                params![grantee_id, name_key(owner_name), name],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .map_err(db_err)
+    }
+
+    /// Neue Bibliothek (nur Admin, prüft der Server). Name nach denselben Regeln wie Nutzernamen.
+    pub fn create_library(&self, name: &str) -> io::Result<Library> {
+        check_user_name(name)?;
+        let id = random_id()?;
+        conflict(
+            self.lock()?.execute(
+                "INSERT INTO libraries (id, name, name_key, created_at) VALUES (?1, ?2, ?3, ?4)",
+                params![id, name, name_key(name), now()],
+            ),
+            "Bibliothek gibt es schon",
+        )?;
+        Ok(Library {
+            path: format!("@{name}"),
+            id,
+            name: name.to_owned(),
+            permission: "write".into(),
+        })
+    }
+
+    /// Mitglied aufnehmen oder sein Recht ändern.
+    pub fn set_library_member(
+        &self,
+        library_id: &str,
+        user: &str,
+        permission: &str,
+    ) -> io::Result<()> {
+        check_permission(permission)?;
+        let db = self.lock()?;
+        let user_id = user_id_by_name(&db, user)?;
+        let known: bool = db
+            .query_row(
+                "SELECT 1 FROM libraries WHERE id = ?1",
+                [library_id],
+                |_| Ok(true),
+            )
+            .optional()
+            .map_err(db_err)?
+            .is_some();
+        if !known {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "Bibliothek unbekannt",
+            ));
+        }
+        db.execute(
+            "INSERT INTO library_members (library_id, user_id, permission) VALUES (?1, ?2, ?3)
+             ON CONFLICT (library_id, user_id) DO UPDATE SET permission = excluded.permission",
+            params![library_id, user_id, permission],
+        )
+        .map_err(db_err)?;
+        Ok(())
+    }
+
+    pub fn remove_library_member(&self, library_id: &str, user: &str) -> io::Result<()> {
+        let db = self.lock()?;
+        let user_id = user_id_by_name(&db, user)?;
+        let n = db
+            .execute(
+                "DELETE FROM library_members WHERE library_id = ?1 AND user_id = ?2",
+                params![library_id, user_id],
+            )
+            .map_err(db_err)?;
+        if n == 0 {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "kein Mitglied"));
+        }
+        Ok(())
+    }
+
+    /// Bibliotheken, in denen `user_id` Mitglied ist, nach Name.
+    pub fn libraries(&self, user_id: &str) -> io::Result<Vec<Library>> {
+        let db = self.lock()?;
+        let mut stmt = db
+            .prepare(
+                "SELECT l.id, l.name, m.permission FROM libraries l JOIN library_members m ON m.library_id = l.id
+                 WHERE m.user_id = ?1 ORDER BY l.name_key",
+            )
+            .map_err(db_err)?;
+        stmt.query_map([user_id], |r| {
+            let name: String = r.get(1)?;
+            Ok(Library {
+                id: r.get(0)?,
+                path: format!("@{name}"),
+                name,
+                permission: r.get(2)?,
+            })
+        })
+        .map_err(db_err)?
+        .collect::<Result<_, _>>()
+        .map_err(db_err)
+    }
+
+    /// `@<name>` für `user_id` → (Bibliotheks-id, Recht); `None` heisst unbekannt oder kein Mitglied.
+    pub fn library_for(&self, user_id: &str, name: &str) -> io::Result<Option<(String, String)>> {
+        self.lock()?
+            .query_row(
+                "SELECT l.id, m.permission FROM libraries l JOIN library_members m ON m.library_id = l.id
+                 WHERE m.user_id = ?1 AND l.name_key = ?2",
+                params![user_id, name_key(name)],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(db_err)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::accounts::tests::accounts;
+
+    fn users(name: &str) -> Accounts {
+        let a = accounts(name);
+        for (id, n) in [("u1", "seya"), ("u2", "gast"), ("u3", "dritt")] {
+            a.lock()
+                .unwrap()
+                .execute(
+                    "INSERT INTO users (id, name, name_key, is_admin, created_at) VALUES (?1, ?2, ?2, 0, 0)",
+                    params![id, n],
+                )
+                .unwrap();
+        }
+        a
+    }
+
+    #[test]
+    fn share_is_found_by_owner_and_name_and_only_parties_end_it() {
+        let a = users("shares");
+        let s = a.create_share("u1", 42, "Fotos", "Gast", "read").unwrap();
+        assert_eq!((s.owner.as_str(), s.user.as_str()), ("seya", "gast"));
+        assert_eq!(
+            a.share_for("u2", "SEYA", "Fotos").unwrap(),
+            Some(("u1".into(), 42, "read".into()))
+        );
+        assert_eq!(
+            a.share_for("u3", "seya", "Fotos").unwrap(),
+            None,
+            "nicht geteilt"
+        );
+        assert_eq!(a.shares("u2", false).unwrap(), vec![s]);
+        assert!(a.shares("u1", false).unwrap().is_empty());
+
+        let dup = a
+            .create_share("u1", 42, "Fotos", "gast", "write")
+            .unwrap_err();
+        assert_eq!(dup.kind(), io::ErrorKind::AlreadyExists);
+        let same_name = a
+            .create_share("u1", 7, "Fotos", "gast", "read")
+            .unwrap_err();
+        assert_eq!(same_name.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(
+            a.create_share("u1", 7, "X", "seya", "read")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidInput
+        );
+        assert_eq!(
+            a.create_share("u1", 7, "X", "niemand", "read")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::NotFound
+        );
+        assert!(a.create_share("u1", 7, "a/b", "gast", "read").is_err());
+
+        let id = a.shares("u1", true).unwrap()[0].id.clone();
+        assert_eq!(
+            a.delete_share("u3", &id).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        a.delete_share("u2", &id).unwrap();
+        assert_eq!(a.share_for("u2", "seya", "Fotos").unwrap(), None);
+    }
+
+    #[test]
+    fn library_rights_come_from_membership() {
+        let a = users("libraries");
+        let lib = a.create_library("Familie").unwrap();
+        assert_eq!(
+            a.create_library("familie").unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert!(a.create_library("a/b").is_err());
+
+        assert_eq!(a.library_for("u2", "Familie").unwrap(), None);
+        a.set_library_member(&lib.id, "gast", "read").unwrap();
+        a.set_library_member(&lib.id, "gast", "write").unwrap();
+        assert_eq!(
+            a.library_for("u2", "FAMILIE").unwrap(),
+            Some((lib.id.clone(), "write".into()))
+        );
+        assert_eq!(a.libraries("u2").unwrap()[0].path, "@Familie");
+        assert!(a.libraries("u3").unwrap().is_empty());
+        assert_eq!(
+            a.set_library_member("gibtsnicht", "gast", "read")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::NotFound
+        );
+
+        a.remove_library_member(&lib.id, "gast").unwrap();
+        assert_eq!(a.library_for("u2", "Familie").unwrap(), None);
+        assert_eq!(
+            a.remove_library_member(&lib.id, "gast").unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+    }
+}
