@@ -36,6 +36,19 @@ impl HttpDriveApi {
         })
     }
 
+    /// Derselbe Server mit dem Token eines anderen Nutzers; teilt den Verbindungs-Pool.
+    pub fn with_token(&self, token: impl Into<String>) -> Self {
+        Self {
+            token: Some(token.into()),
+            ..self.clone()
+        }
+    }
+
+    /// Prüft das Token mit `GET /me`, bevor eine Fernsitzung es benutzen darf.
+    pub async fn check_token(&self) -> ApiResult<()> {
+        self.send(self.get("/me")).await.map(drop)
+    }
+
     fn get(&self, endpoint: &str) -> RequestBuilder {
         self.request(Method::GET, endpoint)
     }

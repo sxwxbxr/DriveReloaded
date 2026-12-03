@@ -1,0 +1,106 @@
+//! Fernzugriff Ende-zu-Ende: echter MCP-Client über Streamable HTTP, REST-API als Nachbau.
+
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::get;
+use axum::{Json, Router};
+use drivereloaded_mcp::api::HttpDriveApi;
+use drivereloaded_mcp::policy::{Policy, Scope};
+use drivereloaded_mcp::remote::{self, Remote};
+use drivereloaded_protocol::ErrorBody;
+use rmcp::ServiceExt;
+use rmcp::model::CallToolRequestParams;
+use rmcp::transport::StreamableHttpClientTransport;
+use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
+use serde_json::{Value, json};
+
+type Reply = Result<Json<Value>, (StatusCode, Json<ErrorBody>)>;
+
+fn check(headers: &HeaderMap) -> Result<(), (StatusCode, Json<ErrorBody>)> {
+    match headers.get("authorization").and_then(|v| v.to_str().ok()) {
+        Some("Bearer gut") => Ok(()),
+        _ => Err((
+            StatusCode::UNAUTHORIZED,
+            Json(ErrorBody::new("unauthorized", "")),
+        )),
+    }
+}
+
+async fn me(headers: HeaderMap) -> Reply {
+    check(&headers)?;
+    Ok(Json(
+        json!({ "id": "1", "name": "seya", "is_admin": true, "used_bytes": 0 }),
+    ))
+}
+
+async fn files(headers: HeaderMap) -> Reply {
+    check(&headers)?;
+    Ok(Json(json!([
+        { "name": "notiz.txt", "is_dir": false, "size": 5, "modified": 0 },
+        { "name": "Tresor", "is_dir": true, "size": 0, "modified": 0 }
+    ])))
+}
+
+async fn spawn(router: Router) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    format!("http://{address}")
+}
+
+async fn start() -> String {
+    let rest = spawn(
+        Router::new()
+            .route("/api/me", get(me))
+            .route("/api/files", get(files)),
+    )
+    .await;
+    let remote = Remote {
+        api: HttpDriveApi::new(rest, None).unwrap(),
+        policy: Policy::new(Scope::Read, ["Tresor".to_owned()]),
+        allowed_hosts: vec!["127.0.0.1".into()],
+    };
+    format!("{}/mcp", spawn(remote::router(remote)).await)
+}
+
+#[tokio::test]
+async fn client_with_token_lists_files_without_vault() {
+    let url = start().await;
+    let config = StreamableHttpClientTransportConfig::with_uri(url).auth_header("gut");
+    let client = ().serve(StreamableHttpClientTransport::from_config(config)).await.unwrap();
+
+    let tools = client.list_all_tools().await.unwrap();
+    assert!(tools.iter().any(|t| t.name == "list_folder"));
+    assert!(
+        tools.iter().all(|t| t.name != "write_text_file"),
+        "Scope read"
+    );
+
+    let result = client
+        .call_tool(CallToolRequestParams::new("list_folder"))
+        .await
+        .unwrap();
+    let entries = &result.structured_content.unwrap()["entries"];
+    assert_eq!(entries.as_array().unwrap().len(), 1);
+    assert_eq!(entries[0]["path"], "notiz.txt");
+    client.cancel().await.unwrap();
+}
+
+#[tokio::test]
+async fn missing_or_wrong_token_is_401() {
+    let url = start().await;
+    let http = reqwest::Client::new();
+    let initialize = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "t", "version": "1" } } });
+    for auth in [None, Some("Bearer falsch")] {
+        let mut request = http
+            .post(&url)
+            .header("Accept", "application/json, text/event-stream")
+            .json(&initialize);
+        if let Some(auth) = auth {
+            request = request.header("Authorization", auth);
+        }
+        let response = request.send().await.unwrap();
+        assert_eq!(response.status(), 401, "{auth:?}");
+        assert_eq!(response.headers()["www-authenticate"], "Bearer");
+    }
+}
