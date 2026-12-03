@@ -241,7 +241,7 @@ impl Accounts {
                  user_id TEXT NOT NULL REFERENCES users(id), redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL,
                  scope TEXT NOT NULL, expires_at INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS shares (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES users(id),
-                 entry_id INTEGER NOT NULL, name TEXT NOT NULL, name_key TEXT NOT NULL, grantee_id TEXT NOT NULL REFERENCES users(id),
+                 entry_id TEXT NOT NULL, name TEXT NOT NULL, name_key TEXT NOT NULL, grantee_id TEXT NOT NULL REFERENCES users(id),
                  permission TEXT NOT NULL, created_at INTEGER NOT NULL,
                  UNIQUE (owner_id, entry_id, grantee_id), UNIQUE (grantee_id, owner_id, name_key));
              CREATE TABLE IF NOT EXISTS libraries (id TEXT PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE,
@@ -279,6 +279,18 @@ impl Accounts {
         self.db
             .lock()
             .map_err(|_| io::Error::other("Datenbanksperre nach Absturz unbrauchbar"))
+    }
+
+    /// Alle Konten (id, Name) nach Name, für Auswahllisten der Verwaltung.
+    pub fn users(&self) -> io::Result<Vec<(String, String)>> {
+        let db = self.lock()?;
+        let mut stmt = db
+            .prepare("SELECT id, name FROM users ORDER BY name_key")
+            .map_err(db_err)?;
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(db_err)?
+            .collect::<Result<_, _>>()
+            .map_err(db_err)
     }
 
     /// Neues Konto. Name wird geprüft; vergeben (ohne Gross/Klein) ist ein Konflikt.

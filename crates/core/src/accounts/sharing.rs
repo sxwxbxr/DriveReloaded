@@ -11,7 +11,9 @@ pub struct Share {
     pub owner: String,
     /// Nutzername des Empfängers
     pub user: String,
-    pub entry_id: i64,
+    /// Stabile id des Eintrags beim Besitzer (`Entry.id`)
+    // shortcut: stabil nur bei Änderungen über die API; wer an ihr vorbei umbenennt (Samba, direkt auf dem Pi), gibt die id und damit die Freigabe an einen neuen Eintrag am alten Pfad weiter, ausbauen mit Dateisystem-Überwachung der Ablage
+    pub entry_id: String,
     /// Name unter `~<Besitzer>/` beim Empfänger
     pub name: String,
     pub permission: String,
@@ -23,6 +25,21 @@ pub struct Library {
     pub id: String,
     pub name: String,
     pub path: String,
+    pub permission: String,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct AdminLibrary {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    pub members: Vec<Member>,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Member {
+    /// Nutzername
+    pub user: String,
     pub permission: String,
 }
 
@@ -78,7 +95,7 @@ impl Accounts {
     pub fn create_share(
         &self,
         owner_id: &str,
-        entry_id: i64,
+        entry_id: &str,
         name: &str,
         user: &str,
         permission: &str,
@@ -156,7 +173,7 @@ impl Accounts {
         grantee_id: &str,
         owner_name: &str,
         name: &str,
-    ) -> io::Result<Option<(String, i64, String)>> {
+    ) -> io::Result<Option<(String, String, String)>> {
         self.lock()?
             .query_row(
                 "SELECT shares.owner_id, entry_id, permission FROM shares JOIN users o ON o.id = shares.owner_id
@@ -170,7 +187,7 @@ impl Accounts {
 
     /// Neue Bibliothek (nur Admin, prüft der Server); der Ersteller wird Mitglied mit Schreibrecht.
     /// Name nach denselben Regeln wie Nutzernamen.
-    pub fn create_library(&self, name: &str, creator_id: &str) -> io::Result<Library> {
+    pub fn create_library(&self, name: &str, creator_id: &str) -> io::Result<AdminLibrary> {
         check_user_name(name)?;
         let id = random_id()?;
         let mut db = self.lock()?;
@@ -187,13 +204,59 @@ impl Accounts {
             params![id, creator_id],
         )
         .map_err(db_err)?;
+        let creator: String = tx
+            .query_row("SELECT name FROM users WHERE id = ?1", [creator_id], |r| {
+                r.get(0)
+            })
+            .map_err(db_err)?;
         tx.commit().map_err(db_err)?;
-        Ok(Library {
+        Ok(AdminLibrary {
             path: format!("@{name}"),
             id,
             name: name.to_owned(),
-            permission: "write".into(),
+            members: vec![Member {
+                user: creator,
+                permission: "write".into(),
+            }],
         })
+    }
+
+    /// Alle Bibliotheken mit Mitgliedern (Verwaltung), nach Name.
+    pub fn all_libraries(&self) -> io::Result<Vec<AdminLibrary>> {
+        let db = self.lock()?;
+        let mut stmt = db
+            .prepare(
+                "SELECT l.id, l.name, u.name, m.permission FROM libraries l
+                 LEFT JOIN library_members m ON m.library_id = l.id LEFT JOIN users u ON u.id = m.user_id
+                 ORDER BY l.name_key, u.name_key",
+            )
+            .map_err(db_err)?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                ))
+            })
+            .map_err(db_err)?;
+        let mut out: Vec<AdminLibrary> = Vec::new();
+        for row in rows {
+            let (id, name, user, permission) = row.map_err(db_err)?;
+            if out.last().is_none_or(|l| l.id != id) {
+                out.push(AdminLibrary {
+                    path: format!("@{name}"),
+                    id,
+                    name,
+                    members: Vec::new(),
+                });
+            }
+            if let (Some(user), Some(permission), Some(lib)) = (user, permission, out.last_mut()) {
+                lib.members.push(Member { user, permission });
+            }
+        }
+        Ok(out)
     }
 
     /// Mitglied aufnehmen oder sein Recht ändern.
@@ -304,11 +367,11 @@ mod tests {
     #[test]
     fn share_is_found_by_owner_and_name_and_only_parties_end_it() {
         let a = users("shares");
-        let s = a.create_share("u1", 42, "Fotos", "Gast", "read").unwrap();
+        let s = a.create_share("u1", "42", "Fotos", "Gast", "read").unwrap();
         assert_eq!((s.owner.as_str(), s.user.as_str()), ("seya", "gast"));
         assert_eq!(
             a.share_for("u2", "SEYA", "Fotos").unwrap(),
-            Some(("u1".into(), 42, "read".into()))
+            Some(("u1".into(), "42".into(), "read".into()))
         );
         assert_eq!(
             a.share_for("u3", "seya", "Fotos").unwrap(),
@@ -319,33 +382,33 @@ mod tests {
         assert!(a.shares("u1", false).unwrap().is_empty());
 
         let dup = a
-            .create_share("u1", 42, "Fotos", "gast", "write")
+            .create_share("u1", "42", "Fotos", "gast", "write")
             .unwrap_err();
         assert_eq!(dup.kind(), io::ErrorKind::AlreadyExists);
         let same_name = a
-            .create_share("u1", 7, "Fotos", "gast", "read")
+            .create_share("u1", "7", "Fotos", "gast", "read")
             .unwrap_err();
         assert_eq!(same_name.kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(
-            a.create_share("u1", 7, "X", "seya", "read")
+            a.create_share("u1", "7", "X", "seya", "read")
                 .unwrap_err()
                 .kind(),
             io::ErrorKind::InvalidInput
         );
         assert_eq!(
-            a.create_share("u1", 7, "X", "niemand", "read")
+            a.create_share("u1", "7", "X", "niemand", "read")
                 .unwrap_err()
                 .kind(),
             io::ErrorKind::NotFound
         );
         for bad in ["a/b", "..", ".", "a:b", "a\\b"] {
             assert!(
-                a.create_share("u1", 7, bad, "gast", "read").is_err(),
+                a.create_share("u1", "7", bad, "gast", "read").is_err(),
                 "{bad}"
             );
         }
         let other_case = a
-            .create_share("u1", 7, "fotos", "gast", "read")
+            .create_share("u1", "7", "fotos", "gast", "read")
             .unwrap_err();
         assert_eq!(
             other_case.kind(),
@@ -398,6 +461,23 @@ mod tests {
             io::ErrorKind::NotFound
         );
 
+        let all = a.all_libraries().unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(
+            all[0]
+                .members
+                .iter()
+                .map(|m| m.user.as_str())
+                .collect::<Vec<_>>(),
+            ["gast", "seya"]
+        );
+        a.create_library("Leer", "u1").unwrap();
+        a.remove_library_member(&a.all_libraries().unwrap()[1].id, "seya")
+            .unwrap();
+        assert!(
+            a.all_libraries().unwrap()[1].members.is_empty(),
+            "Bibliothek ohne Mitglieder bleibt sichtbar"
+        );
         a.remove_library_member(&lib.id, "gast").unwrap();
         assert_eq!(a.library_for("u2", "Familie").unwrap(), None);
         assert_eq!(

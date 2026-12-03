@@ -6,12 +6,13 @@ use std::sync::atomic::Ordering;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::{delete, get, post};
-use axum::{Json, Router};
+use axum::routing::{delete, get, post, put};
+use axum::{Extension, Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use drivereloaded_core::accounts::Invite;
+use drivereloaded_core::accounts::sharing::AdminLibrary;
+use drivereloaded_core::accounts::{Auth, Invite};
 
 use crate::{ApiResult, AppState, Shared, stats, sysinfo};
 
@@ -22,6 +23,64 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/admin/status", get(status))
         .route("/api/admin/errors", get(errors))
         .route("/api/admin/actions/{action}", post(action))
+        .route("/api/admin/users", get(users))
+        .route("/api/admin/libraries", get(libraries).post(create_library))
+        .route(
+            "/api/admin/libraries/{id}/members/{user}",
+            put(set_member).delete(remove_member),
+        )
+}
+
+async fn users(State(s): Shared) -> ApiResult<Json<Value>> {
+    let users: Vec<Value> = s
+        .accounts
+        .users()?
+        .into_iter()
+        .map(|(id, name)| json!({ "id": id, "name": name }))
+        .collect();
+    Ok(Json(users.into()))
+}
+
+async fn libraries(State(s): Shared) -> ApiResult<Json<Vec<AdminLibrary>>> {
+    Ok(Json(s.accounts.all_libraries()?))
+}
+
+#[derive(Deserialize)]
+struct NewLibrary {
+    name: String,
+}
+
+async fn create_library(
+    State(s): Shared,
+    Extension(auth): Extension<Auth>,
+    body: Result<Json<NewLibrary>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<AdminLibrary>)> {
+    let Json(b) = body?;
+    let lib = s.accounts.create_library(&b.name, &auth.user.id)?;
+    Ok((StatusCode::CREATED, Json(lib)))
+}
+
+#[derive(Deserialize)]
+struct Permission {
+    permission: String,
+}
+
+async fn set_member(
+    State(s): Shared,
+    Path((id, user)): Path<(String, String)>,
+    body: Result<Json<Permission>, JsonRejection>,
+) -> ApiResult<StatusCode> {
+    let Json(b) = body?;
+    s.accounts.set_library_member(&id, &user, &b.permission)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn remove_member(
+    State(s): Shared,
+    Path((id, user)): Path<(String, String)>,
+) -> ApiResult<StatusCode> {
+    s.accounts.remove_library_member(&id, &user)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn invites(State(s): Shared) -> ApiResult<Json<Vec<Invite>>> {
@@ -154,6 +213,67 @@ mod tests {
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(body.to_owned()))
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn admin_manages_libraries_and_members_see_them() {
+        let s = state("admin-bibliotheken");
+        let admin = test_login(&s, "seya", true);
+        let gast = test_login(&s, "gast", false);
+        let req = |method: &str, uri: &str, cookie: &str, body: &str| {
+            Request::builder()
+                .method(method)
+                .uri(uri)
+                .header(header::COOKIE, cookie)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_owned()))
+                .unwrap()
+        };
+
+        let (st, users) = call(&s, req("GET", "/api/admin/users", &admin, "")).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(users[0]["name"], "gast");
+
+        let (st, lib) = call(
+            &s,
+            req(
+                "POST",
+                "/api/admin/libraries",
+                &admin,
+                r#"{"name":"Familie"}"#,
+            ),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED);
+        assert_eq!(lib["members"][0]["user"], "seya");
+        let id = lib["id"].as_str().unwrap();
+        let (st, _) = call(
+            &s,
+            req(
+                "POST",
+                "/api/admin/libraries",
+                &admin,
+                r#"{"name":"familie"}"#,
+            ),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT);
+
+        let member = format!("/api/admin/libraries/{id}/members/gast");
+        let (st, _) = call(&s, req("PUT", &member, &admin, r#"{"permission":"read"}"#)).await;
+        assert_eq!(st, StatusCode::NO_CONTENT);
+        let (_, mine) = call(&s, req("GET", "/api/libraries", &gast, "")).await;
+        assert_eq!(
+            (mine[0]["path"].as_str(), mine[0]["permission"].as_str()),
+            (Some("@Familie"), Some("read"))
+        );
+
+        let (st, _) = call(&s, req("PUT", &member, &gast, r#"{"permission":"write"}"#)).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "nur Admins");
+        let (st, _) = call(&s, req("DELETE", &member, &admin, "")).await;
+        assert_eq!(st, StatusCode::NO_CONTENT);
+        let (_, mine) = call(&s, req("GET", "/api/libraries", &gast, "")).await;
+        assert_eq!(mine, serde_json::json!([]));
     }
 
     #[tokio::test]
