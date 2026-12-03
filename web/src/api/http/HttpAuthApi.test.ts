@@ -73,4 +73,41 @@ describe('HttpAuthApi', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json([{ id: 't2', name: 'Claude', scope: 'read', kind: 'mcp', created_at: 1, expires_at: 3601 }])))
     expect((await new HttpAuthApi().tokens())[0]).toMatchObject({ expiresAt: 3601, lastUsedAt: null })
   })
+
+  it('signs in again when adding a passkey needs a fresh session, then retries once', async () => {
+    vi.stubGlobal('PublicKeyCredential', FakeCredential)
+    vi.stubGlobal('navigator', {
+      credentials: { get: vi.fn().mockResolvedValue(new FakeCredential()), create: vi.fn().mockResolvedValue(new FakeCredential()) },
+    })
+    const reauth = new Response(JSON.stringify({ error: { code: 'reauth_required', message: 'zu alt' } }), {
+      status: 403,
+      headers: { 'Content-Type': 'application/json' },
+    })
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(reauth)
+      .mockResolvedValueOnce(json({ options: {} }))
+      .mockResolvedValueOnce(json({ id: 'u1', name: 'Seya', is_admin: true, used_bytes: 1, quota_bytes: null }))
+      .mockResolvedValueOnce(json({ options: {} }))
+      .mockResolvedValueOnce(json({ id: 'p2', name: 'iPhone', created_at: 5 }))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await new HttpAuthApi().addPasskey('iPhone')).toEqual({ id: 'p2', name: 'iPhone', createdAt: 5 })
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
+      '/api/me/passkeys/register/start',
+      '/api/auth/login/start',
+      '/api/auth/login/finish',
+      '/api/me/passkeys/register/start',
+      '/api/me/passkeys/register/finish',
+    ])
+    expect(JSON.parse(fetchMock.mock.calls[3]![1].body)).toEqual({ name: 'iPhone' })
+  })
+
+  it('does not retry other errors when removing a passkey', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: { code: 'conflict', message: 'letzter' } }), { status: 409, headers: { 'Content-Type': 'application/json' } }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(new HttpAuthApi().removePasskey('p1')).rejects.toMatchObject({ code: 'conflict' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
 })

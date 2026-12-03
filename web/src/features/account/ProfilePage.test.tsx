@@ -17,8 +17,36 @@ describe('Profil', () => {
     expect(within(sessions).queryByRole('columnheader', { name: 'Nutzer' })).not.toBeInTheDocument()
     expect(await within(sessions).findByText('Gemini CLI')).toBeInTheDocument()
     expect(within(sessions).queryByText('Mias iPad')).not.toBeInTheDocument()
+    expect(within(sessions).getByRole('row', { name: /Home-PC · Chrome/ })).toHaveTextContent('Dieses Gerät')
     const before = (await within(sessions).findAllByRole('button', { name: /beenden$/ })).length
     await userEvent.click(within(sessions).getAllByRole('button', { name: /beenden$/ })[0]!)
     await waitFor(() => expect(within(sessions).queryAllByRole('button', { name: /beenden$/ })).toHaveLength(before - 1))
+  })
+
+  it('adds, renames and removes passkeys but keeps the last one', async () => {
+    renderApp('/profil')
+    const card = await screen.findByRole('region', { name: 'Passkeys' })
+    await within(card).findByRole('row', { name: /Home-PC/ })
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Passkey hinzufügen' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'iPhone')
+    await userEvent.click(screen.getByRole('button', { name: 'Weiter' }))
+    await within(card).findByRole('row', { name: /iPhone/ })
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Passkey iPhone umbenennen' }))
+    const input = screen.getByRole('textbox', { name: 'Name' })
+    await userEvent.clear(input)
+    await userEvent.type(input, 'Handy')
+    await userEvent.click(screen.getByRole('button', { name: 'Umbenennen' }))
+    await within(card).findByRole('row', { name: /Handy/ })
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Passkey Handy entfernen' }))
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Passkey „Handy“ entfernen?' })).getByRole('button', { name: 'Entfernen' }))
+    await waitFor(() => expect(within(card).queryByRole('row', { name: /Handy/ })).not.toBeInTheDocument())
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Passkey Home-PC entfernen' }))
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Passkey „Home-PC“ entfernen?' })).getByRole('button', { name: 'Entfernen' }))
+    expect(await within(card).findByRole('alert')).toHaveTextContent('Der letzte Passkey bleibt')
+    expect(within(card).getByRole('row', { name: /Home-PC/ })).toBeInTheDocument()
   })
 })

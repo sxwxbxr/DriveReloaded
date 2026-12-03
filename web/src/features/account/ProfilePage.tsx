@@ -4,11 +4,12 @@ import { formatBytes, formatPercent } from '../../shared/lib/format'
 import { Card, Facts } from '../../shared/ui/Card'
 import { SessionsCard } from '../admin/SessionsCard'
 import { useDriveOutlet } from '../drive/driveOutlet'
+import { PasskeysCard } from './PasskeysCard'
 
-/** Eigenes Konto: Belegung, eigene Sitzungen, Weg zu den Zugängen. */
+/** Eigenes Konto: Belegung, Passkeys, eigene Sitzungen, Weg zu den Zugängen. */
 export function ProfilePage() {
   const { account } = useDriveOutlet()
-  // shortcut: Name, Bild und Passkeys fehlen, bis der Vertrag sie hat (Auth-Thread, api:-PR)
+  // shortcut: Name und Bild fehlen, bis der Vertrag sie hat (Auth-Thread, api:-PR)
   return (
     <>
       <Card title="Profil" wide busy={account === null}>
@@ -29,6 +30,7 @@ export function ProfilePage() {
           />
         )}
       </Card>
+      <PasskeysCard />
       {account && <SessionsCard user={account.name} />}
     </>
   )

@@ -106,4 +106,6 @@ export interface Session {
   device: string | null
   createdAt: number
   lastSeenAt: number
+  /** Die Sitzung dieses Browsers. */
+  current: boolean
 }
