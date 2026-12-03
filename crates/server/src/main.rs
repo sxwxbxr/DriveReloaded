@@ -803,6 +803,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn aborted_upload_is_400_and_leaves_nothing() {
+        use axum::body::Body;
+        use axum::http::{Request, header};
+        use tower::ServiceExt;
+
+        let s = state("abbruch");
+        let (cookie, store) = login(&s, "seya");
+        // Client reisst mitten im Körper ab
+        let chunks = futures_util::stream::iter([
+            Ok(vec![0u8; 8]),
+            Err(io::Error::new(io::ErrorKind::BrokenPipe, "weg")),
+        ]);
+        let req = Request::put("/api/files?path=halb.bin")
+            .header(header::COOKIE, cookie)
+            .header(header::ORIGIN, "http://localhost:8080")
+            .body(Body::from_stream(chunks))
+            .unwrap();
+        let res = router(s.clone()).oneshot(req).await.unwrap();
+
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        assert!(store.entry("halb.bin").is_err());
+        assert_eq!(
+            std::fs::read_dir(store.files.parent().unwrap().join("meta").join("tmp"))
+                .unwrap()
+                .count(),
+            0
+        );
+    }
+
+    #[tokio::test]
     async fn download_supports_range_etag_and_blake3() {
         use axum::body::Body;
         use tower::ServiceExt;
