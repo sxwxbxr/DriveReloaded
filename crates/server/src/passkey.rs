@@ -117,7 +117,11 @@ fn signed_in(s: &AppState, user: &User) -> ApiResult<Response> {
     let secret = s.accounts.create_session(&user.id, "web", None)?;
     Ok((
         [(header::SET_COOKIE, session_cookie(&secret, SESSION_SECS))],
-        Json(me_body(user)),
+        Json({
+            let mut body = me_body(user);
+            body["auth"] = "session".into();
+            body
+        }),
     )
         .into_response())
 }

@@ -127,7 +127,13 @@ pub fn session_cookie(secret: &str, max_age: i64) -> HeaderValue {
 }
 
 async fn me(Extension(auth): Extension<Auth>) -> Json<Value> {
-    Json(me_body(&auth.user))
+    let mut body = me_body(&auth.user);
+    body["auth"] = match &auth.via {
+        Via::Session { .. } => "session",
+        Via::Token { kind, .. } => kind.as_str(),
+    }
+    .into();
+    Json(body)
 }
 
 async fn logout(State(s): Shared, Extension(auth): Extension<Auth>) -> ApiResult<Response> {
@@ -270,6 +276,7 @@ mod tests {
             .body(Body::empty())
             .unwrap();
         let (status, me) = call(&s, req).await;
+        assert_eq!(me["auth"], "mcp");
         assert_eq!(
             (status, me["name"].as_str()),
             (StatusCode::OK, Some("seya"))
