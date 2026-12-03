@@ -11,6 +11,20 @@ export const ROUTES = {
 export type SectionId = keyof typeof ROUTES
 
 export const ADMIN_ROUTE = '/verwaltung'
+export const LOGIN_ROUTE = '/anmelden'
+/** Muss zur Einladungs-URL des Servers passen: `/einladung/{token}`. */
+export const INVITE_ROUTE = '/einladung/:token'
+/** Wohin nach dem Anmelden, als `?weiter=`; nur Pfade dieser Seite. */
+export const NEXT_PARAM = 'weiter'
+
+export function loginHref(next: string): string {
+  return `${LOGIN_ROUTE}?${new URLSearchParams({ [NEXT_PARAM]: next })}`
+}
+
+/** Nur eigene Pfade übernehmen, damit `?weiter=` nicht auf fremde Seiten führt. */
+export function safeNext(next: string | null): string {
+  return next?.startsWith('/') && !next.startsWith('//') ? next : ROUTES.drive
+}
 
 export function folderHref(path: string): string {
   return path === '' ? ROUTES.drive : `${ROUTES.drive}/${path.split('/').map(encodeURIComponent).join('/')}`

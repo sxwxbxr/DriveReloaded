@@ -1,0 +1,44 @@
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
+import { safeNext } from '../../app/routes'
+import { renderApp } from '../../test/renderApp'
+
+describe('Anmelden', () => {
+  it('sends a signed-out visitor to the login and back to the page afterwards', async () => {
+    const { api, router } = renderApp('/ablage/Belege')
+    api.signedIn = false // greift vor der ersten Antwort von /me
+    await waitFor(() => expect(router.state.location.pathname).toBe('/anmelden'))
+    expect(router.state.location.search).toBe('?weiter=%2Fablage%2FBelege')
+    await userEvent.click(screen.getByRole('button', { name: 'Mit Passkey anmelden' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/ablage/Belege'))
+  })
+
+  it('logs out from the account menu', async () => {
+    const { router } = renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Konto Seya' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Abmelden' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/anmelden'))
+  })
+
+  it('only follows own paths after login', () => {
+    expect(safeNext('/ablage/Belege')).toBe('/ablage/Belege')
+    expect(safeNext('//evil.example')).toBe('/ablage')
+    expect(safeNext('https://evil.example')).toBe('/ablage')
+    expect(safeNext(null)).toBe('/ablage')
+  })
+})
+
+describe('Einladung', () => {
+  it('creates the account with the suggested name and opens the drive', async () => {
+    const { router } = renderApp('/einladung/demo')
+    expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveValue('Mia')
+    await userEvent.click(screen.getByRole('button', { name: 'Passkey erstellen' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/ablage'))
+  })
+
+  it('rejects an unknown or expired link', async () => {
+    renderApp('/einladung/alt')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Einladung ungültig oder abgelaufen')
+  })
+})

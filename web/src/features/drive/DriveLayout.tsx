@@ -1,8 +1,9 @@
 import { useCallback, useRef, useState, type ChangeEvent } from 'react'
-import { Outlet, useLocation, useNavigate } from 'react-router'
+import { Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import { isApiError } from '../../api/types'
 import { useApi } from '../../app/ApiContext'
-import { folderFromPathname, folderHref, sectionFromPathname } from '../../app/routes'
+import { useAuthApi } from '../../app/AuthApiContext'
+import { folderFromPathname, folderHref, LOGIN_ROUTE, loginHref, sectionFromPathname } from '../../app/routes'
 import { useLoad } from '../../shared/lib/useLoad'
 import { NameDialog } from '../../shared/ui/NameDialog'
 import type { DriveOutletContext } from './driveOutlet'
@@ -16,8 +17,9 @@ import { useUploads, type ReplaceChoice } from './useUploads'
 /** Rahmen der Nutzerseite: Kopfzeile, Navigation, „Neu“-Aktionen und Upload-Anzeige. */
 export function DriveLayout() {
   const api = useApi()
+  const auth = useAuthApi()
   const navigate = useNavigate()
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const [revision, setRevision] = useState(0)
   const [folderDialog, setFolderDialog] = useState<{ error?: string } | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -45,6 +47,15 @@ export function DriveLayout() {
     }
   }
 
+  const logout = async () => {
+    await auth.logout().catch(() => undefined)
+    navigate(LOGIN_ROUTE, { replace: true })
+  }
+
+  if (accountState.status === 'error' && isApiError(accountState.error, 'unauthorized')) {
+    return <Navigate to={loginHref(pathname + search)} replace />
+  }
+
   const onFilesChosen = (event: ChangeEvent<HTMLInputElement>) => {
     const files = [...(event.target.files ?? [])]
     event.target.value = ''
@@ -55,7 +66,7 @@ export function DriveLayout() {
 
   return (
     <div className={styles.app}>
-      <Header account={account} />
+      <Header account={account} onLogout={logout} />
       <div className={styles.body}>
         <Sidebar
           account={account}
