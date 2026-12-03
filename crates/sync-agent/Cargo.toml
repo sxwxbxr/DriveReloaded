@@ -1,0 +1,14 @@
+[package]
+name = "drivereloaded-sync-agent"
+version = "0.1.0"
+edition = "2024"
+description = "Hintergrunddienst des Sync-Clients: Dateiüberwachung, Zeitplan, Pause, Status"
+
+[dependencies]
+drivereloaded-sync-core = { path = "../sync-core" }
+notify = "9"
+tracing = "0.1.44"
+
+[dev-dependencies]
+drivereloaded-sync-core = { path = "../sync-core", features = ["test-support"] }
+tempfile = "3"
