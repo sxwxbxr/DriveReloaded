@@ -216,6 +216,7 @@ fn error_from_code(code: &str, server_error: bool) -> RemoteError {
         "unauthorized" => RemoteError::Unauthorized,
         // Ein Proxy davor (Cloudflare: 100 MB) antwortet ohne JSON-Fehler.
         "payload_too_large" | "http_413" => RemoteError::TooLarge,
+        "insufficient_storage" | "http_507" => RemoteError::StorageFull,
         "maintenance" | "internal" => RemoteError::Unavailable(code.to_owned()),
         _ if server_error => RemoteError::Unavailable(code.to_owned()),
         _ => RemoteError::Rejected(code.to_owned()),
@@ -285,6 +286,12 @@ mod tests {
             error_from_code("maintenance", false),
             RemoteError::Unavailable(_)
         ));
+        for code in ["insufficient_storage", "http_507"] {
+            assert!(matches!(
+                error_from_code(code, true),
+                RemoteError::StorageFull
+            ));
+        }
         for code in ["payload_too_large", "http_413"] {
             assert!(matches!(
                 error_from_code(code, false),

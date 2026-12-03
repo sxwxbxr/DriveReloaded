@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::conflict::{conflict_copy_path, utc_date};
 use crate::error::{SyncError, SyncResult};
@@ -30,6 +30,8 @@ pub struct SyncOptions {
     /// Obergrenze für Durchläufe pro [`SyncEngine::sync`]. Ein Konflikt
     /// braucht zwei: Kopie anlegen, dann Kopie hochladen.
     pub max_passes: usize,
+    /// So lange ruhen Uploads, nachdem der Server „Speicher voll“ meldete.
+    pub storage_full_pause: Duration,
 }
 
 impl SyncOptions {
@@ -39,6 +41,7 @@ impl SyncOptions {
             deletion_guard: DeletionGuard::default(),
             allow_mass_deletion: None,
             max_passes: 5,
+            storage_full_pause: Duration::from_secs(60 * 60),
         }
     }
 }
@@ -55,6 +58,8 @@ pub struct SyncReport {
     pub failed: Vec<(SyncPath, String)>,
     /// Zu gross für den Server; erst eine geänderte Grösse wird erneut hochgeladen.
     pub too_large: Vec<SyncPath>,
+    /// Uploads ruhen, weil der Speicher auf dem Server voll ist.
+    pub storage_full: bool,
     /// Gesetzt, wenn Löschungen wegen des Schutzes zurückgehalten wurden.
     pub held_back_deletions: Option<MassDeletion>,
 }
@@ -79,6 +84,8 @@ enum Outcome {
     AlreadyEqual,
     /// Der Server nimmt die Datei in dieser Grösse nicht an.
     TooLarge,
+    /// Der Speicher auf dem Server ist voll; Uploads ruhen eine Weile.
+    StorageFull,
 }
 
 pub struct SyncEngine<R> {
@@ -93,6 +100,9 @@ pub struct SyncEngine<R> {
     /// Erst eine andere Grösse versucht es erneut, statt bei jedem Abgleich
     /// gigabyteweise umsonst hochzuladen.
     too_large: HashMap<SyncPath, u64>,
+    /// Bis dahin keine Uploads, weil der Server voll ist. Herunterladen
+    /// und Löschen laufen weiter.
+    storage_full_until: Option<Instant>,
 }
 
 impl<R: Remote> SyncEngine<R> {
@@ -113,6 +123,7 @@ impl<R: Remote> SyncEngine<R> {
             options,
             placeholders: None,
             too_large: HashMap::new(),
+            storage_full_until: None,
         }
     }
 
@@ -186,6 +197,7 @@ impl<R: Remote> SyncEngine<R> {
             match self.execute(planned, &remote, &local) {
                 Ok(Outcome::Done) => record(report, planned),
                 Ok(Outcome::AlreadyEqual) => {}
+                Ok(Outcome::StorageFull) => report.storage_full = true,
                 Ok(Outcome::TooLarge) => {
                     if !report.too_large.contains(&planned.path) {
                         report.too_large.push(planned.path.clone());
@@ -258,6 +270,12 @@ impl<R: Remote> SyncEngine<R> {
         if self.too_large.get(path) == Some(&scanned.size) {
             return Ok(Outcome::TooLarge);
         }
+        if self
+            .storage_full_until
+            .is_some_and(|until| Instant::now() < until)
+        {
+            return Ok(Outcome::StorageFull);
+        }
         let mut file = match File::open(path.to_local(&self.root)) {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Outcome::Superseded),
@@ -268,6 +286,10 @@ impl<R: Remote> SyncEngine<R> {
             Err(RemoteError::TooLarge) => {
                 self.too_large.insert(path.clone(), scanned.size);
                 return Ok(Outcome::TooLarge);
+            }
+            Err(RemoteError::StorageFull) => {
+                self.storage_full_until = Some(Instant::now() + self.options.storage_full_pause);
+                return Ok(Outcome::StorageFull);
             }
             result => result?,
         };
