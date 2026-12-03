@@ -1,5 +1,5 @@
 import type { AuthApi, ConsentRequest } from '../AuthApi'
-import { ApiError, type ApiToken, type NewToken } from '../types'
+import { ApiError, type ApiToken, type NewToken, type Passkey } from '../types'
 import type { MockDriveApi } from './MockDriveApi'
 
 /** Gültige Einladung im Mock: /einladung/demo. */
@@ -12,6 +12,8 @@ export class MockAuthApi implements AuthApi {
     { id: 't1', name: 'Laptop', kind: 'device', scope: 'write', createdAt: 1_764_000_000, lastUsedAt: 1_764_700_000, expiresAt: null },
   ]
   private nextTokenId = 2
+  private passkeyList: Passkey[] = [{ id: 'p1', name: 'Home-PC', createdAt: 1_764_000_000 }]
+  private nextPasskeyId = 2
 
   constructor(drive: MockDriveApi) {
     this.drive = drive
@@ -62,5 +64,28 @@ export class MockAuthApi implements AuthApi {
   async revokeToken(id: string) {
     if (!this.tokenList.some((t) => t.id === id)) throw new ApiError('not_found', 'Token unbekannt')
     this.tokenList = this.tokenList.filter((t) => t.id !== id)
+  }
+
+  async passkeys() {
+    return [...this.passkeyList]
+  }
+
+  async addPasskey(name: string) {
+    const passkey = { id: `p${this.nextPasskeyId++}`, name: name.trim() || 'Passkey', createdAt: Math.floor(Date.now() / 1000) }
+    this.passkeyList.push(passkey)
+    return passkey
+  }
+
+  async renamePasskey(id: string, name: string) {
+    const passkey = this.passkeyList.find((p) => p.id === id)
+    if (!passkey) throw new ApiError('not_found', 'Passkey unbekannt')
+    passkey.name = name.trim()
+    return { ...passkey }
+  }
+
+  async removePasskey(id: string) {
+    if (!this.passkeyList.some((p) => p.id === id)) throw new ApiError('not_found', 'Passkey unbekannt')
+    if (this.passkeyList.length === 1) throw new ApiError('conflict', 'Letzter Passkey')
+    this.passkeyList = this.passkeyList.filter((p) => p.id !== id)
   }
 }

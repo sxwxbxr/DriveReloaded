@@ -1,12 +1,13 @@
 import type { AuthApi, ConsentRequest, InviteInfo } from '../AuthApi'
 import type { components, paths } from '../schema.gen'
-import type { Account, ApiToken, NewToken } from '../types'
-import { ApiError } from '../types'
+import type { Account, ApiToken, NewToken, Passkey } from '../types'
+import { ApiError, isApiError } from '../types'
 import { toAccount } from './HttpDriveApi'
 import { apiUrl, requestJson } from './request'
 
 type WireMe = components['schemas']['Me']
 type WireToken = components['schemas']['Token']
+type WirePasskey = components['schemas']['Passkey']
 type WireInvite = paths['/invites/{token}']['get']['responses'][200]['content']['application/json']
 
 /** WebAuthn nach Level 3: der Server liefert die Optionen als JSON, der Browser antwortet mit `toJSON()`. */
@@ -54,6 +55,45 @@ export class HttpAuthApi implements AuthApi {
   async revokeToken(id: string) {
     await requestJson('DELETE', apiUrl(`/tokens/${encodeURIComponent(id)}`))
   }
+
+  async passkeys(): Promise<Passkey[]> {
+    return (await requestJson<WirePasskey[]>('GET', apiUrl('/me/passkeys'))).map(toPasskey)
+  }
+
+  addPasskey(name: string): Promise<Passkey> {
+    return this.withFreshLogin(async () => {
+      const { options } = await requestJson<{ options: PublicKeyCredentialCreationOptionsJSON }>('POST', apiUrl('/me/passkeys/register/start'), { name })
+      const credential = await ceremony('parseCreationOptionsFromJSON', () =>
+        navigator.credentials.create({ publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options) }),
+      )
+      return toPasskey(await requestJson<WirePasskey>('POST', apiUrl('/me/passkeys/register/finish'), { credential }))
+    })
+  }
+
+  async renamePasskey(id: string, name: string): Promise<Passkey> {
+    return toPasskey(await requestJson<WirePasskey>('PATCH', apiUrl(`/me/passkeys/${encodeURIComponent(id)}`), { name }))
+  }
+
+  removePasskey(id: string): Promise<void> {
+    return this.withFreshLogin(async () => {
+      await requestJson('DELETE', apiUrl(`/me/passkeys/${encodeURIComponent(id)}`))
+    })
+  }
+
+  /** Der Server will für Passkey-Änderungen eine Sitzung unter 5 Minuten: dann neu anmelden und einmal wiederholen. */
+  private async withFreshLogin<T>(run: () => Promise<T>): Promise<T> {
+    try {
+      return await run()
+    } catch (error) {
+      if (!isApiError(error, 'reauth_required')) throw error
+      await this.login()
+      return run()
+    }
+  }
+}
+
+function toPasskey(wire: WirePasskey): Passkey {
+  return { id: wire.id, name: wire.name, createdAt: wire.created_at }
 }
 
 function toToken(wire: WireToken): ApiToken {

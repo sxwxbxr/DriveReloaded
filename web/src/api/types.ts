@@ -71,6 +71,12 @@ export interface Account {
   maxUploadBytes: number
 }
 
+export interface Passkey {
+  id: string
+  name: string
+  createdAt: number
+}
+
 export interface UploadProgress {
   loadedBytes: number
   totalBytes: number

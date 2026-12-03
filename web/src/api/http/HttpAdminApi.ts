@@ -152,5 +152,6 @@ function toSession(wire: Wire['Session']): Session {
     device: wire.device ?? null,
     createdAt: wire.created_at,
     lastSeenAt: wire.last_seen_at,
+    current: wire.current,
   }
 }

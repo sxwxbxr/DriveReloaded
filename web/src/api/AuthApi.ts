@@ -1,5 +1,5 @@
 import type { paths } from './schema.gen'
-import type { Account, ApiToken, NewToken } from './types'
+import type { Account, ApiToken, NewToken, Passkey } from './types'
 
 /** Anfrage eines OAuth-Clients (claude.ai-Connector), unverändert aus der Adresse von /oauth/authorize. */
 /** `client_name` ist genau der angezeigte Name; der Server lehnt ab, wenn er nicht zur client_id passt. */
@@ -32,4 +32,12 @@ export interface AuthApi {
   createToken(token: NewToken): Promise<{ token: ApiToken; secret: string }>
   /** DELETE /tokens/{id} */
   revokeToken(id: string): Promise<void>
+  /** GET /me/passkeys, älteste zuerst */
+  passkeys(): Promise<Passkey[]>
+  /** POST /me/passkeys/register/start + finish; meldet bei `reauth_required` neu an und versucht es einmal neu */
+  addPasskey(name: string): Promise<Passkey>
+  /** PATCH /me/passkeys/{id} */
+  renamePasskey(id: string, name: string): Promise<Passkey>
+  /** DELETE /me/passkeys/{id}; der letzte Passkey gibt `conflict`; Neuanmeldung wie bei `addPasskey` */
+  removePasskey(id: string): Promise<void>
 }

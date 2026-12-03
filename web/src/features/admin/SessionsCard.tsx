@@ -50,9 +50,14 @@ export function SessionsCard({ user }: { user?: string }) {
                     {formatModified(session.lastSeenAt)} {formatTime(session.lastSeenAt)}
                   </td>
                   <td className={styles.num}>
-                    <Button aria-label={`Sitzung ${session.device ?? session.id} beenden`} onClick={() => end(session.id)}>
-                      Beenden
-                    </Button>
+                    {/* Die eigene Sitzung beenden hiesse sich selbst abmelden; dafür gibt es „Abmelden“. */}
+                    {session.current ? (
+                      <span className={styles.muted}>Dieses Gerät</span>
+                    ) : (
+                      <Button aria-label={`Sitzung ${session.device ?? session.id} beenden`} onClick={() => end(session.id)}>
+                        Beenden
+                      </Button>
+                    )}
                   </td>
                 </tr>
               ))}
