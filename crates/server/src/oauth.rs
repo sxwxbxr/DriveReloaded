@@ -24,10 +24,6 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/.well-known/oauth-authorization-server", get(metadata))
         // Gehört eigentlich zum MCP-Dienst; tailscale serve gibt aber nur /mcp dorthin, also liefert sie der Server.
         .route(
-            "/.well-known/oauth-protected-resource",
-            get(resource_metadata),
-        )
-        .route(
             "/.well-known/oauth-protected-resource/mcp",
             get(resource_metadata),
         )
@@ -414,10 +410,7 @@ mod tests {
         .await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(meta["token_endpoint"], "http://localhost:8080/oauth/token");
-        for path in [
-            "/.well-known/oauth-protected-resource/mcp",
-            "/.well-known/oauth-protected-resource",
-        ] {
+        for path in ["/.well-known/oauth-protected-resource/mcp"] {
             let (st, prm) = call(&s, Request::get(path).body(Body::empty()).unwrap()).await;
             assert_eq!(st, StatusCode::OK);
             assert_eq!(prm["resource"], "http://localhost:8080/mcp");
