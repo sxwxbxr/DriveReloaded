@@ -99,7 +99,9 @@ paths:
     get:
       x-status: planned
       summary: Dateiinhalt herunterladen, mit Range-Unterstützung
-      description: Taugt direkt als Download-URL. Antwort setzt ETag = rev und Content-Type = mime.
+      description: |
+        Taugt direkt als Download-URL. Antwort setzt ETag = rev, Content-Type = mime und, wenn
+        bekannt, `X-Content-Blake3: <hex>`.
       parameters: [{ $ref: "#/components/parameters/Path" }]
       responses:
         "200":
@@ -255,6 +257,10 @@ paths:
         `since=0` liefert den Vollstand (alle Einträge als upsert). Ist `since` älter als das
         aufbewahrte Journal → 410 `cursor_expired`, Client holt dann den Vollstand.
         Bei `more: true` sofort mit `cursor` weiterfragen. Später zusätzlich WebSocket-Push.
+        Ordner löschen: genau ein `delete` für den Ordner, der Inhalt gilt als mitgelöscht.
+        Ordner verschieben/umbenennen: ein `delete` für den alten Pfad, danach je ein `upsert` für den
+        Ordner und jeden enthaltenen Eintrag unter dem neuen Pfad, mit unveränderter `id` und `blake3`.
+        Clients erkennen daran Verschiebungen und müssen nichts neu laden.
       parameters:
         - { name: since, in: query, required: true, schema: { type: integer, minimum: 0 } }
         - { name: limit, in: query, schema: { type: integer, default: 1000, maximum: 5000 } }
@@ -612,6 +618,7 @@ components:
         modified: { type: integer }
         rev: { type: string, description: "Undurchsichtig; neu bei jeder Inhaltsänderung" }
         mime: { type: [string, "null"], description: "null bei Ordnern" }
+        blake3: { type: [string, "null"], description: "BLAKE3 des Inhalts (Hex). null bei Ordnern und solange noch nicht berechnet (z. B. Datei kam über Samba). (planned)" }
         vault: { type: boolean, description: "Liegt im Tresor. (planned)" }
     TrashEntry:
       type: object
