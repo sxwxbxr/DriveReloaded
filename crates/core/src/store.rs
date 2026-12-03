@@ -394,6 +394,42 @@ impl Store {
         rows.collect::<Result<_, _>>().map_err(db_err)
     }
 
+    /// Löscht Papierkorb-Einträge, die vor `before` (Unix-Sekunden) gelöscht wurden, endgültig; gibt ihre Zahl zurück.
+    /// Versionen bleiben als Waisen erhalten, sie sind Nutzerdaten und kein Teil des Papierkorbs.
+    pub fn purge_trash(&self, before: i64) -> io::Result<usize> {
+        let mut db = self.lock()?;
+        let ids: Vec<i64> = db
+            .prepare("SELECT id FROM trash WHERE deleted_at < ?1")
+            .and_then(|mut st| st.query_map([before], |r| r.get(0))?.collect())
+            .map_err(db_err)?;
+        for &id in &ids {
+            let item = self.meta.join("trash").join(id.to_string());
+            // Erst die Platte: scheitert sie, bleibt der Eintrag sichtbar und der nächste Lauf versucht es erneut
+            let gone = match std::fs::symlink_metadata(&item) {
+                Ok(m) if m.is_dir() => std::fs::remove_dir_all(&item),
+                Ok(_) => std::fs::remove_file(&item),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(e),
+            };
+            gone?;
+            let key = trash_key(id);
+            let tx = db.transaction().map_err(db_err)?;
+            for table in ["ids", "hashes"] {
+                tx.execute(&format!("DELETE FROM {table} WHERE {UNDER}"), [&key])
+                    .map_err(db_err)?;
+            }
+            tx.execute(
+                &format!("UPDATE versions SET path = '{ORPHAN}' || path WHERE {UNDER}"),
+                [&key],
+            )
+            .map_err(db_err)?;
+            tx.execute("DELETE FROM trash WHERE id = ?1", [id])
+                .map_err(db_err)?;
+            tx.commit().map_err(db_err)?;
+        }
+        Ok(ids.len())
+    }
+
     /// Stellt am alten Ort wieder her. Ist der Ort belegt, bekommt die Datei einen freien Namen statt zu überschreiben.
     pub fn restore(&self, id: i64) -> io::Result<String> {
         let mut db = self.lock()?;
@@ -874,6 +910,53 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("dr-store-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         Store::open(&dir).unwrap()
+    }
+
+    #[test]
+    fn purge_trash_removes_only_old_entries_and_keeps_versions() {
+        let s = store("purge");
+        let first = s.write("alt.txt", b"1", None).unwrap();
+        s.write("alt.txt", b"2", Some(&first.rev)).unwrap();
+        std::fs::create_dir_all(s.files.join("Ordner/sub")).unwrap();
+        std::fs::write(s.files.join("Ordner/sub/x.txt"), b"x").unwrap();
+        s.write("neu.txt", b"n", None).unwrap();
+        let old = s.trash("alt.txt", None).unwrap();
+        let dir = s.trash("Ordner", None).unwrap();
+        let new = s.trash("neu.txt", None).unwrap();
+        let cutoff = new.deleted_at;
+        s.lock()
+            .unwrap()
+            .execute(
+                "UPDATE trash SET deleted_at = ?1 WHERE id IN (?2, ?3)",
+                params![cutoff - 1, old.id, dir.id],
+            )
+            .unwrap();
+
+        assert_eq!(s.purge_trash(cutoff).unwrap(), 2);
+        let left = s.list_trash().unwrap();
+        assert_eq!((left.len(), left[0].id), (1, new.id));
+        assert!(!s.meta.join("trash").join(old.id.to_string()).exists());
+        assert!(!s.meta.join("trash").join(dir.id.to_string()).exists());
+        assert!(s.meta.join("trash").join(new.id.to_string()).exists());
+        // Die Version von alt.txt bleibt als Waise, nichts zeigt mehr auf den gelöschten Schlüssel
+        let db = s.lock().unwrap();
+        let orphans: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM versions WHERE path LIKE ':orphan/:trash/%'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let stale: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM ids WHERE path = ?1 OR path = ?2",
+                [trash_key(old.id), trash_key(dir.id)],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!((orphans, stale), (1, 0));
+        drop(db);
+        assert_eq!(s.purge_trash(cutoff).unwrap(), 0);
     }
 
     #[test]

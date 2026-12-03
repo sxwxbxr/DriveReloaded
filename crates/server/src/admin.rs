@@ -223,6 +223,24 @@ async fn errors(State(s): Shared, Query(q): Query<Window>) -> ApiResult<Json<Val
     ))
 }
 
+/// Aufbewahrungsfrist im Papierkorb (Seya, 3.12.: 30 Tage).
+const TRASH_KEEP_SECS: i64 = 30 * 24 * 3600;
+
+/// Leert die Papierkörbe aller Nutzer und Bibliotheken bis `before`; gibt die Zahl der gelöschten Einträge zurück.
+fn purge_all_trash(s: &AppState, before: i64) -> std::io::Result<usize> {
+    let users = s.accounts.users()?.into_iter().map(|(id, _)| ("users", id));
+    let libraries = s
+        .accounts
+        .all_libraries()?
+        .into_iter()
+        .map(|l| ("libraries", l.id));
+    let mut removed = 0;
+    for (area, id) in users.chain(libraries) {
+        removed += s.store_at(area, &id)?.purge_trash(before)?;
+    }
+    Ok(removed)
+}
+
 async fn action(State(s): Shared, Path(action): Path<String>) -> ApiResult<StatusCode> {
     match action.as_str() {
         "maintenance_on" | "maintenance_off" => {
@@ -247,7 +265,16 @@ async fn action(State(s): Shared, Path(action): Path<String>) -> ApiResult<Statu
             request_smart_test(file.as_deref())?;
             Ok(StatusCode::ACCEPTED)
         }
-        "empty_trash_older" | "backup_start" => Err(std::io::Error::new(
+        "empty_trash_older" => {
+            let before = stats::now() - TRASH_KEEP_SECS;
+            let st = s.clone();
+            let removed = tokio::task::spawn_blocking(move || purge_all_trash(&st, before))
+                .await
+                .map_err(std::io::Error::other)??;
+            tracing::warn!("Papierkorb geleert: {removed} Einträge älter als 30 Tage");
+            Ok(StatusCode::ACCEPTED)
+        }
+        "backup_start" => Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "noch nicht umgesetzt",
         )
@@ -452,6 +479,38 @@ mod tests {
             StatusCode::FORBIDDEN,
             "Admin-Token reicht nicht"
         );
+    }
+
+    #[tokio::test]
+    async fn empty_trash_older_keeps_young_entries_and_covers_libraries() {
+        let s = state("papierkorb-leeren");
+        let admin = test_login(&s, "seya", true);
+        let (uid, _) = s.accounts.users().unwrap().remove(0);
+        let lib = s.accounts.create_library("Familie", &uid).unwrap();
+        let stores = [
+            s.store_for(&uid).unwrap(),
+            s.store_at("libraries", &lib.id).unwrap(),
+        ];
+        for store in &stores {
+            store.write("weg.txt", b"x", None).unwrap();
+            store.trash("weg.txt", None).unwrap();
+        }
+        let req = Request::post("/api/admin/actions/empty_trash_older")
+            .header(header::COOKIE, &admin)
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(call(&s, req).await.0, StatusCode::ACCEPTED);
+        for store in &stores {
+            assert_eq!(store.list_trash().unwrap().len(), 1, "jünger als 30 Tage");
+        }
+        // Mit einer Grenze in der Zukunft gilt alles als alt: Nutzer und Bibliothek werden geleert
+        assert_eq!(
+            super::purge_all_trash(&s, crate::stats::now() + 1).unwrap(),
+            2
+        );
+        for store in &stores {
+            assert!(store.list_trash().unwrap().is_empty());
+        }
     }
 
     #[tokio::test]
