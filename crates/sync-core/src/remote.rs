@@ -75,6 +75,9 @@ pub enum RemoteError {
     /// Die Datei überschreitet die Upload-Grenze des Servers (HTTP 413).
     #[error("Datei zu gross für den Server")]
     TooLarge,
+    /// Platte voll oder Kontingent erreicht (HTTP 507).
+    #[error("Speicher auf dem Server voll")]
+    StorageFull,
     /// Der Server lehnt die Anfrage ab (Fehlercode aus dem API-Vertrag, z. B.
     /// `forbidden`). Erneutes Versuchen hilft erst nach einer Änderung.
     #[error("Server lehnt ab: {0}")]

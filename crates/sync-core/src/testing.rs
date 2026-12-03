@@ -25,6 +25,7 @@ struct Inner {
     token_revoked: bool,
     cursor_expired: bool,
     max_upload: Option<u64>,
+    storage_full: bool,
 }
 
 /// Lässt Aufrufe zufällig, aber reproduzierbar scheitern.
@@ -77,6 +78,11 @@ impl FakeRemote {
     /// Lehnt ab jetzt Uploads über `bytes` ab, wie der Server mit HTTP 413.
     pub fn max_upload(&self, bytes: Option<u64>) {
         self.lock().max_upload = bytes;
+    }
+
+    /// Lehnt ab jetzt jeden Upload ab, wie der Server bei voller Platte (HTTP 507).
+    pub fn storage_full(&self, full: bool) {
+        self.lock().storage_full = full;
     }
 
     pub fn stop_failures(&self) {
@@ -217,6 +223,9 @@ impl Remote for FakeRemote {
         }
         if inner.max_upload.is_some_and(|max| bytes.len() as u64 > max) {
             return Err(RemoteError::TooLarge);
+        }
+        if inner.storage_full {
+            return Err(RemoteError::StorageFull);
         }
         let current = inner.files.get(path).map(|(file, _)| &file.rev);
         if current != expected {

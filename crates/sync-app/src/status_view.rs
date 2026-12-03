@@ -11,6 +11,9 @@ pub fn status_line(status: &Status) -> String {
     match status {
         Status::Syncing => "Wird abgeglichen …".into(),
         Status::UpToDate(_) => "Auf dem neuesten Stand".into(),
+        Status::Incomplete(report) if report.storage_full => {
+            "Speicher auf dem Server voll, Hochladen pausiert".into()
+        }
         Status::Incomplete(report) if report.failed.is_empty() => {
             format!("{} zu gross für den Server", files(report.too_large.len()))
         }
@@ -161,6 +164,14 @@ mod tests {
         assert_eq!(
             status_line(&Status::Incomplete(too_large)),
             "2 Dateien zu gross für den Server"
+        );
+        let full = SyncReport {
+            storage_full: true,
+            ..SyncReport::default()
+        };
+        assert_eq!(
+            status_line(&Status::Incomplete(full)),
+            "Speicher auf dem Server voll, Hochladen pausiert"
         );
         let offline = |secs| Status::Offline {
             retry_in: Duration::from_secs(secs),

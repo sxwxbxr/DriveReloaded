@@ -190,7 +190,10 @@ impl<R: Remote, F: FnMut(Status)> Agent<R, F> {
                 self.backoff.reset();
                 let status = match report.held_back_deletions {
                     Some(mass) => Status::NeedsConfirmation(mass),
-                    None if !report.failed.is_empty() || !report.too_large.is_empty() => {
+                    None if !report.failed.is_empty()
+                        || !report.too_large.is_empty()
+                        || report.storage_full =>
+                    {
                         Status::Incomplete(report)
                     }
                     None => Status::UpToDate(report),

@@ -327,3 +327,35 @@ fn too_large_files_are_reported_and_not_retried_until_they_change() {
     assert_eq!(report.uploaded, vec![path("gross.bin")]);
     assert!(report.too_large.is_empty());
 }
+
+#[test]
+fn full_server_pauses_uploads_but_not_downloads() {
+    let (remote, mut laptop, _) = setup();
+    remote.storage_full(true);
+    remote.put("vom-Server.txt", b"neu");
+    laptop.write("a.txt", b"1");
+
+    let report = laptop.sync().unwrap();
+    assert!(report.storage_full);
+    assert!(report.failed.is_empty());
+    assert_eq!(report.downloaded, vec![path("vom-Server.txt")]);
+
+    // Während der Pause wird nicht neu versucht, auch wenn wieder Platz ist.
+    remote.storage_full(false);
+    assert!(laptop.sync().unwrap().storage_full);
+    assert!(!remote.contents().contains_key(&path("a.txt")));
+}
+
+#[test]
+fn uploads_resume_after_the_pause_once_there_is_space() {
+    let (remote, mut laptop, _) = setup();
+    laptop.engine.options_mut().storage_full_pause = std::time::Duration::ZERO;
+    remote.storage_full(true);
+    laptop.write("a.txt", b"1");
+    assert!(laptop.sync().unwrap().storage_full);
+
+    remote.storage_full(false);
+    let report = laptop.sync().unwrap();
+    assert!(!report.storage_full);
+    assert_eq!(report.uploaded, vec![path("a.txt")]);
+}
