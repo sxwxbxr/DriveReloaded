@@ -123,7 +123,7 @@ async fn revoke_invite(State(s): Shared, Path(id): Path<String>) -> ApiResult<St
 }
 
 async fn status(State(s): Shared) -> Json<Value> {
-    let disk_dir = s.store.files.clone();
+    let disk_dir = s.data_dir.clone();
     let smart_file = std::env::var_os("DR_SMART_JSON").map(std::path::PathBuf::from);
     // df blockiert kurz; nicht auf dem Async-Thread.
     let (usage, smart) = tokio::task::spawn_blocking(move || {
