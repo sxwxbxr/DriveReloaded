@@ -54,7 +54,7 @@ enum Message {
     SyncNow,
     Pause,
     Resume,
-    AllowMassDeletion,
+    AllowMassDeletion(MassDeletion),
     Stop,
 }
 
@@ -78,9 +78,10 @@ impl AgentHandle {
         let _ = self.messages.send(Message::Resume);
     }
 
-    /// Der Nutzer hat die zurückgehaltenen Löschungen bestätigt (gilt für einen Abgleich).
-    pub fn allow_mass_deletion(&self) {
-        let _ = self.messages.send(Message::AllowMassDeletion);
+    /// Der Nutzer hat die angezeigten Löschungen bestätigt. Gilt für einen
+    /// Abgleich und nur bis zu `confirmed.deletions`.
+    pub fn allow_mass_deletion(&self, confirmed: MassDeletion) {
+        let _ = self.messages.send(Message::AllowMassDeletion(confirmed));
     }
 }
 
@@ -164,8 +165,8 @@ impl<R: Remote, F: FnMut(Status)> Agent<R, F> {
                     debounced(now, first, &self.options)
                 }),
                 Ok(Message::SyncNow | Message::Resume) => Some(now),
-                Ok(Message::AllowMassDeletion) => {
-                    self.engine.options_mut().allow_mass_deletion = true;
+                Ok(Message::AllowMassDeletion(confirmed)) => {
+                    self.engine.options_mut().allow_mass_deletion = Some(confirmed);
                     next_sync.map(|_| now)
                 }
                 Ok(Message::Pause) => {
@@ -181,7 +182,7 @@ impl<R: Remote, F: FnMut(Status)> Agent<R, F> {
     fn sync_once(&mut self) -> Duration {
         (self.on_status)(Status::Syncing);
         let result = self.engine.sync();
-        self.engine.options_mut().allow_mass_deletion = false;
+        self.engine.options_mut().allow_mass_deletion = None;
         let (status, wait) = match result {
             Ok(report) => {
                 self.backoff.reset();

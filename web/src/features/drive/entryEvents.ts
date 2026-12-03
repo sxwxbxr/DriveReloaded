@@ -25,6 +25,12 @@ export function belowElement(element: HTMLElement): Point {
   return { x: rect.right - 220, y: rect.bottom + 4 }
 }
 
+/** Auf Touch-Geräten gibt es keinen Doppelklick, dort öffnet ein Tippen wie in Google Drive. */
+export function entryClick(entry: DriveEntry, handlers: EntryHandlers): void {
+  if (window.matchMedia?.('(pointer: coarse)').matches) handlers.onOpen(entry)
+  else handlers.onSelect(entry)
+}
+
 export function entryKeyDown(event: KeyboardEvent, entry: DriveEntry, handlers: EntryHandlers): void {
   if (event.key === 'Enter') {
     event.preventDefault()

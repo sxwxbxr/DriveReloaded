@@ -1,4 +1,4 @@
-import type { Account } from './types'
+import type { Account, ApiToken, NewToken } from './types'
 
 export interface InviteInfo {
   /** Vorschlag für den Nutzernamen */
@@ -19,4 +19,10 @@ export interface AuthApi {
   invite(token: string): Promise<InviteInfo>
   /** POST /invites/{token}/register/start + finish, legt Konto und Sitzung an */
   acceptInvite(token: string, name: string): Promise<Account>
+  /** GET /tokens, nur die eigenen */
+  tokens(): Promise<ApiToken[]>
+  /** POST /tokens; `secret` kommt nur hier und nur einmal */
+  createToken(token: NewToken): Promise<{ token: ApiToken; secret: string }>
+  /** DELETE /tokens/{id} */
+  revokeToken(id: string): Promise<void>
 }
