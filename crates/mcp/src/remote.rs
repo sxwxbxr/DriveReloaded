@@ -100,7 +100,6 @@ fn unauthorized(remote: &Remote) -> Response {
 }
 
 /// Ressource und Autorisierungsserver; beide liegen unter derselben öffentlichen Adresse.
-// shortcut: der Autorisierungsserver unter `<origin>` existiert noch nicht (kein /oauth/*, nicht im Vertrag), bis zum api:-PR des Server-Kerns endet ein OAuth-Client dort mit 404
 async fn metadata(State(remote): State<Arc<Remote>>) -> Response {
     let Some(origin) = &remote.origin else {
         return StatusCode::NOT_FOUND.into_response();
