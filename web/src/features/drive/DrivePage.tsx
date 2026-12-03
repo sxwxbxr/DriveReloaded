@@ -122,7 +122,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
         (layout === 'list' ? (
           <FileList entries={entries} selectedId={selectedId} hasActions={hasActions} {...handlers} />
         ) : (
-          <FileGrid entries={entries} selectedId={selectedId} {...handlers} />
+          <FileGrid entries={entries} selectedId={selectedId} hasActions={hasActions} {...handlers} />
         ))}
 
       {menu && menuItems.length > 0 && (
