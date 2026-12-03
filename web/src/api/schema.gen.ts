@@ -82,9 +82,8 @@ export interface paths {
         };
         /**
          * Datei schreiben (bis 100 MB am Stück), alte Fassung wird Version
-         * @description Mit `if_match` nur Überschreiben genau dieser Fassung (sonst 412). Ohne `if_match` heute
-         *     noch Anlegen oder Überschreiben; ein Überschreiben ohne `if_match` trägt den Header
-         *     `Deprecation: true`. Angekündigt (planned): ohne `if_match` nur Neuanlage, sonst 409 `conflict`.
+         * @description Ohne `if_match` nur Neuanlage; existiert der Pfad schon → 409 `conflict`.
+         *     Mit `if_match` nur Überschreiben genau dieser Fassung, sonst 412 `precondition_failed`.
          *     Grosse Dateien kommen später über tus (/uploads).
          */
         put: {

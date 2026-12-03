@@ -22,7 +22,7 @@ Heute laufende Endpunkte (alle, auch die geplanten: [openapi.yaml](docs/api/open
 |---|---|
 | `GET /api/health` | Status, Version, Laufzeit |
 | `GET /api/files?path=` | Ordnerinhalt |
-| `PUT /api/files?path=&if_match=` | Datei schreiben, alte Fassung wird Version (bis 100 MB), Antwort ist der neue Stand |
+| `PUT /api/files?path=&if_match=` | Datei anlegen; Ersetzen nur mit `if_match` (sonst 409), alte Fassung wird Version (bis 100 MB) |
 | `GET /api/files/meta?path=` | ein Eintrag mit id, rev, mime |
 | `DELETE /api/files?path=&if_match=` | in den Papierkorb, nie endgültig |
 | `GET /api/trash` | Papierkorb |

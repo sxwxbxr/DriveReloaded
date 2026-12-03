@@ -77,6 +77,17 @@ fn check_rev(abs: &Path, if_match: Option<&str>) -> io::Result<()> {
     }
 }
 
+/// Ohne `if_match` nur Neuanlage: blindes Überschreiben einer Fassung, die der Client nie gesehen hat, ist ein Konflikt.
+fn check_write(target: &Path, if_match: Option<&str>) -> io::Result<()> {
+    if if_match.is_none() && target.exists() {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "existiert schon; zum Ersetzen if_match mit der aktuellen rev senden",
+        ));
+    }
+    check_rev(target, if_match)
+}
+
 /// Stabile id zu einem Pfad, beim ersten Sehen vergeben (auch für Dateien, die über Samba kamen).
 /// Liest zuerst, damit wiederholte Listen nichts in die DB schreiben.
 // shortcut: id hängt am Pfad; wird eine Datei über Samba gelöscht und neu angelegt, erbt sie die alte id. Mit dem Änderungsjournal ids über Inode/Hash vergeben.
@@ -298,7 +309,7 @@ impl Store {
         // Das Schreiben der Daten oben läuft bewusst ohne Sperre, sonst blockiert ein grosser Upload alle.
         let db = self.lock()?;
         let result =
-            check_rev(&target, if_match).and_then(|()| self.commit_write(&db, &tmp, &target));
+            check_write(&target, if_match).and_then(|()| self.commit_write(&db, &tmp, &target));
         if let Err(e) = result {
             let _ = std::fs::remove_file(&tmp);
             return Err(e);
@@ -408,8 +419,12 @@ mod tests {
     #[test]
     fn overwrite_keeps_old_version() {
         let s = store("versions");
-        s.write("notiz.txt", b"alt", None).unwrap();
-        s.write("notiz.txt", b"neu", None).unwrap();
+        let alt = s.write("notiz.txt", b"alt", None).unwrap();
+        assert_eq!(
+            s.write("notiz.txt", b"blind", None).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        s.write("notiz.txt", b"neu", Some(&alt.rev)).unwrap();
         assert_eq!(std::fs::read(s.files.join("notiz.txt")).unwrap(), b"neu");
         let v = s.versions("notiz.txt").unwrap();
         assert_eq!(v.len(), 1);
@@ -432,6 +447,8 @@ mod tests {
         let s = store("tmpname");
         s.write(".bericht.txt.upload", b"meins", None).unwrap();
         s.write("bericht.txt", b"neu", None).unwrap();
+        let rev = s.entry("bericht.txt").unwrap().rev;
+        s.write("bericht.txt", b"neuer", Some(&rev)).unwrap();
         assert_eq!(
             std::fs::read(s.files.join(".bericht.txt.upload")).unwrap(),
             b"meins"
@@ -445,23 +462,34 @@ mod tests {
     }
 
     #[test]
-    fn concurrent_writes_never_lose_a_version() {
+    fn concurrent_writes_with_same_rev_let_exactly_one_win() {
         let s = std::sync::Arc::new(store("parallel"));
+        let rev = s.write("x.bin", &[9; 16], None).unwrap().rev;
         let writers: Vec<_> = (0..8u8)
             .map(|i| {
-                let s = s.clone();
-                std::thread::spawn(move || s.write("x.bin", &vec![i; 64 * 1024], None).unwrap())
+                let (s, rev) = (s.clone(), rev.clone());
+                std::thread::spawn(move || s.write("x.bin", &vec![i; 64 * 1024], Some(&rev)))
             })
             .collect();
-        for w in writers {
-            w.join().unwrap();
-        }
-        // Aktuelle Fassung ist genau eine der geschriebenen, vollständig, nie gemischt
+        let results: Vec<_> = writers.into_iter().map(|w| w.join().unwrap()).collect();
+        // Optimistische Sperre: alle kannten dieselbe Fassung, nur einer darf sie ersetzen
+        assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+        assert!(
+            results
+                .iter()
+                .filter_map(|r| r.as_ref().err())
+                .all(is_precondition_failed)
+        );
         let current = std::fs::read(s.files.join("x.bin")).unwrap();
         assert_eq!(current.len(), 64 * 1024);
         assert!(current.iter().all(|b| *b == current[0]));
-        // Jede überschriebene Fassung liegt als Version vor
-        assert_eq!(s.versions("x.bin").unwrap().len(), 7);
+        assert_eq!(s.versions("x.bin").unwrap().len(), 1);
+        assert!(
+            std::fs::read_dir(s.meta.join("tmp"))
+                .unwrap()
+                .next()
+                .is_none()
+        );
     }
 
     #[test]
