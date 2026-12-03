@@ -1,37 +1,45 @@
-/* Gestaltungsgrundlagen aus dem freigegebenen Prototyp. Farben nur hier definieren. */
+/*
+ * Gestaltungsgrundlagen aus dem freigegebenen Prototyp. Farben nur hier definieren, je als
+ * light-dark(hell, dunkel). Standard folgt dem System; `data-theme` auf <html> legt es fest.
+ */
 :root {
+  color-scheme: light dark;
   --font-sans: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 
-  --color-text: #1a1d21;
-  --color-text-muted: #5b6470;
-  --color-text-nav: #3a4048;
-  --color-text-subtle: #9aa3ad;
-  --color-surface: #ffffff;
-  --color-surface-muted: #f6f7f9;
-  --color-fill: #f0f2f4;
-  --color-hover: #eef1f4;
-  --color-hover-row: #f3f5f7;
-  --color-border: #e3e6ea;
-  --color-border-soft: #eef0f2;
-  --color-border-strong: #9aa3ad;
+  --color-text: light-dark(#1a1d21, #e6e8eb);
+  --color-text-muted: light-dark(#5b6470, #a3abb5);
+  --color-text-nav: light-dark(#3a4048, #c9ced4);
+  --color-text-subtle: light-dark(#9aa3ad, #858e99);
+  --color-surface: light-dark(#ffffff, #1b1d21);
+  --color-surface-muted: light-dark(#f6f7f9, #131417);
+  --color-fill: light-dark(#f0f2f4, #26292e);
+  --color-hover: light-dark(#eef1f4, #2a2e33);
+  --color-hover-row: light-dark(#f3f5f7, #23262a);
+  --color-border: light-dark(#e3e6ea, #33373d);
+  --color-border-soft: light-dark(#eef0f2, #2a2d32);
+  --color-border-strong: light-dark(#9aa3ad, #6b737d);
 
-  --color-accent: #1d4ed8;
-  --color-accent-hover: #1e40af;
-  --color-accent-soft: rgb(29 78 216 / 12%);
-  --color-on-accent: #ffffff;
+  --color-accent: light-dark(#1d4ed8, #8ab4f8);
+  --color-accent-hover: light-dark(#1e40af, #aecbfa);
+  --color-accent-soft: light-dark(rgb(29 78 216 / 12%), rgb(138 180 248 / 16%));
+  --color-on-accent: light-dark(#ffffff, #0b1d3a);
 
-  --color-danger: #a4442e;
-  --color-warn: #b45309;
-  --color-warn-bg: #fde7c7;
-  --color-warn-text: #7a3e00;
-  --color-inverse: #1a1d21;
-  --color-inverse-link: #a5beff;
+  --color-danger: light-dark(#a4442e, #f2a08c);
+  --color-warn: light-dark(#b45309, #f5b366);
+  --color-warn-bg: light-dark(#fde7c7, #4a3212);
+  --color-warn-text: light-dark(#7a3e00, #fbd9a8);
+  --color-inverse: light-dark(#1a1d21, #e6e8eb);
+  /* Logo-Fläche mit weissem Zeichen; Text auf der immer dunklen Vorschau. */
+  --color-brand: light-dark(#1d4ed8, #2f62e6);
+  --color-on-brand: #ffffff;
+  --color-on-overlay: #ffffff;
+  --color-inverse-link: light-dark(#a5beff, #1d4ed8);
 
-  --kind-folder: #5b6470;
-  --kind-image: #0f766e;
-  --kind-pdf: #b42318;
-  --kind-video: #6d28d9;
-  --kind-document: #1d4ed8;
+  --kind-folder: light-dark(#5b6470, #a3abb5);
+  --kind-image: light-dark(#0f766e, #4fd1c5);
+  --kind-pdf: light-dark(#b42318, #f28b82);
+  --kind-video: light-dark(#6d28d9, #c4a7ff);
+  --kind-document: light-dark(#1d4ed8, #8ab4f8);
 
   --radius-s: 6px;
   --radius-m: 8px;
@@ -39,10 +47,18 @@
   --radius-xl: 16px;
   --radius-pill: 999px;
 
-  --shadow-popover: 0 8px 24px rgb(26 29 33 / 16%);
-  --shadow-dialog: 0 16px 40px rgb(26 29 33 / 24%);
+  --shadow-popover: 0 8px 24px light-dark(rgb(26 29 33 / 16%), rgb(0 0 0 / 48%));
+  --shadow-dialog: 0 16px 40px light-dark(rgb(26 29 33 / 24%), rgb(0 0 0 / 60%));
 
   --z-menu: 45;
   --z-toast: 40;
   --z-overlay: 50;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
 }

@@ -49,4 +49,15 @@ describe('Profil', () => {
     expect(await within(card).findByRole('alert')).toHaveTextContent('Der letzte Passkey bleibt')
     expect(within(card).getByRole('row', { name: /Home-PC/ })).toBeInTheDocument()
   })
+
+  it('switches the colour theme and remembers it', async () => {
+    renderApp('/profil')
+    const select = await screen.findByRole('combobox', { name: 'Darstellung' })
+    expect(select).toHaveValue('system')
+    await userEvent.selectOptions(select, 'Dunkel')
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(localStorage.getItem('theme')).toBe('dark')
+    await userEvent.selectOptions(select, 'Wie System')
+    expect(document.documentElement.dataset.theme).toBeUndefined()
+  })
 })

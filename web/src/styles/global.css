@@ -21,6 +21,12 @@ select {
   color: inherit;
 }
 
+/* Sonst färbt der Browser Felder im dunklen Modus grau statt wie die Fläche. */
+input,
+select {
+  background-color: var(--color-surface);
+}
+
 button {
   cursor: pointer;
 }

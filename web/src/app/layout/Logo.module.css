@@ -13,7 +13,16 @@
 }
 
 .mark {
-  fill: var(--color-accent);
+  fill: var(--color-brand);
+}
+
+.stroke {
+  fill: none;
+  stroke: var(--color-on-brand);
+}
+
+.fill {
+  fill: var(--color-on-brand);
 }
 
 .name {
