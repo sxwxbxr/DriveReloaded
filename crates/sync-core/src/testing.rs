@@ -22,6 +22,7 @@ struct Inner {
     failures: Option<FailureInjection>,
     corrupt_downloads: bool,
     hide_hashes: bool,
+    cursor_expired: bool,
 }
 
 /// Lässt Aufrufe zufällig, aber reproduzierbar scheitern.
@@ -59,6 +60,11 @@ impl FakeRemote {
     /// Meldet ab jetzt keine Prüfsummen mehr, wie bei per Samba gekommenen Dateien.
     pub fn hide_hashes(&self, hide: bool) {
         self.lock().hide_hashes = hide;
+    }
+
+    /// Die nächste Journal-Abfrage mit Cursor antwortet mit `CursorExpired`.
+    pub fn expire_cursor(&self) {
+        self.lock().cursor_expired = true;
     }
 
     pub fn stop_failures(&self) {
@@ -127,6 +133,9 @@ impl Remote for FakeRemote {
         let mut inner = self.lock();
         if inner.roll_failure().is_some() {
             return Err(unavailable());
+        }
+        if cursor.is_some() && std::mem::take(&mut inner.cursor_expired) {
+            return Err(RemoteError::CursorExpired);
         }
         let end = inner.journal.len() as u64;
         let mut changes = match cursor {

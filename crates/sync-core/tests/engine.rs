@@ -231,3 +231,17 @@ fn files_without_server_hash_are_compared_after_download() {
         "nur die Konfliktkopie kommt dazu"
     );
 }
+
+#[test]
+fn a_full_listing_keeps_synced_files_the_server_has_not_hashed() {
+    let (remote, mut laptop, _) = setup();
+    remote.put("samba.txt", b"x");
+    laptop.sync().unwrap();
+    remote.hide_hashes(true);
+    remote.expire_cursor();
+
+    let report = laptop.sync().unwrap();
+
+    assert!(report.deleted_local.is_empty());
+    assert_eq!(laptop.read("samba.txt").as_deref(), Some(&b"x"[..]));
+}

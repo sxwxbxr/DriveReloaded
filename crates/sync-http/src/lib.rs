@@ -80,10 +80,17 @@ impl Remote for HttpRemote {
             result
                 .changes
                 .extend(page.changes.into_iter().filter_map(to_remote_change));
-            since = page.cursor;
             if !page.more {
+                since = page.cursor;
                 break;
             }
+            // Ein Server, der `more` meldet, ohne weiterzukommen, hielte die Schleife sonst ewig.
+            if page.cursor <= since {
+                return Err(RemoteError::Unavailable(
+                    "Journal-Cursor steigt nicht".into(),
+                ));
+            }
+            since = page.cursor;
         }
         result.cursor = u64::try_from(since).unwrap_or_default();
         Ok(result)
