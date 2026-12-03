@@ -40,4 +40,10 @@ describe('HttpAuthApi', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ options: {} })))
     await expect(new HttpAuthApi().login()).rejects.toMatchObject({ code: 'unauthorized' })
   })
+
+  it('checks the parser the registration needs', async () => {
+    vi.stubGlobal('PublicKeyCredential', { parseRequestOptionsFromJSON: vi.fn() })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ options: {} })))
+    await expect(new HttpAuthApi().acceptInvite('t', 'Mia')).rejects.toMatchObject({ code: 'unauthorized' })
+  })
 })
