@@ -27,7 +27,8 @@ ssh "$PI" 'set -e
   sudo systemctl daemon-reload
   sudo systemctl enable drivereloaded drivereloaded-mcp
   sudo systemctl restart drivereloaded drivereloaded-mcp
-  # HTTPS mit dem Tailscale-Zertifikat, nur im Tailnet (nicht funnel); /mcp geht an den MCP-Dienst
+  # HTTPS mit dem Tailscale-Zertifikat, nur im Tailnet (nicht funnel); /mcp geht an den MCP-Dienst.
+  # Voraussetzung: MagicDNS und HTTPS-Zertifikate sind im Tailnet aktiviert (Admin-Konsole, DNS).
   sudo tailscale serve --bg --https=443 http://127.0.0.1:8080 >/dev/null
   sudo tailscale serve --bg --https=443 --set-path /mcp http://127.0.0.1:8090 >/dev/null
   sleep 2
