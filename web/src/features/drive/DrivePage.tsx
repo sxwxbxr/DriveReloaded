@@ -23,6 +23,7 @@ import { LayoutToggle } from './LayoutToggle'
 import { PageHeading } from './PageHeading'
 import { PreviewOverlay } from './PreviewOverlay'
 import { SEARCH_SECTION, sectionById } from './sections'
+import { ShareDialog } from './ShareDialog'
 import { useEntries } from './useEntries'
 
 const LAYOUT_KEY = 'drivereloaded.layout'
@@ -45,6 +46,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
   const [selectedId, setSelectedId] = useState<EntryId | null>(null)
   const [menu, setMenu] = useState<{ entry: DriveEntry; at: Point } | null>(null)
   const [renaming, setRenaming] = useState<{ entry: DriveEntry; error?: string } | null>(null)
+  const [sharing, setSharing] = useState<DriveEntry | null>(null)
   const [preview, setPreview] = useState<{ entry: DriveEntry; src: string } | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
 
@@ -67,6 +69,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
     },
     download: (entry) => startDownload(api.contentUrl(entry), entry.name),
     rename: (entry) => setRenaming({ entry }),
+    share: (entry) => setSharing(entry),
     trash: (entry) =>
       run(async () => {
         const trashed = await api.moveToTrash(entry)
@@ -137,6 +140,16 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
           error={renaming.error}
           onSubmit={(name) => rename(renaming.entry, name)}
           onClose={() => setRenaming(null)}
+        />
+      )}
+      {sharing && (
+        <ShareDialog
+          entry={sharing}
+          onShared={(user) => {
+            setSharing(null)
+            setNotice({ message: `Mit ${user} geteilt` })
+          }}
+          onClose={() => setSharing(null)}
         />
       )}
       {preview && (

@@ -31,9 +31,27 @@ describe('Nutzerseite', () => {
     expect(menu).toHaveStyle({ left: '300px', top: '200px' })
     expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
       'Herunterladen',
+      'Teilen',
       'Umbenennen',
       'In den Papierkorb',
     ])
+  })
+
+  it('shares an entry with another user by name', async () => {
+    const { api } = renderApp()
+    fireEvent.contextMenu(await rowOf('Notizen.txt'), { clientX: 10, clientY: 10 })
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Teilen' }))
+    const dialog = screen.getByRole('dialog', { name: '„Notizen.txt“ teilen' })
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Nutzername' }), 'Niemand')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Teilen' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Nutzer oder Eintrag nicht gefunden')
+
+    await userEvent.clear(within(dialog).getByRole('textbox', { name: 'Nutzername' }))
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Nutzername' }), 'Mia')
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Rechte' }), 'Lesen und schreiben')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Teilen' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Mit Mia geteilt')
+    expect(api.shares).toEqual([expect.objectContaining({ path: 'Notizen.txt', user: 'Mia', permission: 'write' })])
   })
 
   it('moves an entry to the trash and brings it back with undo', async () => {
