@@ -100,8 +100,9 @@ pub fn routes() -> Router<Arc<AppState>> {
 }
 
 /// Erster Start ohne Konto: Admin-Einladung (24 h), die `main` ins Log schreibt; nur wer den Pi bedient, sieht sie.
+/// Liegt schon eine offene Admin-Einladung vor, steht ihr Link vom früheren Start im Journal; kein neuer bei jedem Neustart.
 pub fn bootstrap_admin(s: &AppState) -> io::Result<Option<String>> {
-    if s.accounts.user_count()? > 0 {
+    if s.accounts.user_count()? > 0 || s.accounts.has_open_admin_invite()? {
         return Ok(None);
     }
     admin_invite(&s.accounts, &s.origin).map(Some)
@@ -385,7 +386,19 @@ mod tests {
             .strip_prefix("http://localhost:8080/einladung/")
             .unwrap();
         assert!(s.accounts.invite(secret).is_ok());
+        // Neustart mit offener Einladung: keine zweite
+        assert!(bootstrap_admin(&s).unwrap().is_none());
+        assert_eq!(s.accounts.invites().unwrap().len(), 1);
         s.accounts.create_user("seya", true, None).unwrap();
         assert!(bootstrap_admin(&s).unwrap().is_none());
+    }
+
+    #[test]
+    fn expired_admin_invite_gets_replaced_on_start() {
+        let s = state("bootstrap-abgelaufen");
+        s.accounts.create_invite(None, None, true, 0).unwrap();
+        // eine offene Einladung ohne Admin-Recht zählt nicht
+        s.accounts.create_invite(None, None, false, 3600).unwrap();
+        assert!(bootstrap_admin(&s).unwrap().is_some());
     }
 }

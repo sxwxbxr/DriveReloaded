@@ -9,11 +9,11 @@ Konten entstehen nur über Einladungslinks; ein Passwort gibt es nicht. Den erst
    ```
    journalctl -u drivereloaded | grep -o 'https://.*/einladung/[A-Za-z0-9_-]*' | tail -1
    ```
-   Der Server schreibt beim Start einen neuen Link ins Log, solange es noch kein Konto gibt.
+   Der Server schreibt beim Start einen Link ins Log, solange es noch kein Konto und keine offene Admin-Einladung gibt. Ein Neustart erzeugt also keinen weiteren, der letzte Link im Journal gilt.
 3. Den Link auf dem Gerät öffnen, das den Passkey speichern soll (Handy, Mac), Namen wählen, Passkey anlegen. Danach bist du angemeldet und Admin.
 4. Weitere Geräte und Personen lädst du in der Verwaltung unter „Einladungen“ ein.
 
-Der Link gilt 24 h und nur einmal. Abgelaufen? `sudo systemctl restart drivereloaded` erzeugt einen neuen, solange noch kein Konto existiert.
+Der Link gilt 24 h und nur einmal. Abgelaufen? Dann erzeugt `sudo systemctl restart drivereloaded` einen neuen, solange noch kein Konto existiert.
 
 ## Neuer Admin-Link später (z. B. Passkey verloren)
 
