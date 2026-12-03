@@ -5,16 +5,22 @@
 //! es nicht im Verlauf der Kommandozeile landet. Ohne Argumente läuft der Abgleich.
 
 mod config;
+// Nur das Tray nutzt die Anzeige; unter Linux wird sie bloss getestet.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+mod status_view;
 mod token;
+#[cfg(any(windows, target_os = "macos"))]
+mod tray;
 
 use std::error::Error;
 use std::io::BufRead;
 use std::path::PathBuf;
 use std::process::ExitCode;
+#[cfg(not(any(windows, target_os = "macos")))]
 use std::sync::mpsc;
 
 use config::{AppDir, Config};
-use drivereloaded_sync_agent::{AgentOptions, Status};
+use drivereloaded_sync_agent::{AgentHandle, AgentOptions, Status};
 use drivereloaded_sync_core::{StateDb, SyncEngine, SyncOptions};
 use drivereloaded_sync_http::HttpRemote;
 
@@ -77,32 +83,41 @@ fn run() -> AppResult<()> {
     let config = app
         .load()?
         .ok_or("Noch nicht eingerichtet: drivereloaded-sync-app einrichten <server> <ordner>")?;
+    #[cfg(any(windows, target_os = "macos"))]
+    return tray::run(app, config);
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let (statuses, inbox) = mpsc::channel();
+        let _agent = start_agent(&app, &config, move |status| {
+            let _ = statuses.send(status);
+        })?;
+        for status in inbox {
+            tracing::info!(?status);
+        }
+        Ok(())
+    }
+}
+
+/// Startet den Abgleich im Hintergrund; `on_status` meldet jeden Zustand.
+fn start_agent(
+    app: &AppDir,
+    config: &Config,
+    on_status: impl FnMut(Status) + Send + 'static,
+) -> AppResult<AgentHandle> {
     let token = token::load(&config.server_url)?;
-    let remote = HttpRemote::new(&config.server_url, token)?;
     let engine = SyncEngine::new(
         config.sync_root.clone(),
         app.trash_dir(),
         StateDb::open(&app.state_file())?,
-        remote,
+        HttpRemote::new(&config.server_url, token)?,
         SyncOptions::new(&config.device_name),
     );
-    let (statuses, inbox) = mpsc::channel();
-    let _agent = drivereloaded_sync_agent::start(
+    Ok(drivereloaded_sync_agent::start(
         engine,
         &config.sync_root,
         AgentOptions::default(),
-        move |status| {
-            let _ = statuses.send(status);
-        },
-    )?;
-    // shortcut: Status nur im Protokoll und Massenlöschungen bleiben zurückgehalten; mit dem Tray-PR anzeigen und bestätigen lassen.
-    for status in inbox {
-        match status {
-            Status::Failed(_) | Status::NeedsConfirmation(_) => tracing::warn!(?status),
-            _ => tracing::info!(?status),
-        }
-    }
-    Ok(())
+        on_status,
+    )?)
 }
 
 fn default_device_name() -> String {
