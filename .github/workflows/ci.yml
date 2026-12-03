@@ -38,11 +38,13 @@ jobs:
           targets: aarch64-unknown-linux-gnu
       - uses: Swatinem/rust-cache@v2
       - run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu
-      - run: cargo build --release -p drivereloaded-server --target aarch64-unknown-linux-gnu
+      - run: cargo build --release -p drivereloaded-server -p drivereloaded-mcp --target aarch64-unknown-linux-gnu
         env:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
           CC_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc
       - uses: actions/upload-artifact@v4
         with:
-          name: drivereloaded-server-aarch64
-          path: target/aarch64-unknown-linux-gnu/release/drivereloaded-server
+          name: drivereloaded-aarch64
+          path: |
+            target/aarch64-unknown-linux-gnu/release/drivereloaded-server
+            target/aarch64-unknown-linux-gnu/release/drivereloaded-mcp
