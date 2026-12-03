@@ -348,6 +348,8 @@ impl<R: Remote> SyncEngine<R> {
         match local_hash(&target, Some(expected))? {
             // Ein Platzhalter hat keinen lokalen Inhalt, den der Papierkorb
             // retten müsste; ihn zu kopieren würde ihn erst herunterladen.
+            // Er passt immer zu `expected`, weil er ungelesen bleibt: Auf
+            // bekannten Pfaden liegen nur eigene Platzhalter.
             Some(hash) if hash == expected && is_placeholder(&target)? => {
                 std::fs::remove_file(&target)?;
                 self.state.forget(path)?;
