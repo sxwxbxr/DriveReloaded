@@ -123,3 +123,20 @@ fn single_failed_files_are_not_reported_as_up_to_date() {
     let status = setup.wait_for(|s| !matches!(s, Status::Syncing));
     assert!(matches!(status, Status::Incomplete(r) if r.failed.len() == 1));
 }
+
+#[test]
+fn confirming_deletions_does_not_end_a_pause() {
+    let setup = setup();
+    setup.agent.pause();
+    setup.wait_for(|s| *s == Status::Paused);
+
+    setup.agent.allow_mass_deletion();
+
+    assert!(
+        setup
+            .statuses
+            .recv_timeout(Duration::from_millis(500))
+            .is_err(),
+        "kein Abgleich während der Pause"
+    );
+}

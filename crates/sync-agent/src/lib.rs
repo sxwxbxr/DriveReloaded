@@ -147,6 +147,7 @@ struct Agent<R, F> {
 impl<R: Remote, F: FnMut(Status)> Agent<R, F> {
     fn run(&mut self, inbox: &mpsc::Receiver<Message>) {
         let mut next_sync = Some(Instant::now());
+        let mut first_unsynced_change = None;
         loop {
             let message = match next_sync {
                 Some(at) => inbox.recv_timeout(at.saturating_duration_since(Instant::now())),
@@ -154,12 +155,18 @@ impl<R: Remote, F: FnMut(Status)> Agent<R, F> {
             };
             let now = Instant::now();
             next_sync = match message {
-                Err(RecvTimeoutError::Timeout) => Some(now + self.sync_once()),
-                Ok(Message::LocalChange) => next_sync.map(|_| now + self.options.debounce),
+                Err(RecvTimeoutError::Timeout) => {
+                    first_unsynced_change = None;
+                    Some(now + self.sync_once())
+                }
+                Ok(Message::LocalChange) => next_sync.map(|_| {
+                    let first = *first_unsynced_change.get_or_insert(now);
+                    debounced(now, first, &self.options)
+                }),
                 Ok(Message::SyncNow | Message::Resume) => Some(now),
                 Ok(Message::AllowMassDeletion) => {
                     self.engine.options_mut().allow_mass_deletion = true;
-                    Some(now)
+                    next_sync.map(|_| now)
                 }
                 Ok(Message::Pause) => {
                     (self.on_status)(Status::Paused);
@@ -196,6 +203,14 @@ impl<R: Remote, F: FnMut(Status)> Agent<R, F> {
     }
 }
 
+/// Zeitpunkt des nächsten Abgleichs nach einer lokalen Änderung: nach der
+/// Entprellzeit, aber nie später als `poll_interval` nach der ersten noch
+/// nicht abgeglichenen Änderung, damit eine ständig geschriebene Datei den
+/// Abgleich nicht endlos hinausschiebt.
+fn debounced(now: Instant, first_change: Instant, options: &AgentOptions) -> Instant {
+    (now + options.debounce).min(first_change + options.poll_interval)
+}
+
 /// Wartezeit nach Fehlern: 5 s, dann jeweils doppelt so lang, höchstens 5 min.
 #[derive(Default)]
 struct Backoff {
@@ -230,6 +245,24 @@ mod tests {
         assert_eq!(delays, [5, 10, 20, 40, 80, 160, 300, 300]);
         backoff.reset();
         assert_eq!(backoff.next_delay(), Duration::from_secs(5));
+    }
+
+    #[test]
+    fn constant_local_changes_cannot_postpone_the_sync_forever() {
+        let options = AgentOptions {
+            debounce: Duration::from_secs(2),
+            poll_interval: Duration::from_secs(60),
+        };
+        let first = Instant::now();
+        assert_eq!(
+            debounced(first, first, &options),
+            first + Duration::from_secs(2)
+        );
+        let later = first + Duration::from_secs(59);
+        assert_eq!(
+            debounced(later, first, &options),
+            first + Duration::from_secs(60)
+        );
     }
 
     #[test]
