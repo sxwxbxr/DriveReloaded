@@ -13,6 +13,7 @@ import styles from './AdminPage.module.css'
 import { ErrorCards } from './ErrorCards'
 import { SessionsCard } from './SessionsCard'
 import { InvitesCard } from './InvitesCard'
+import { LibrariesCard } from './LibrariesCard'
 import { UsageCard } from './UsageCard'
 import { BackupCard, DiskCard, SpaceCard, SystemCard, UptimeCard } from './StatusCards'
 
@@ -61,6 +62,7 @@ export function AdminPage() {
         <ErrorCards />
         <SessionsCard />
         <InvitesCard />
+        <LibrariesCard />
       </main>
       {notice && <Toast message={notice} onClose={() => setNotice(null)} />}
     </div>
