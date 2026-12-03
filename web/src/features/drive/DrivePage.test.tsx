@@ -124,6 +124,25 @@ describe('Nutzerseite', () => {
     expect(router.state.location.pathname).toBe('/bibliotheken')
   })
 
+  it('deletes inside a library without offering undo', async () => {
+    renderApp('/ablage/%40Documents')
+    fireEvent.contextMenu(await rowOf('Steuererklärung 2025.pdf'), { clientX: 10, clientY: 10 })
+    await userEvent.click(screen.getByRole('menuitem', { name: 'In den Papierkorb' }))
+    expect(await screen.findByText('Gelöscht')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Rückgängig' })).not.toBeInTheDocument()
+  })
+
+  it('lists entries shared with me and opens a shared folder', async () => {
+    const { router } = renderApp('/geteilt')
+    expect(await screen.findByRole('button', { name: 'Ferien Tessin.jpg' })).toBeInTheDocument()
+    await userEvent.dblClick(screen.getByRole('button', { name: 'Rezepte' }))
+    expect(router.state.location.pathname).toBe('/ablage/~Mia/Rezepte')
+    expect(await screen.findByRole('heading', { name: 'Rezepte' })).toBeInTheDocument()
+    expect(await screen.findByText('Zopf.txt')).toBeInTheDocument()
+    await userEvent.click(within(screen.getByRole('navigation', { name: 'Pfad' })).getByRole('link', { name: 'Geteilt' }))
+    expect(router.state.location.pathname).toBe('/geteilt')
+  })
+
   it('keeps libraries out of the own drive root', async () => {
     renderApp('/ablage')
     await screen.findByText('Notizen.txt')

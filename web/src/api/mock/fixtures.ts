@@ -46,6 +46,13 @@ const LIBRARY_SEEDS: Seed[] = [
   file('@Downloads/Handbuch Pi 5.pdf', 6.2 * MB, 'application/pdf', 313),
 ]
 
+/** Mit mir Geteiltes, wie es `GET /shared` unter `~<Besitzer>/<Name>` liefert. */
+const SHARED_SEEDS: Seed[] = [
+  folder('~Mia/Rezepte', 3),
+  file('~Mia/Rezepte/Zopf.txt', 2 * KB, 'text/plain', 3),
+  file('~Jonas/Ferien Tessin.jpg', 3.4 * MB, 'image/jpeg', 8),
+]
+
 function materialize(seeds: Seed[], prefix: string, now: number): DriveEntry[] {
   return seeds.map(({ daysAgo, ...seed }, index) => ({
     ...seed,
@@ -62,6 +69,10 @@ export function driveFixture(now: number): DriveEntry[] {
 
 export function libraryFixture(now: number): DriveEntry[] {
   return materialize(LIBRARY_SEEDS, 'l', now)
+}
+
+export function sharedFixture(now: number): DriveEntry[] {
+  return materialize(SHARED_SEEDS, 's', now)
 }
 
 export const ACCOUNT_FIXTURE: Account = { name: 'Seya', isAdmin: true, usedBytes: Math.round(3.1 * TB), quotaBytes: Math.round(9.1 * TB) }

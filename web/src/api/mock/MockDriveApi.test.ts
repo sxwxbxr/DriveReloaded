@@ -47,7 +47,7 @@ describe('MockDriveApi', () => {
     expect(await api.listTrash()).toHaveLength(1)
     await expect(api.listFolder('Fotos')).rejects.toMatchObject({ code: 'not_found' })
 
-    expect(await api.restore(trashed.id)).toBe('Fotos')
+    expect(await api.restore(trashed!.id)).toBe('Fotos')
     expect(await api.listTrash()).toHaveLength(0)
     expect(await api.listFolder('Fotos')).toHaveLength(4)
   })
@@ -55,7 +55,7 @@ describe('MockDriveApi', () => {
   it('restores under a free name when the old one is taken again', async () => {
     const trashed = await api.moveToTrash(await byName('', 'Notizen.txt'))
     await api.upload('', new File(['x'], 'Notizen.txt'))
-    expect(await api.restore(trashed.id)).toBe('Notizen (2).txt')
+    expect(await api.restore(trashed!.id)).toBe('Notizen (2).txt')
   })
 
   it('reports upload progress and adds the file', async () => {

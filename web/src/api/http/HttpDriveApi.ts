@@ -77,7 +77,8 @@ export class HttpDriveApi implements DriveApi {
   }
 
   async moveToTrash(entry: DriveEntry) {
-    return toTrashed(await requestJson<WireTrashEntry>('DELETE', apiUrl('/files', { path: entry.path, if_match: entry.rev })))
+    const wire = await requestJson<WireTrashEntry | undefined>('DELETE', apiUrl('/files', { path: entry.path, if_match: entry.rev }))
+    return wire ? toTrashed(wire) : null
   }
 
   async restore(trashId: EntryId) {

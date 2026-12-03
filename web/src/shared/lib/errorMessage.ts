@@ -10,5 +10,6 @@ export function errorMessage(error: unknown, fallback: string): string {
   if (isApiError(error, 'invalid_input')) return 'Ungültiger Name'
   if (isApiError(error, 'precondition_failed')) return 'Inzwischen geändert, bitte neu laden'
   if (isApiError(error, 'not_found')) return 'Nicht mehr vorhanden'
+  if (isApiError(error, 'forbidden')) return 'Keine Berechtigung'
   return fallback
 }

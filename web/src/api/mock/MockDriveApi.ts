@@ -1,7 +1,7 @@
 import { freeName, isValidName, joinPath, parentOf } from '../../shared/lib/paths'
 import type { DriveApi } from '../DriveApi'
 import { ApiError, type DriveEntry, type EntryId, type OutgoingShare, type TokenScope, type TrashedEntry, type UploadProgress } from '../types'
-import { ACCOUNT_FIXTURE, driveFixture, libraryFixture } from './fixtures'
+import { ACCOUNT_FIXTURE, driveFixture, libraryFixture, sharedFixture } from './fixtures'
 
 export interface MockOptions {
   /** Künstliche Antwortzeit in ms, damit Ladezustände sichtbar werden. In Tests 0. */
@@ -33,6 +33,7 @@ export class MockDriveApi implements DriveApi {
     this.now = options.now ?? (() => Math.floor(Date.now() / 1000))
     for (const entry of driveFixture(this.now())) this.entries.set(entry.id, entry)
     for (const entry of libraryFixture(this.now())) this.entries.set(entry.id, entry)
+    for (const entry of sharedFixture(this.now())) this.entries.set(entry.id, entry)
   }
 
   listFolder(path: string) {
@@ -80,8 +81,9 @@ export class MockDriveApi implements DriveApi {
     return this.respond(() => [...this.entries.values()].filter((e) => isLibrary(e.path)))
   }
 
+  /** Mit mir Geteiltes liegt wie im Vertrag unter `~<Besitzer>/<Name>`. */
   listShared() {
-    return this.respond((): DriveEntry[] => [])
+    return this.respond(() => sortForDisplay([...this.entries.values()].filter((e) => /^~[^/]+\/[^/]+$/.test(e.path))))
   }
 
   listVault() {
@@ -133,10 +135,12 @@ export class MockDriveApi implements DriveApi {
   }
 
   moveToTrash(entry: DriveEntry) {
-    return this.respond(() => {
+    return this.respond((): TrashedEntry | null => {
       const current = this.current(entry)
       const descendants = current.isDir ? this.descendantsOf(current.path) : []
       for (const d of [current, ...descendants]) this.entries.delete(d.id)
+      // Wie der Server: in fremder Ablage landet es im Papierkorb des Besitzers, nicht in meinem.
+      if (/^[~@]/.test(current.path)) return null
       const trashed: TrashedEntry = {
         id: `t${this.nextId++}`,
         name: current.name,

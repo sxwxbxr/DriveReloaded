@@ -73,6 +73,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
     trash: (entry) =>
       run(async () => {
         const trashed = await api.moveToTrash(entry)
+        if (!trashed) return setNotice({ message: 'Gelöscht' })
         setNotice({ message: 'In den Papierkorb verschoben', undo: () => run(() => api.restore(trashed.id)) })
       }),
     restore: (entry) => run(() => api.restore(entry.id), { message: 'Wiederhergestellt' }),

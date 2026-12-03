@@ -28,8 +28,8 @@ export interface DriveApi {
   createFolder(parentPath: string, name: string): Promise<DriveEntry>
   /** POST /files/move, auch für Umbenennen */
   move(entry: DriveEntry, toPath: string): Promise<DriveEntry>
-  /** DELETE /files */
-  moveToTrash(entry: DriveEntry): Promise<TrashedEntry>
+  /** DELETE /files; `null` in fremder Ablage (`~…`, `@…`), dort gibt es für mich nichts wiederherzustellen. */
+  moveToTrash(entry: DriveEntry): Promise<TrashedEntry | null>
   /** POST /trash/{id}/restore, liefert den Pfad nach dem Wiederherstellen */
   restore(trashId: EntryId): Promise<string>
   /** PUT /files; ohne `ifMatch` nur Neuanlage, mit der rev der vorhandenen Datei Überschreiben */
