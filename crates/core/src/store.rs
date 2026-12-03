@@ -2,7 +2,7 @@
 //! Grundsatz aus dem Plan: der Server löscht nie endgültig. Löschen verschiebt in den
 //! Papierkorb, Überschreiben legt die alte Fassung als Version ab.
 
-use std::io;
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -421,6 +421,17 @@ impl Store {
     /// Schreibt eine Datei. Eine bestehende Fassung wandert vorher in die Versionen.
     /// Mit `if_match` nur, wenn die aktuelle Fassung diese rev hat. Gibt den neuen Stand zurück.
     pub fn write(&self, rel: &str, data: &[u8], if_match: Option<&str>) -> io::Result<fs::Entry> {
+        self.write_from(rel, data, if_match)
+    }
+
+    /// Wie `write`, liest den Inhalt aber als Strom: beliebig grosse Dateien bei kleinem Speicher.
+    /// Ein Lesefehler (Abbruch, zu gross) lässt die bestehende Fassung unberührt.
+    pub fn write_from(
+        &self,
+        rel: &str,
+        mut src: impl Read,
+        if_match: Option<&str>,
+    ) -> io::Result<fs::Entry> {
         let target = self.new_target(rel)?;
         if target.is_dir() {
             return Err(io::Error::new(
@@ -432,11 +443,31 @@ impl Store {
         // Eindeutig je Aufruf, damit gleichzeitige Uploads sich nicht gegenseitig die Datei überschreiben,
         // und ausserhalb von files/, damit keine Nutzerdatei gleichen Namens getroffen wird.
         let tmp = self.tmp_path();
-        if let Err(e) = std::fs::write(&tmp, data) {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(e);
-        }
-        let hash = blake3::hash(data).to_hex().to_string();
+        let copied = (|| {
+            let mut out = std::fs::File::create(&tmp)?;
+            let mut hasher = blake3::Hasher::new();
+            let mut buf = vec![0u8; 256 * 1024];
+            loop {
+                let n = match src.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => n,
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(e) => return Err(e),
+                };
+                hasher.update(&buf[..n]);
+                out.write_all(&buf[..n])?;
+            }
+            // erst sicher auf der Platte, dann per rename sichtbar: ein Stromausfall hinterlässt keine leere Datei
+            out.sync_all()?;
+            Ok(hasher.finalize())
+        })();
+        let hash = match copied {
+            Ok(h) => h.to_hex().to_string(),
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(e);
+            }
+        };
         self.install(&target, &tmp, &hash, |t| check_write(t, if_match))
     }
 
