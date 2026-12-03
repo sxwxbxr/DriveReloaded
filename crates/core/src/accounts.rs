@@ -14,6 +14,8 @@ use sha2::{Digest, Sha256};
 
 use crate::store::now;
 
+pub mod oauth;
+
 pub const SESSION_SECS: i64 = 30 * 24 * 3600;
 /// `last_seen_at`/`last_used_at` höchstens einmal pro Minute schreiben, nicht bei jeder Anfrage.
 const TOUCH_SECS: i64 = 60;
@@ -49,6 +51,8 @@ pub struct Token {
     pub kind: String,
     pub created_at: i64,
     pub last_used_at: Option<i64>,
+    /// Nur bei Tokens aus OAuth; `None` = unbegrenzt.
+    pub expires_at: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -231,7 +235,28 @@ impl Accounts {
                  created_at INTEGER NOT NULL, last_used_at INTEGER);
              CREATE TABLE IF NOT EXISTS invites (id TEXT PRIMARY KEY, secret_hash BLOB NOT NULL UNIQUE, name TEXT,
                  quota_bytes INTEGER, is_admin INTEGER NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
-                 used_at INTEGER);",
+                 used_at INTEGER);
+             CREATE TABLE IF NOT EXISTS oauth_codes (code_hash BLOB PRIMARY KEY, client_id TEXT NOT NULL,
+                 user_id TEXT NOT NULL REFERENCES users(id), redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL,
+                 scope TEXT NOT NULL, expires_at INTEGER NOT NULL);",
+        )
+        .map_err(db_err)?;
+        // OAuth-Grants sind Tokens mit Ablauf, Client und Refresh-Geheimnis; ältere Datenbanken bekommen die Spalten nachgereicht.
+        if conn
+            .prepare("SELECT expires_at FROM tokens LIMIT 0")
+            .is_err()
+        {
+            conn.execute_batch(
+                "ALTER TABLE tokens ADD COLUMN expires_at INTEGER;
+                 ALTER TABLE tokens ADD COLUMN client_id TEXT;
+                 ALTER TABLE tokens ADD COLUMN refresh_hash BLOB;
+                 ALTER TABLE tokens ADD COLUMN prev_refresh_hash BLOB;",
+            )
+            .map_err(db_err)?;
+        }
+        conn.execute_batch(
+            "CREATE UNIQUE INDEX IF NOT EXISTS tokens_refresh ON tokens(refresh_hash);
+             CREATE INDEX IF NOT EXISTS tokens_prev_refresh ON tokens(prev_refresh_hash);",
         )
         .map_err(db_err)?;
         Ok(Self {
@@ -464,9 +489,10 @@ impl Accounts {
             .query_row(
                 &format!(
                     "SELECT {USER_COLS}, tokens.id, tokens.scope, tokens.kind, tokens.last_used_at FROM tokens
-                     JOIN users ON users.id = tokens.user_id WHERE secret_hash = ?1"
+                     JOIN users ON users.id = tokens.user_id
+                     WHERE secret_hash = ?1 AND (tokens.expires_at IS NULL OR tokens.expires_at > ?2)"
                 ),
-                [&h],
+                params![h, now],
                 |r| {
                     Ok((
                         user_from_row(r)?,
@@ -568,6 +594,7 @@ impl Accounts {
             kind: kind.to_owned(),
             created_at: now(),
             last_used_at: None,
+            expires_at: None,
         };
         self.lock()?
             .execute(
@@ -582,7 +609,7 @@ impl Accounts {
         let db = self.lock()?;
         let mut stmt = db
             .prepare(
-                "SELECT id, name, scope, kind, created_at, last_used_at FROM tokens WHERE user_id = ?1 ORDER BY created_at DESC",
+                "SELECT id, name, scope, kind, created_at, last_used_at, expires_at FROM tokens WHERE user_id = ?1 ORDER BY created_at DESC",
             )
             .map_err(db_err)?;
         stmt.query_map([user_id], |r| {
@@ -593,6 +620,7 @@ impl Accounts {
                 kind: r.get(3)?,
                 created_at: r.get(4)?,
                 last_used_at: r.get(5)?,
+                expires_at: r.get(6)?,
             })
         })
         .map_err(db_err)?
