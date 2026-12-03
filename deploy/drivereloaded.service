@@ -1,0 +1,27 @@
+[Unit]
+Description=DriveReloaded
+After=network-online.target tailscaled.service
+Wants=network-online.target
+# Nie ohne die Platte starten, sonst landen Daten auf der SD-Karte
+RequiresMountsFor=/mnt/media
+
+[Service]
+User=drivereloaded
+Group=drivereloaded
+Environment=DR_DATA_DIR=/mnt/media/drive
+# Nur im Tailnet erreichbar, bis der Passkey-Login steht
+Environment=DR_BIND=100.73.91.22:8080
+Environment=DR_WEB_DIR=/opt/drivereloaded/web
+ExecStart=/opt/drivereloaded/drivereloaded-server
+# Tailscale-Adresse ist beim Booten evtl. noch nicht da: einfach erneut versuchen
+Restart=on-failure
+RestartSec=5
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/mnt/media/drive
+
+[Install]
+WantedBy=multi-user.target
