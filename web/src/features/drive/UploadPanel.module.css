@@ -3,7 +3,7 @@
   right: 24px;
   bottom: 24px;
   z-index: var(--z-toast);
-  width: min(340px, calc(100vw - 32px));
+  width: min(440px, calc(100vw - 32px));
   overflow: hidden;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-l);
@@ -22,7 +22,7 @@
 }
 
 .list {
-  max-height: 240px;
+  max-height: min(360px, 50vh);
   margin: 0;
   padding: 0;
   overflow-y: auto;
@@ -33,15 +33,19 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 14px 16px;
+  padding: 10px 16px;
 }
 
-.name {
+.text {
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+/* Umbrechen statt abschneiden: bei Fehlern muss man sehen, welche Datei es war. */
+.name {
+  overflow-wrap: anywhere;
 }
 
 .progress {
@@ -66,6 +70,33 @@
   background: var(--color-accent);
 }
 
+.failed,
+.waiting {
+  font-size: 0.8125rem;
+}
+
 .failed {
   color: var(--color-danger);
+}
+
+.waiting {
+  color: var(--color-text-muted);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.small {
+  height: 32px;
+  padding: 0 12px;
+}
+
+.small[aria-pressed='true'] {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
 }
