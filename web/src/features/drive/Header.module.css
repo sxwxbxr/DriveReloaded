@@ -41,6 +41,21 @@
   margin-left: auto;
 }
 
+.iconLink {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--color-text-muted);
+}
+
+.iconLink:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
 .avatar {
   display: flex;
   align-items: center;

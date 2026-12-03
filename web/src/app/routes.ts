@@ -10,6 +10,8 @@ export const ROUTES = {
 
 export type SectionId = keyof typeof ROUTES
 
+export const ADMIN_ROUTE = '/verwaltung'
+
 export function folderHref(path: string): string {
   return path === '' ? ROUTES.drive : `${ROUTES.drive}/${path.split('/').map(encodeURIComponent).join('/')}`
 }

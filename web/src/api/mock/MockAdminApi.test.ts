@@ -1,0 +1,24 @@
+import { describe, expect, it } from 'vitest'
+import { MockAdminApi } from './MockAdminApi'
+
+describe('MockAdminApi', () => {
+  it('switches maintenance on and off', async () => {
+    const api = new MockAdminApi()
+    await api.runAction('maintenance_on')
+    expect((await api.status()).maintenance).toBe(true)
+    await api.runAction('maintenance_off')
+    expect((await api.status()).maintenance).toBe(false)
+  })
+
+  it('ends a session and rejects unknown ones', async () => {
+    const api = new MockAdminApi()
+    await api.endSession('s2')
+    expect((await api.sessions()).map((s) => s.id)).not.toContain('s2')
+    await expect(api.endSession('s2')).rejects.toMatchObject({ code: 'not_found' })
+  })
+
+  it('returns errors for the requested window', async () => {
+    const api = new MockAdminApi()
+    expect((await api.errors('7d')).window).toBe('7d')
+  })
+})

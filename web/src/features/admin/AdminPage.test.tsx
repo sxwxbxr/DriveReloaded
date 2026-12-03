@@ -1,0 +1,59 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
+import { renderApp } from '../../test/renderApp'
+
+const card = (name: string) => screen.getByRole('region', { name })
+
+describe('Admin-Seite', () => {
+  it('is reachable from the drive header for admins', async () => {
+    const { router } = renderApp()
+    await userEvent.click(await screen.findByRole('link', { name: 'Verwaltung' }))
+    expect(router.state.location.pathname).toBe('/verwaltung')
+    expect(await screen.findByRole('heading', { name: 'Verwaltung' })).toBeInTheDocument()
+  })
+
+  it('shows disk health and system values', async () => {
+    renderApp('/verwaltung')
+    await screen.findByRole('region', { name: 'Plattenzustand' })
+    expect(within(card('Plattenzustand')).getByText('Gut')).toBeInTheDocument()
+    expect(within(card('Plattenzustand')).getByText("7.528 h")).toBeInTheDocument()
+    expect(within(card('Laufzeit')).getByText('6 Tage 4 h')).toBeInTheDocument()
+  })
+
+  it('switches maintenance mode and shows it in the header', async () => {
+    renderApp('/verwaltung')
+    const toggle = await screen.findByRole('switch', { name: 'Wartungsmodus' })
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    await userEvent.click(toggle)
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Wartungsmodus einschalten?' })).getByRole('button', { name: 'Einschalten' }))
+    expect(await screen.findByText('Wartungsmodus', { selector: 'header *' })).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Wartungsmodus' })).toHaveAttribute('aria-checked', 'true')
+    await userEvent.click(screen.getByRole('switch', { name: 'Wartungsmodus' }))
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Wartungsmodus' })).toHaveAttribute('aria-checked', 'false'))
+  })
+
+  it('asks before emptying the trash', async () => {
+    renderApp('/verwaltung')
+    await userEvent.click(await screen.findByRole('button', { name: 'Papierkorb leeren' }))
+    const dialog = screen.getByRole('dialog', { name: 'Alte Papierkorb-Einträge endgültig löschen?' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Löschen' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Gestartet')
+  })
+
+  it('shows error rates per window and highlights high rates', async () => {
+    renderApp('/verwaltung')
+    const webdav = (await screen.findByRole('rowheader', { name: 'WebDAV' })).closest('tr')!
+    expect(within(webdav).getByText('0,9 %')).toBeInTheDocument()
+    expect(webdav.className).toMatch(/warnRow/)
+    await userEvent.click(screen.getByRole('button', { name: '7 Tage' }))
+    expect(await within(card('Fehlerquote')).findByText('2.226')).toBeInTheDocument()
+  })
+
+  it('ends a session', async () => {
+    renderApp('/verwaltung')
+    await userEvent.click(await screen.findByRole('button', { name: 'Sitzung Gemini CLI beenden' }))
+    expect(await screen.findByRole('cell', { name: 'MacBook Air' })).toBeInTheDocument()
+    expect(screen.queryByRole('cell', { name: 'Gemini CLI' })).not.toBeInTheDocument()
+  })
+})
