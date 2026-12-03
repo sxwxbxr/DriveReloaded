@@ -116,26 +116,27 @@ impl AppDir {
 
 /// Das Geräte-Token geht in jeder Anfrage mit, also nur verschlüsselt:
 /// per https, oder per http über localhost bzw. Tailscale (WireGuard).
-fn is_secure_url(url: &str) -> bool {
-    if let Some(rest) = url.strip_prefix("https://") {
-        return !host(rest).is_empty();
-    }
-    let Some(rest) = url.strip_prefix("http://") else {
+fn is_secure_url(raw: &str) -> bool {
+    let Ok(url) = url::Url::parse(raw) else {
         return false;
     };
-    let host = host(rest);
-    host == "localhost" || host.ends_with(".ts.net") || is_loopback_or_tailnet(host)
-}
-
-fn host(rest: &str) -> &str {
-    rest.split(['/', ':']).next().unwrap_or_default()
-}
-
-fn is_loopback_or_tailnet(host: &str) -> bool {
-    match host.parse::<std::net::Ipv4Addr>() {
-        // Tailscale vergibt Adressen aus 100.64.0.0/10.
-        Ok(ip) => ip.is_loopback() || (ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64),
-        Err(_) => false,
+    // Zugangsdaten, Abfrage oder Anker gehören nicht in die Basis-Adresse.
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return false;
+    }
+    match (url.scheme(), url.host()) {
+        ("https", Some(_)) => true,
+        ("http", Some(url::Host::Domain(name))) => name == "localhost" || name.ends_with(".ts.net"),
+        ("http", Some(url::Host::Ipv4(ip))) => {
+            // Tailscale vergibt Adressen aus 100.64.0.0/10.
+            ip.is_loopback() || (ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64)
+        }
+        ("http", Some(url::Host::Ipv6(ip))) => ip.is_loopback(),
+        _ => false,
     }
 }
 
