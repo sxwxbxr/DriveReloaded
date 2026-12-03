@@ -20,8 +20,11 @@ pub mod hash;
 pub mod ignore;
 pub mod path;
 pub mod remote;
+pub mod scan;
+pub mod state;
 
 pub use error::{SyncError, SyncResult};
 pub use hash::ContentHash;
 pub use path::SyncPath;
 pub use remote::{Remote, RemoteChange, RemoteChanges, RemoteError, RemoteFile, Revision};
+pub use state::StateDb;
