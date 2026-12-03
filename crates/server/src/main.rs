@@ -47,6 +47,7 @@ struct AppState {
     /// Wartungsmodus: nur Admins kommen rein, alle anderen 503.
     maintenance: std::sync::atomic::AtomicBool,
     stats: stats::Stats,
+    sizes: admin::SizeCache,
     started: Instant,
     /// Grösste Datei für PUT /files in Bytes (`DR_MAX_UPLOAD`); steht in GET /me, damit Clients vorab warnen.
     max_upload: u64,
@@ -79,6 +80,7 @@ impl AppState {
             origin,
             maintenance: Default::default(),
             stats: Default::default(),
+            sizes: Default::default(),
             started: Instant::now(),
             max_upload: DEFAULT_MAX_UPLOAD,
         })

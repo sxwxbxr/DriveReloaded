@@ -151,8 +151,8 @@ async fn me(
 ) -> ApiResult<Json<Value>> {
     let mut body = me_body(&auth.user, s.max_upload);
     let files = s.store_for(&auth.user.id)?.files.clone();
-    // shortcut: läuft bei jedem GET /me die ganze Ablage ab; bei sehr vielen Dateien die Belegung im Store mitführen
-    body["used_bytes"] = tokio::task::spawn_blocking(move || crate::admin::dir_size(&files))
+    let st = s.clone();
+    body["used_bytes"] = tokio::task::spawn_blocking(move || st.sizes.size(&files))
         .await
         .map_err(io::Error::other)?
         .into();
