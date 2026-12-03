@@ -59,6 +59,10 @@ impl AppDir {
         self.0.join(STATE_FILE)
     }
 
+    pub fn log_file(&self) -> PathBuf {
+        self.0.join("protokoll.txt")
+    }
+
     pub fn trash_dir(&self) -> PathBuf {
         self.0.join(TRASH_DIR)
     }
