@@ -60,7 +60,7 @@ Auffällig: Es wurde **noch nie ein Selbsttest** ausgeführt. smartctl meldet au
 
 ### Caddy
 
-Nur HTTP auf `.local`-Namen (mDNS): `plex.local`, `sonarr.local`, `radarr.local`, `prowlarr.local`, `transmission.local`, `nas.local` (→ nas-storage :3001). Nextcloud kann hier als weiterer Block dazukommen.
+Nur HTTP auf `.local`-Namen (mDNS): `plex.local`, `sonarr.local`, `radarr.local`, `prowlarr.local`, `transmission.local`, `nas.local` (→ nas-storage :3001). DriveReloaded kann hier als weiterer Block dazukommen.
 
 ### Samba
 
@@ -69,10 +69,13 @@ Nur HTTP auf `.local`-Namen (mDNS): `plex.local`, `sonarr.local`, `radarr.local`
 | `media` | `/mnt/media` | schreibend, nur Benutzer `swbr` |
 | `Documents` | `/mnt/media/` (die **ganze** Platte) | schreibend, **guest ok**, `force user = swbr` |
 
-**Risiko:** Die Freigabe `Documents` zeigt trotz ihres Namens auf die gesamte Platte und erlaubt Gastzugriff mit Schreibrechten. Jedes Gerät im Heimnetz kann ohne Passwort alle 5,4 TB löschen oder verschlüsseln. Noch nicht geändert, wartet auf Seyas Entscheidung.
+**Risiko:** Die Freigabe `Documents` zeigt trotz ihres Namens auf die gesamte Platte und erlaubt Gastzugriff mit Schreibrechten. Jedes Gerät im Heimnetz kann ohne Passwort alle 5,4 TB löschen oder verschlüsseln. Am 3.12. behoben (siehe unten).
 
-## Was Phase 0 noch braucht
+## Änderungen in Phase 0 (3.12.2026, mit `scripts/phase0-pi.sh`)
 
-- Zweites Medium für Documents (554 GB). Kandidat: Home-PC, dort sind auf `C:` und `D:` je ca. 1 TB frei.
-- smartd so konfigurieren, dass `/dev/sdb` mit `-d sat` überwacht wird, kurzer Selbsttest täglich, langer monatlich, Warnung per ntfy.
-- Ersten langen Selbsttest ausführen (ca. 13 h, Platte bleibt nutzbar).
+- smartd überwacht die Platte fest per `wwn-0x50014ee26c696802 -d sat`: Kurztest täglich 02:00, Langtest am 1. des Monats 03:00, Temperaturwarnung ab 45 °C. Sicherung: `/etc/smartd.conf.bak-20261203-1332`.
+- Erster langer Selbsttest gestartet, Ende ca. 4.12. 02:15.
+- Samba-Freigabe `Documents`: Gastzugriff aus (Anmeldung als `swbr` nötig). Sicherung: `/etc/samba/smb.conf.bak-20261203-1332`.
+- Documents per robocopy nach `D:\DriveReloaded-Backup\Documents` am Home-PC kopiert (zweites Medium, noch nicht offsite).
+
+Offen: Warnungen von smartd gehen noch an die lokale Mail von root und kommen nirgends an. Benachrichtigung per ntfy folgt.

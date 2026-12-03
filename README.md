@@ -1,10 +1,11 @@
 # DriveReloaded
 
-Self-hosted Google-Drive-Alternative auf einem Raspberry Pi 5: Nextcloud als Kern, darüber ein eigener MCP-Server für KI-Clients.
+Eigene Google-Drive-Alternative auf einem Raspberry Pi 5, selbst gebaut (keine fertige Plattform wie Nextcloud), mit MCP-Schnittstelle für KI-Clients. Erreichbarkeit nach aussen über Cloudflare.
 
-- Plan: siehe Claude Doc „DriveReloaded: Umsetzungsplan“
+- Plan: Claude Doc „DriveReloaded: Umsetzungsplan“ (wird gerade an die Eigenentwicklung angepasst)
 - Ist-Zustand des Pi: [docs/inventar-pi.md](docs/inventar-pi.md)
+- Phase-0-Änderungen am Pi: [scripts/phase0-pi.sh](scripts/phase0-pi.sh)
 
-Grundregel: Die Mediendaten unter `/mnt/media` werden nie formatiert oder verschoben. Nextcloud bekommt einen eigenen Unterordner (`/mnt/media/drive`).
+Grundregel: Die Mediendaten unter `/mnt/media` werden nie formatiert oder verschoben. DriveReloaded bekommt einen eigenen Unterordner.
 
-Keine Geheimnisse ins Repo (Tunnel-Token, App-Passwörter, `.env`).
+Keine Geheimnisse ins Repo (Tunnel-Token, Passwörter, `.env`).
