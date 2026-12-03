@@ -289,7 +289,11 @@ async fn put_file(
         return Err(too_large(max).into());
     }
     let t = drive.at(&q.path)?.writable()?;
-    let stream = req.into_body().into_data_stream().map_err(io::Error::other);
+    // Abbruch durch den Client (Tab zu, Netz weg, Abbrechen-Knopf): kein Serverfehler
+    let stream = req
+        .into_body()
+        .into_data_stream()
+        .map_err(|e| io::Error::new(io::ErrorKind::ConnectionAborted, e));
     let body = SyncIoBridge::new(StreamReader::new(stream));
     let e = tokio::task::spawn_blocking(move || {
         // Platz vor dem ersten Byte prüfen: eine volle Platte gibt 507 statt eines halben Uploads
@@ -636,6 +640,7 @@ impl From<io::Error> for ApiError {
             | io::ErrorKind::NotADirectory
             | io::ErrorKind::IsADirectory => (StatusCode::BAD_REQUEST, "invalid_input"),
             io::ErrorKind::AlreadyExists => (StatusCode::CONFLICT, "conflict"),
+            io::ErrorKind::ConnectionAborted => (StatusCode::BAD_REQUEST, "invalid_input"),
             io::ErrorKind::FileTooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large"),
             io::ErrorKind::StorageFull => {
                 (StatusCode::INSUFFICIENT_STORAGE, "insufficient_storage")
