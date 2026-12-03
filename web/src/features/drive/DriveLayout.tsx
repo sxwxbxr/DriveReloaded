@@ -3,6 +3,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router'
 import { isApiError } from '../../api/types'
 import { useApi } from '../../app/ApiContext'
 import { folderFromPathname, folderHref, sectionFromPathname } from '../../app/routes'
+import { useLoad } from '../../shared/lib/useLoad'
 import { NameDialog } from '../../shared/ui/NameDialog'
 import type { DriveOutletContext } from './driveOutlet'
 import styles from './DriveLayout.module.css'
@@ -23,6 +24,8 @@ export function DriveLayout() {
 
   const refresh = useCallback(() => setRevision((r) => r + 1), [])
   const uploads = useUploads(refresh)
+  const [accountState] = useLoad(() => api.me(), `me:${revision}`)
+  const account = accountState.status === 'ready' ? accountState.data : null
 
   // Neues landet im geöffneten Ordner; ausserhalb der Ablage in ihrer Wurzel.
   const inDrive = sectionFromPathname(pathname) === 'drive'
@@ -49,10 +52,10 @@ export function DriveLayout() {
 
   return (
     <div className={styles.app}>
-      <Header />
+      <Header account={account} />
       <div className={styles.body}>
         <Sidebar
-          revision={revision}
+          account={account}
           onNewFolder={() => setFolderDialog({})}
           onUploadFiles={() => fileInput.current?.click()}
           onUploadFolder={() => folderInput.current?.click()}

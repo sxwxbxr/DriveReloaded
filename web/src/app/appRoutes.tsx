@@ -1,8 +1,9 @@
 import { Navigate, type RouteObject } from 'react-router'
+import { AdminPage } from '../features/admin/AdminPage'
 import { DriveLayout } from '../features/drive/DriveLayout'
 import { DrivePage } from '../features/drive/DrivePage'
 import { SECTIONS } from '../features/drive/sections'
-import { ROUTES, type SectionId } from './routes'
+import { ADMIN_ROUTE, ROUTES, type SectionId } from './routes'
 
 /** Routentabelle, getrennt von <App>, damit Tests sie mit einem Memory-Router nutzen können. */
 export function appRoutes(): RouteObject[] {
@@ -16,6 +17,7 @@ export function appRoutes(): RouteObject[] {
         element: <DrivePage key={id} sectionId={id as SectionId} />,
       })),
     },
+    { path: ADMIN_ROUTE, element: <AdminPage /> },
     { path: '*', element: <Navigate to={ROUTES.drive} replace /> },
   ]
 }

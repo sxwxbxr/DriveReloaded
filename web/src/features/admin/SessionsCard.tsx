@@ -1,0 +1,58 @@
+import type { SessionKind } from '../../api/adminTypes'
+import { useAdminApi } from '../../app/AdminApiContext'
+import { formatModified, formatTime } from '../../shared/lib/format'
+import { useLoad } from '../../shared/lib/useLoad'
+import { Button } from '../../shared/ui/Button'
+import { Card } from '../../shared/ui/Card'
+import styles from './AdminPage.module.css'
+
+const KIND_LABELS: Record<SessionKind, string> = { web: 'Web', webdav: 'WebDAV', sync: 'Sync', mcp: 'KI (MCP)' }
+
+export function SessionsCard() {
+  const api = useAdminApi()
+  const [loaded, reload] = useLoad(() => api.sessions(), 'sessions')
+
+  const end = async (id: string) => {
+    await api.endSession(id).catch(() => undefined)
+    reload()
+  }
+
+  return (
+    <Card title="Verbunden" wide>
+      {loaded.status === 'ready' && (
+        <div className={styles.scroller}>
+          <table className={styles.table}>
+            <thead>
+              <tr>
+                <th scope="col">Nutzer</th>
+                <th scope="col">Art</th>
+                <th scope="col">Gerät</th>
+                <th scope="col">Zuletzt</th>
+                <th scope="col">
+                  <span className="visually-hidden">Aktion</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {loaded.data.map((session) => (
+                <tr key={session.id}>
+                  <th scope="row">{session.user}</th>
+                  <td>{KIND_LABELS[session.kind]}</td>
+                  <td>{session.device ?? '–'}</td>
+                  <td className={styles.muted}>
+                    {formatModified(session.lastSeenAt)} {formatTime(session.lastSeenAt)}
+                  </td>
+                  <td className={styles.num}>
+                    <Button aria-label={`Sitzung ${session.device ?? session.id} beenden`} onClick={() => end(session.id)}>
+                      Beenden
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  )
+}

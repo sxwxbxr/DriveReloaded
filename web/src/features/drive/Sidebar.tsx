@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { NavLink } from 'react-router'
 import type { Account } from '../../api/types'
-import { useApi } from '../../app/ApiContext'
 import { formatBytes, formatPercent } from '../../shared/lib/format'
 import { Icon } from '../../shared/ui/Icon'
 import { Menu } from '../../shared/ui/Menu'
@@ -10,13 +9,13 @@ import { SECTIONS } from './sections'
 import styles from './Sidebar.module.css'
 
 interface SidebarProps {
-  revision: number
+  account: Account | null
   onNewFolder: () => void
   onUploadFiles: () => void
   onUploadFolder: () => void
 }
 
-export function Sidebar({ revision, onNewFolder, onUploadFiles, onUploadFolder }: SidebarProps) {
+export function Sidebar({ account, onNewFolder, onUploadFiles, onUploadFolder }: SidebarProps) {
   const newButton = useRef<HTMLButtonElement>(null)
   const [menuAt, setMenuAt] = useState<Point | null>(null)
 
@@ -52,27 +51,12 @@ export function Sidebar({ revision, onNewFolder, onUploadFiles, onUploadFolder }
         </NavLink>
       ))}
 
-      <StorageMeter revision={revision} />
+      {account && <StorageMeter account={account} />}
     </nav>
   )
 }
 
-function StorageMeter({ revision }: { revision: number }) {
-  const api = useApi()
-  const [account, setAccount] = useState<Account | null>(null)
-
-  useEffect(() => {
-    let current = true
-    api
-      .me()
-      .then((value) => current && setAccount(value))
-      .catch(() => current && setAccount(null))
-    return () => {
-      current = false
-    }
-  }, [api, revision])
-
-  if (!account) return null
+function StorageMeter({ account }: { account: Account }) {
   const { usedBytes, quotaBytes } = account
   if (quotaBytes === null) return <div className={styles.storage}>{formatBytes(usedBytes)} belegt</div>
   return (
