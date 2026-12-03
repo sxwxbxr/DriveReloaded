@@ -9,7 +9,6 @@ export interface InviteInfo {
 /**
  * Anmelden mit Passkey und Annehmen einer Einladung. Die WebAuthn-Abläufe stecken in der
  * Umsetzung; die Oberfläche sieht nur das Ergebnis.
- * shortcut: Endpunkte nach dem Vorschlag an den Server-Kern (noch nicht im Vertrag), anpassen sobald festgelegt.
  */
 export interface AuthApi {
   /** POST /auth/login/start + finish */

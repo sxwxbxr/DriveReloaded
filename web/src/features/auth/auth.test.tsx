@@ -45,4 +45,18 @@ describe('Einladung', () => {
     renderApp('/einladung/alt')
     expect(await screen.findByRole('alert')).toHaveTextContent('Einladung ungültig oder abgelaufen')
   })
+
+  it('treats an expired link like an unknown one', async () => {
+    renderApp('/einladung/abgelaufen')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Einladung ungültig oder abgelaufen')
+  })
+
+  it('names an invalid user name', async () => {
+    renderApp('/einladung/demo')
+    const name = await screen.findByRole('textbox', { name: 'Name' })
+    await userEvent.clear(name)
+    await userEvent.type(name, '.versteckt')
+    await userEvent.click(screen.getByRole('button', { name: 'Passkey erstellen' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Name ungültig')
+  })
 })

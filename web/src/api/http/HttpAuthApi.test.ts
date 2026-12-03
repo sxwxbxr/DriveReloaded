@@ -20,11 +20,10 @@ describe('HttpAuthApi', () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(json({ options: { challenge: 'abc' } }))
-      .mockResolvedValueOnce(new Response(null, { status: 204 }))
-      .mockResolvedValueOnce(json({ name: 'Seya', is_admin: true, used_bytes: 1, quota_bytes: null }))
+      .mockResolvedValueOnce(json({ id: 'u1', name: 'Seya', is_admin: true, used_bytes: 1, quota_bytes: null }))
     vi.stubGlobal('fetch', fetchMock)
     expect(await new HttpAuthApi().login()).toMatchObject({ name: 'Seya', isAdmin: true })
-    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['/api/auth/login/start', '/api/auth/login/finish', '/api/me'])
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['/api/auth/login/start', '/api/auth/login/finish'])
     expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({ credential: { id: 'c1', type: 'public-key' } })
   })
 
