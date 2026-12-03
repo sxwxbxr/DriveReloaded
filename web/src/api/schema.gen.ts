@@ -2469,6 +2469,8 @@ export interface components {
             device?: string | null;
             created_at: number;
             last_seen_at: number;
+            /** @description Die Sitzung, mit der diese Anfrage kommt. */
+            current: boolean;
         };
         Passkey: {
             id: string;

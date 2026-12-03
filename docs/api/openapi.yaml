@@ -1232,7 +1232,7 @@ components:
         error_description: { type: string }
     Session:
       type: object
-      required: [id, user, kind, created_at, last_seen_at]
+      required: [id, user, kind, created_at, last_seen_at, current]
       properties:
         id: { type: string }
         user: { type: string }
@@ -1240,6 +1240,7 @@ components:
         device: { type: [string, "null"] }
         created_at: { type: integer }
         last_seen_at: { type: integer }
+        current: { type: boolean, description: "Die Sitzung, mit der diese Anfrage kommt." }
 
     Passkey:
       type: object
