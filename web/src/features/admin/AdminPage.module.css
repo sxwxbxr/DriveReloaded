@@ -213,3 +213,29 @@
 .log time {
   text-align: right;
 }
+
+.days {
+  display: flex;
+  gap: 2px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.day {
+  flex: 1;
+  height: 24px;
+  border-radius: 2px;
+}
+
+.dayOk {
+  background: var(--color-accent);
+}
+
+.dayLow {
+  background: var(--color-warn);
+}
+
+.dayNone {
+  background: var(--color-border);
+}

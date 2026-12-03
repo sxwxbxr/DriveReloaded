@@ -41,6 +41,28 @@ describe('Admin-Seite', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Gestartet')
   })
 
+  it('starts a backup and shows it running', async () => {
+    renderApp('/verwaltung')
+    expect(within(await screen.findByRole('region', { name: 'Backup' })).getByText('Gut')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Backup starten' }))
+    expect(await within(card('Backup')).findByText('Läuft')).toBeInTheDocument()
+  })
+
+  it('marks days below 99 % availability', async () => {
+    renderApp('/verwaltung')
+    const days = within(await screen.findByRole('list', { name: 'Erreichbarkeit je Tag' })).getAllByRole('listitem')
+    expect(days).toHaveLength(30)
+    expect(days[21]!.className).toMatch(/dayLow/)
+    expect(days[0]!.className).toMatch(/dayNone/)
+  })
+
+  it('asks before restarting the service', async () => {
+    renderApp('/verwaltung')
+    await userEvent.click(await screen.findByRole('button', { name: 'Dienst neu starten' }))
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'DriveReloaded neu starten?' })).getByRole('button', { name: 'Neu starten' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Gestartet')
+  })
+
   it('shows error rates per window and highlights high rates', async () => {
     renderApp('/verwaltung')
     const webdav = (await screen.findByRole('rowheader', { name: 'WebDAV' })).closest('tr')!
