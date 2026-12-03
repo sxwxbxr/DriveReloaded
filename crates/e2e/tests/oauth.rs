@@ -37,7 +37,8 @@ fn free_port() -> u16 {
 }
 
 /// Startet das Server-Binary aus `target/`; ein verschachteltes `cargo build` würde mit dem
-/// äusseren cargo um das Lock streiten, deshalb baut CI es vorher.
+/// äusseren cargo um das Lock streiten. Deshalb vor jedem Lauf `cargo build -p drivereloaded-server`
+/// (CI macht das), sonst läuft der Test gegen ein altes Binary.
 async fn start_server(data: &Path, port: u16, origin: &str) -> Server {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let target = std::env::var("CARGO_TARGET_DIR").map_or(root.join("target"), PathBuf::from);
