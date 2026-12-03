@@ -242,12 +242,43 @@ async fn action(State(s): Shared, Path(action): Path<String>) -> ApiResult<Statu
             });
             Ok(StatusCode::ACCEPTED)
         }
-        "smart_short_test" | "empty_trash_older" | "backup_start" => Err(std::io::Error::new(
+        "smart_short_test" => {
+            let file = std::env::var_os("DR_SMART_REQUEST").map(std::path::PathBuf::from);
+            request_smart_test(file.as_deref())?;
+            Ok(StatusCode::ACCEPTED)
+        }
+        "empty_trash_older" | "backup_start" => Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "noch nicht umgesetzt",
         )
         .into()),
         _ => Err(std::io::Error::new(std::io::ErrorKind::NotFound, "unbekannte Aktion").into()),
+    }
+}
+
+/// Der Dienst darf die Platte nicht roh lesen: er legt nur die Anforderung ab,
+/// `deploy/drivereloaded-smart-test.path` (root) startet den Test, sobald die Datei da ist.
+fn request_smart_test(file: Option<&std::path::Path>) -> std::io::Result<()> {
+    let file = file.ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "SMART-Test ist auf diesem System nicht eingerichtet",
+        )
+    })?;
+    std::fs::write(file, stats::now().to_string())?;
+    tracing::info!("SMART-Kurztest angefordert");
+    Ok(())
+}
+
+#[cfg(test)]
+mod smart_request_tests {
+    #[test]
+    fn smart_test_needs_configured_request_file() {
+        let e = super::request_smart_test(None).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::InvalidInput);
+        let f = std::env::temp_dir().join(format!("dr-smart-request-{}", std::process::id()));
+        super::request_smart_test(Some(&f)).unwrap();
+        assert!(f.is_file());
     }
 }
 
@@ -424,7 +455,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn maintenance_locks_out_everyone_but_admins() {
+    async fn maintenance_is_read_only_for_everyone_but_admins() {
         let s = state("wartung");
         let admin = test_login(&s, "seya", true);
         let gast = test_login(&s, "gast", false);
@@ -440,12 +471,36 @@ mod tests {
             .unwrap();
         assert_eq!(call(&s, req).await.0, StatusCode::ACCEPTED);
 
-        let (status, body) = call(&s, me(&gast)).await;
+        assert_eq!(
+            call(&s, me(&gast)).await.0,
+            StatusCode::OK,
+            "lesen geht weiter"
+        );
+        let write = |c: &str| {
+            Request::post("/api/folders")
+                .header(header::COOKIE, c)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"path":"Neu"}"#))
+                .unwrap()
+        };
+        let (status, body) = call(&s, write(&gast)).await;
         assert_eq!(
             (status, body["error"]["code"].as_str()),
             (StatusCode::SERVICE_UNAVAILABLE, Some("maintenance"))
         );
-        assert_eq!(call(&s, me(&admin)).await.0, StatusCode::OK);
+        assert_ne!(
+            call(&s, write(&admin)).await.0,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        let logout = Request::post("/api/auth/logout")
+            .header(header::COOKIE, &gast)
+            .body(Body::empty())
+            .unwrap();
+        assert_ne!(
+            call(&s, logout).await.0,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "abmelden geht immer"
+        );
         let health = Request::get("/api/health").body(Body::empty()).unwrap();
         assert_eq!(call(&s, health).await.1["status"], "maintenance");
 

@@ -1,0 +1,11 @@
+# Startet den SMART-Kurztest, wenn die Admin-Seite ihn anfordert: der Dienst legt nur die Datei ab
+# (DR_SMART_REQUEST), denn er darf die Platte nicht roh lesen.
+[Unit]
+Description=DriveReloaded SMART-Kurztest auf Anforderung
+
+[Path]
+PathExists=/run/drivereloaded/smart-test.request
+Unit=drivereloaded-smart-test.service
+
+[Install]
+WantedBy=paths.target
