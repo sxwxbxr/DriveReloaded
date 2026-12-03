@@ -22,6 +22,14 @@ ssh "$PI" 'set -e
   sudo install -d -o drivereloaded -g drivereloaded -m 0700 /mnt/media/drive
   # Prüfung: was Samba darf, darf swbr; swbr darf nicht hinein
   if sudo -u swbr test -r /mnt/media/drive; then echo "/mnt/media/drive für swbr lesbar, Abbruch" >&2; exit 1; fi
+  # Konten sichern, bevor ein neues Binary sie migriert; nur die letzten 2 Sicherungen bleiben (Seya, 3.12.)
+  DB=/mnt/media/drive/meta/accounts.db
+  if sudo test -f $DB; then
+    BAK=$DB.bak-$(date +%Y%m%d-%H%M%S)
+    sudo -u drivereloaded sqlite3 $DB ".backup $BAK"
+    [ "$(sudo -u drivereloaded sqlite3 $BAK "pragma integrity_check")" = ok ] || { echo "Sicherung $BAK defekt, Abbruch" >&2; exit 1; }
+    sudo ls -1 /mnt/media/drive/meta | grep "^accounts\.db\.bak-" | sort | head -n -2 | while read -r old; do sudo rm -f "/mnt/media/drive/meta/$old"; done
+  fi
   sudo install -d /opt/drivereloaded/web
   sudo install -m 755 /tmp/drivereloaded-server /tmp/drivereloaded-mcp /opt/drivereloaded/
   sudo rm -rf /opt/drivereloaded/web/* && sudo tar -C /opt/drivereloaded/web -xzf /tmp/dr-web.tgz
