@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { MockAdminApi } from '../../api/mock/MockAdminApi'
 import { MockAuthApi } from '../../api/mock/MockAuthApi'
 import { MockDriveApi } from '../../api/mock/MockDriveApi'
+import { ApiError } from '../../api/types'
 import { ApiProvider } from '../../app/ApiProvider'
 import { useUploads, type ReplaceChoice } from './useUploads'
 
@@ -35,6 +36,13 @@ describe('useUploads', () => {
     const { result } = setup()
     await act(() => result.current.start([folderFile('Notizen.txt/b.txt')], ''))
     expect(result.current.items[0]!.status).toBe('failed')
+  })
+
+  it('says why an upload failed', async () => {
+    const { drive, result } = setup()
+    vi.spyOn(drive, 'upload').mockRejectedValue(new ApiError('maintenance', 'Wartung'))
+    await act(() => result.current.start([folderFile('neu.txt')], ''))
+    expect(result.current.items[0]).toMatchObject({ status: 'failed', error: 'Wartung, bitte später erneut versuchen' })
   })
 
   it('replaces an existing file with its rev after asking', async () => {
