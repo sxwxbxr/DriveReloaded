@@ -1,6 +1,7 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { MockAuthApi } from '../../api/mock/MockAuthApi'
 import { leavePage } from '../../shared/lib/leavePage'
 import { renderApp } from '../../test/renderApp'
 
@@ -23,6 +24,7 @@ describe('OAuth-Zustimmung', () => {
   beforeEach(() => vi.mocked(leavePage).mockClear())
 
   it('allows read-only access when asked to downgrade', async () => {
+    const consent = vi.spyOn(MockAuthApi.prototype, 'consent')
     renderApp(`/oauth/zustimmung?${QUERY}`)
     expect(await screen.findByRole('heading', { name: 'Claude' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('checkbox', { name: 'Nur lesen' }))
@@ -31,6 +33,8 @@ describe('OAuth-Zustimmung', () => {
     expect(leftTo().origin).toBe('https://claude.ai')
     expect(leftTo().searchParams.get('code')).toBe('mock-read')
     expect(leftTo().searchParams.get('state')).toBe('s1')
+    expect(consent).toHaveBeenCalledWith(expect.objectContaining({ client_name: 'Claude', scope: 'read' }), true)
+    consent.mockRestore()
   })
 
   it('sends the refusal back to the client', async () => {

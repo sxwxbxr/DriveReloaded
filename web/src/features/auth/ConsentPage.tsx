@@ -17,6 +17,7 @@ function consentRequest(params: URLSearchParams): ConsentRequest | null {
   if (!client_id || !redirect_uri || !code_challenge || params.get('code_challenge_method') !== 'S256' || !URL.canParse(redirect_uri)) return null
   const state = params.get('state')
   const resource = params.get('resource')
+  const client_name = params.get('client_name')
   return {
     client_id,
     redirect_uri,
@@ -26,6 +27,7 @@ function consentRequest(params: URLSearchParams): ConsentRequest | null {
     scope: params.get('scope') === 'write' ? 'write' : 'read',
     ...(state === null ? {} : { state }),
     ...(resource === null ? {} : { resource }),
+    ...(client_name ? { client_name } : {}),
   }
 }
 

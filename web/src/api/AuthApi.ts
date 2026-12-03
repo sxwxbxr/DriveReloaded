@@ -2,7 +2,11 @@ import type { paths } from './schema.gen'
 import type { Account, ApiToken, NewToken } from './types'
 
 /** Anfrage eines OAuth-Clients (claude.ai-Connector), unverändert aus der Adresse von /oauth/authorize. */
-export type ConsentRequest = Omit<paths['/oauth/consent']['post']['requestBody']['content']['application/json'], 'approve'>
+// shortcut: client_name fehlt noch im Vertrag (api:-Nachtrag zu #70 beantragt), danach aus schema.gen übernehmen.
+export type ConsentRequest = Omit<paths['/oauth/consent']['post']['requestBody']['content']['application/json'], 'approve'> & {
+  /** Genau der angezeigte Name; der Server lehnt ab, wenn er nicht zur client_id passt. */
+  client_name?: string
+}
 
 export interface InviteInfo {
   /** Vorschlag für den Nutzernamen */
