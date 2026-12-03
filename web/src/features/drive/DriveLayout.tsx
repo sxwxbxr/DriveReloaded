@@ -15,7 +15,7 @@ import { Header } from './Header'
 import { Sidebar } from './Sidebar'
 import { ReplaceDialog } from './ReplaceDialog'
 import { UploadPanel } from './UploadPanel'
-import { useUploads, type ReplaceChoice } from './useUploads'
+import { useUploads, type ReplaceAnswer } from './useUploads'
 
 /** Rahmen der Nutzerseite: Kopfzeile, Navigation, „Neu“-Aktionen und Upload-Anzeige. */
 export function DriveLayout() {
@@ -31,8 +31,8 @@ export function DriveLayout() {
   const folderInput = useRef<HTMLInputElement>(null)
 
   const refresh = useCallback(() => setRevision((r) => r + 1), [])
-  const [replacing, setReplacing] = useState<{ name: string; resolve: (choice: ReplaceChoice) => void } | null>(null)
-  const askReplace = useCallback((name: string) => new Promise<ReplaceChoice>((resolve) => setReplacing({ name, resolve })), [])
+  const [replacing, setReplacing] = useState<{ name: string; resolve: (answer: ReplaceAnswer) => void } | null>(null)
+  const askReplace = useCallback((name: string) => new Promise<ReplaceAnswer>((resolve) => setReplacing({ name, resolve })), [])
   const uploads = useUploads(refresh, askReplace)
   const [accountState] = useLoad(() => api.me(), `me:${revision}`)
   const account = accountState.status === 'ready' ? accountState.data : null
@@ -135,13 +135,13 @@ export function DriveLayout() {
       {replacing && (
         <ReplaceDialog
           name={replacing.name}
-          onChoose={(choice) => {
+          onChoose={(answer) => {
             setReplacing(null)
-            replacing.resolve(choice)
+            replacing.resolve(answer)
           }}
         />
       )}
-      <UploadPanel items={uploads.items} onCancel={uploads.cancel} onClose={uploads.clear} />
+      <UploadPanel items={uploads.items} onCancel={uploads.cancel} onRetry={uploads.retry} onClose={uploads.clear} />
       {dropFailed && <Toast message="Abgelegte Dateien konnten nicht gelesen werden" onClose={() => setDropFailed(false)} />}
     </div>
   )

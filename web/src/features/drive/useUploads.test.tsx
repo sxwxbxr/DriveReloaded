@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { MockAdminApi } from '../../api/mock/MockAdminApi'
 import { MockAuthApi } from '../../api/mock/MockAuthApi'
 import { MockDriveApi } from '../../api/mock/MockDriveApi'
-import { ApiError } from '../../api/types'
+import { ApiError, NetworkError } from '../../api/types'
 import { ApiProvider } from '../../app/ApiProvider'
 import { useUploads, type ReplaceChoice } from './useUploads'
 
@@ -16,9 +16,9 @@ function folderFile(relativePath: string): File {
 
 function setup(choice: ReplaceChoice = 'skip') {
   const drive = new MockDriveApi()
-  const ask = vi.fn().mockResolvedValue(choice)
+  const ask = vi.fn().mockResolvedValue({ choice, forAll: false })
   const wrapper = ({ children }: { children: ReactNode }) => <ApiProvider apis={{ drive, admin: new MockAdminApi(), auth: new MockAuthApi(drive) }}>{children}</ApiProvider>
-  const { result } = renderHook(() => useUploads(vi.fn(), ask), { wrapper })
+  const { result } = renderHook(() => useUploads(vi.fn(), ask, [0, 0]), { wrapper })
   return { drive, result, ask }
 }
 
@@ -95,5 +95,57 @@ describe('useUploads', () => {
     await act(() => result.current.start([folderFile('Notizen.txt')], ''))
     expect(await names(drive)).toEqual(['Notizen.txt'])
     expect(result.current.items).toEqual([])
+  })
+
+  it('retries a dropped connection on its own', async () => {
+    const { drive, result } = setup()
+    const upload = vi.spyOn(drive, 'upload').mockRejectedValueOnce(new NetworkError())
+    await act(() => result.current.start([folderFile('neu.txt')], ''))
+    expect(upload).toHaveBeenCalledTimes(2)
+    expect(result.current.items[0]).toMatchObject({ status: 'done', retry: undefined })
+  })
+
+  it('offers a manual retry once the automatic ones are used up', async () => {
+    const { drive, result } = setup()
+    const upload = vi.spyOn(drive, 'upload').mockRejectedValueOnce(new NetworkError()).mockRejectedValueOnce(new NetworkError()).mockRejectedValueOnce(new NetworkError())
+    await act(() => result.current.start([folderFile('neu.txt')], ''))
+    expect(result.current.items[0]).toMatchObject({ status: 'failed', error: 'Keine Verbindung zum Server', retriable: true })
+    await act(() => result.current.retry([result.current.items[0]!.id]))
+    expect(upload).toHaveBeenCalledTimes(4)
+    expect(result.current.items[0]!.status).toBe('done')
+    expect(await drive.listFolder('')).toContainEqual(expect.objectContaining({ name: 'neu.txt' }))
+  })
+
+  it('counts a retry as done when the first attempt had arrived', async () => {
+    const { drive, result } = setup()
+    const real = drive.upload.bind(drive)
+    vi.spyOn(drive, 'upload').mockImplementationOnce(async (...args) => {
+      await real(...args)
+      throw new NetworkError()
+    })
+    await act(() => result.current.start([folderFile('neu.txt')], ''))
+    expect(result.current.items[0]!.status).toBe('done')
+    expect((await drive.listFolder('')).filter((e) => e.name.startsWith('neu'))).toHaveLength(1)
+  })
+
+  it('skips a file that is already there unchanged, without asking', async () => {
+    const { drive, result, ask } = setup('replace')
+    const file = folderFile('gleich.txt')
+    await drive.upload('', file)
+    const upload = vi.spyOn(drive, 'upload')
+    await act(() => result.current.start([file], ''))
+    expect(ask).not.toHaveBeenCalled()
+    expect(upload).not.toHaveBeenCalled()
+    expect(result.current.items).toEqual([])
+  })
+
+  it('asks once when the choice is taken for all files', async () => {
+    const { drive, result, ask } = setup()
+    ask.mockResolvedValue({ choice: 'keep', forAll: true })
+    await drive.upload('', new File(['alt'], 'a.txt'))
+    await drive.upload('', new File(['alt'], 'b.txt'))
+    await act(() => result.current.start([folderFile('a.txt'), folderFile('b.txt')], ''))
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect((await drive.listFolder('')).map((e) => e.name)).toEqual(expect.arrayContaining(['a (2).txt', 'b (2).txt']))
   })
 })
