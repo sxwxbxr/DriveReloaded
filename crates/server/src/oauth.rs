@@ -22,6 +22,15 @@ use crate::{ApiError, ApiResult, AppState, Shared};
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/.well-known/oauth-authorization-server", get(metadata))
+        // Gehört eigentlich zum MCP-Dienst; tailscale serve gibt aber nur /mcp dorthin, also liefert sie der Server.
+        .route(
+            "/.well-known/oauth-protected-resource",
+            get(resource_metadata),
+        )
+        .route(
+            "/.well-known/oauth-protected-resource/mcp",
+            get(resource_metadata),
+        )
         .route("/oauth/register", post(register))
         .route("/oauth/authorize", get(authorize))
         .route("/oauth/token", post(token))
@@ -63,6 +72,16 @@ async fn metadata(State(s): Shared) -> Json<serde_json::Value> {
         "token_endpoint_auth_methods_supported": ["none"],
         "scopes_supported": ["read", "write"],
         "authorization_response_iss_parameter_supported": true,
+    }))
+}
+
+/// Metadaten der geschützten Ressource (RFC 9728): wo der MCP-Client Tokens bekommt.
+async fn resource_metadata(State(s): Shared) -> Json<serde_json::Value> {
+    Json(json!({
+        "resource": resource(&s),
+        "authorization_servers": [s.origin],
+        "scopes_supported": ["read", "write"],
+        "bearer_methods_supported": ["header"],
     }))
 }
 
@@ -395,6 +414,15 @@ mod tests {
         .await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(meta["token_endpoint"], "http://localhost:8080/oauth/token");
+        for path in [
+            "/.well-known/oauth-protected-resource/mcp",
+            "/.well-known/oauth-protected-resource",
+        ] {
+            let (st, prm) = call(&s, Request::get(path).body(Body::empty()).unwrap()).await;
+            assert_eq!(st, StatusCode::OK);
+            assert_eq!(prm["resource"], "http://localhost:8080/mcp");
+            assert_eq!(prm["authorization_servers"][0], "http://localhost:8080");
+        }
 
         let reg = Request::post("/oauth/register")
             .header(header::CONTENT_TYPE, "application/json")
