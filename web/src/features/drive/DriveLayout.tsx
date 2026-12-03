@@ -9,8 +9,9 @@ import type { DriveOutletContext } from './driveOutlet'
 import styles from './DriveLayout.module.css'
 import { Header } from './Header'
 import { Sidebar } from './Sidebar'
+import { ReplaceDialog } from './ReplaceDialog'
 import { UploadPanel } from './UploadPanel'
-import { useUploads } from './useUploads'
+import { useUploads, type ReplaceChoice } from './useUploads'
 
 /** Rahmen der Nutzerseite: Kopfzeile, Navigation, „Neu“-Aktionen und Upload-Anzeige. */
 export function DriveLayout() {
@@ -23,7 +24,9 @@ export function DriveLayout() {
   const folderInput = useRef<HTMLInputElement>(null)
 
   const refresh = useCallback(() => setRevision((r) => r + 1), [])
-  const uploads = useUploads(refresh)
+  const [replacing, setReplacing] = useState<{ name: string; resolve: (choice: ReplaceChoice) => void } | null>(null)
+  const askReplace = useCallback((name: string) => new Promise<ReplaceChoice>((resolve) => setReplacing({ name, resolve })), [])
+  const uploads = useUploads(refresh, askReplace)
   const [accountState] = useLoad(() => api.me(), `me:${revision}`)
   const account = accountState.status === 'ready' ? accountState.data : null
 
@@ -84,6 +87,15 @@ export function DriveLayout() {
           error={folderDialog.error}
           onSubmit={createFolder}
           onClose={() => setFolderDialog(null)}
+        />
+      )}
+      {replacing && (
+        <ReplaceDialog
+          name={replacing.name}
+          onChoose={(choice) => {
+            setReplacing(null)
+            replacing.resolve(choice)
+          }}
         />
       )}
       <UploadPanel items={uploads.items} onClose={uploads.clear} />

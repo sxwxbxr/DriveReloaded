@@ -68,12 +68,12 @@ export class HttpDriveApi implements DriveApi {
     return (await requestJson<{ path: string }>('POST', apiUrl(`/trash/${encodeURIComponent(trashId)}/restore`))).path
   }
 
-  upload(parentPath: string, file: File, onProgress?: (progress: UploadProgress) => void): Promise<DriveEntry> {
+  upload(parentPath: string, file: File, onProgress?: (progress: UploadProgress) => void, ifMatch?: string): Promise<DriveEntry> {
     const path = joinPath(parentPath, file.name)
     // XMLHttpRequest statt fetch, weil nur er Upload-Fortschritt meldet.
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest()
-      xhr.open('PUT', apiUrl('/files', { path }))
+      xhr.open('PUT', apiUrl('/files', { path, if_match: ifMatch }))
       xhr.setRequestHeader('Content-Type', 'application/octet-stream')
       xhr.upload.onprogress = (e) => onProgress?.({ loadedBytes: e.loaded, totalBytes: e.total || file.size })
       xhr.onerror = () => reject(new ApiError('internal', 'Netzwerkfehler'))
