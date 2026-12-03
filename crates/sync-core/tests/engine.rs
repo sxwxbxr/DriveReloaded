@@ -173,3 +173,17 @@ fn unreachable_server_is_reported_as_error() {
         SyncError::Remote(RemoteError::Unavailable(_))
     ));
 }
+
+#[cfg(unix)]
+#[test]
+fn downloads_never_follow_symlinked_folders_out_of_the_root() {
+    let (remote, mut laptop, _) = setup();
+    let outside = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(outside.path(), laptop.root.join("link")).unwrap();
+    remote.put("link/neu.txt", b"vom Server");
+
+    let report = laptop.sync().unwrap();
+
+    assert_eq!(report.failed.len(), 1);
+    assert!(!outside.path().join("neu.txt").exists());
+}

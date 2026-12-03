@@ -22,6 +22,7 @@ pub mod error;
 pub mod guard;
 pub mod hash;
 pub mod ignore;
+pub mod local_fs;
 pub mod path;
 pub mod plan;
 pub mod remote;

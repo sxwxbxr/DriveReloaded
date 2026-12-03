@@ -10,7 +10,7 @@ pub struct InvalidPath(pub String);
 /// Ein geprüfter, relativer Pfad innerhalb des Sync-Ordners.
 ///
 /// Invariante: nicht leer, Teile mit `/` getrennt, kein Teil ist leer, `.`
-/// oder `..`, und kein Teil enthält `\` oder NUL. So kann ein Pfad vom
+/// oder `..`, und kein Teil enthält `\`, `:` oder NUL. So kann ein Pfad vom
 /// Server nie aus dem Sync-Ordner herausführen.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SyncPath(String);
@@ -64,8 +64,11 @@ impl SyncPath {
     }
 }
 
+/// `:` ist ausgeschlossen, weil `C:` unter Windows als Laufwerk gilt und
+/// `PathBuf::join` dann den Sync-Ordner verwirft (auch NTFS-Datenströme wie
+/// `a.txt:x` nutzen `:`). So verhält sich der Kern auf allen Systemen gleich.
 fn is_valid_component(part: &str) -> bool {
-    !part.is_empty() && part != "." && part != ".." && !part.contains(['\\', '\0'])
+    !part.is_empty() && part != "." && part != ".." && !part.contains(['\\', '\0', ':'])
 }
 
 impl fmt::Display for SyncPath {
@@ -89,6 +92,9 @@ mod tests {
     #[test]
     fn rejects_paths_that_could_escape_the_root() {
         for raw in [
+            "C:/Windows",
+            "a/C:",
+            "a.txt:stream",
             "",
             "/etc/passwd",
             "a//b",

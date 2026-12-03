@@ -1,6 +1,6 @@
 //! Führt einen Abgleich aus: Journal holen, scannen, planen, ausführen.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -11,6 +11,7 @@ use crate::error::{SyncError, SyncResult};
 use crate::guard::{DeletionGuard, MassDeletion};
 use crate::hash::ContentHash;
 use crate::ignore::TEMP_PREFIX;
+use crate::local_fs::checked_target;
 use crate::path::SyncPath;
 use crate::plan::{self, Action, PlannedAction};
 use crate::remote::{Remote, RemoteError, RemoteFile, Revision};
@@ -129,10 +130,10 @@ impl<R: Remote> SyncEngine<R> {
         let local = scan::scan(&self.root, &base)?;
         let actions = plan::plan(&base, &local, &remote);
 
-        for path in pending.keys() {
-            if !actions.iter().any(|planned| &planned.path == path) {
-                self.state.clear_pending(path)?;
-            }
+        let planned_paths: BTreeSet<&SyncPath> =
+            actions.iter().map(|planned| &planned.path).collect();
+        for path in pending.keys().filter(|path| !planned_paths.contains(path)) {
+            self.state.clear_pending(path)?;
         }
 
         report.held_back_deletions = None;
@@ -234,11 +235,10 @@ impl<R: Remote> SyncEngine<R> {
     }
 
     fn download(&mut self, path: &SyncPath, replaces: Option<ContentHash>) -> SyncResult<Outcome> {
-        let target = path.to_local(&self.root);
+        let target = checked_target(&self.root, path, true)?;
         let parent = target
             .parent()
-            .expect("Pfade im Sync-Ordner haben einen Ordner");
-        std::fs::create_dir_all(parent)?;
+            .expect("checked_target liefert immer eine Datei in einem Ordner");
         let temp = TempFile::create(parent)?;
         let downloaded = match self.remote.download(path, &mut temp.file()?) {
             Err(RemoteError::NotFound) => return Ok(Outcome::Superseded),
@@ -255,7 +255,7 @@ impl<R: Remote> SyncEngine<R> {
     }
 
     fn delete_local(&mut self, path: &SyncPath, expected: ContentHash) -> SyncResult<Outcome> {
-        let target = path.to_local(&self.root);
+        let target = checked_target(&self.root, path, false)?;
         match local_hash(&target)? {
             Some(hash) if hash == expected => {
                 move_to_trash(&target, &path.to_local(&self.trash_dir))?;
@@ -290,7 +290,7 @@ impl<R: Remote> SyncEngine<R> {
         local: &LocalFile,
         remote: &BTreeMap<SyncPath, RemoteFile>,
     ) -> SyncResult<Outcome> {
-        let target = path.to_local(&self.root);
+        let target = checked_target(&self.root, path, false)?;
         if local_hash(&target)? != Some(local.hash) {
             return Ok(Outcome::Superseded);
         }
