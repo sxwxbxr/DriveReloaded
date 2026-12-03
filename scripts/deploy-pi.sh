@@ -27,7 +27,8 @@ ssh "$PI" 'set -e
   sudo systemctl daemon-reload
   sudo systemctl enable drivereloaded
   sudo systemctl restart drivereloaded
-  # HTTPS mit dem Tailscale-Zertifikat, nur im Tailnet (nicht funnel)
+  # HTTPS mit dem Tailscale-Zertifikat, nur im Tailnet (nicht funnel).
+  # Voraussetzung: MagicDNS und HTTPS-Zertifikate sind im Tailnet aktiviert (Admin-Konsole, DNS).
   sudo tailscale serve --bg --https=443 http://127.0.0.1:8080 >/dev/null
   sleep 2
   systemctl is-active drivereloaded
