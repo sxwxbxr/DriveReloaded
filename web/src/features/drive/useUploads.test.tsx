@@ -148,4 +148,23 @@ describe('useUploads', () => {
     expect(ask).toHaveBeenCalledTimes(1)
     expect((await drive.listFolder('')).map((e) => e.name)).toEqual(expect.arrayContaining(['a (2).txt', 'b (2).txt']))
   })
+
+  it('refuses Google Drive shortcuts without uploading them', async () => {
+    const { drive, result } = setup()
+    const upload = vi.spyOn(drive, 'upload')
+    await act(() => result.current.start([folderFile('Plan.gsheet')], ''))
+    expect(result.current.items[0]).toMatchObject({ status: 'failed', error: expect.stringContaining('Google-Verknüpfung') })
+    expect(result.current.items[0]!.retriable).toBeUndefined()
+    expect(upload).not.toHaveBeenCalled()
+  })
+
+  it('names an unreadable file and does not retry it', async () => {
+    const { drive, result } = setup()
+    const upload = vi.spyOn(drive, 'upload')
+    const file = folderFile('weg.txt')
+    vi.spyOn(file, 'slice').mockReturnValue({ arrayBuffer: () => Promise.reject(new DOMException('x', 'NotReadableError')) } as unknown as Blob)
+    await act(() => result.current.start([file], ''))
+    expect(result.current.items[0]).toMatchObject({ status: 'failed', error: 'Datei kann nicht gelesen werden', retriable: false })
+    expect(upload).not.toHaveBeenCalled()
+  })
 })

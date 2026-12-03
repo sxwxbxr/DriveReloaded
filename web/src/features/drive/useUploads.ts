@@ -46,6 +46,22 @@ interface Batch {
 
 let nextUploadId = 1
 
+// Verknüpfungen aus „Google Drive für Desktop“: Platzhalter ohne Inhalt, der Browser kann sie meist nicht lesen.
+const GOOGLE_LINK = /\.(gdoc|gsheet|gslides|gform|gdraw|gmap|gsite|gjam)$/i
+
+/** Die lokale Datei liess sich nicht lesen; ein neuer Versuch hilft nicht. */
+class UnreadableFile extends Error {}
+
+/** Liest das erste Byte, denn ein Lesefehler beim Senden sähe sonst aus wie ein Verbindungsabbruch. */
+async function ensureReadable(file: File): Promise<void> {
+  await file
+    .slice(0, 1)
+    .arrayBuffer()
+    .catch(() => {
+      throw new UnreadableFile()
+    })
+}
+
 // Viele gleichzeitige Uploads überlasten den Pi bzw. tailscale serve; gilt für alle Uploads im Tab.
 const limitUploads = createLimiter(3)
 
@@ -130,6 +146,7 @@ export function useUploads(onUploaded: () => void, askReplace: (name: string) =>
       const transient = <T,>(run: (attempt: number) => Promise<T>) => retrying(run, signal, onRetry, retryDelays)
       try {
         signal.throwIfAborted()
+        await ensureReadable(file)
         const folder = targetFolder(parentPath, file)
         await transient(() => ensureFolder(api, folder, knownFolders))
         const siblings = listings.get(folder) ?? (await transient(() => api.listFolder(folder)))
@@ -162,6 +179,8 @@ export function useUploads(onUploaded: () => void, askReplace: (name: string) =>
         if (signal.aborted) {
           pending.current.delete(id)
           update(id, { status: 'canceled', retry: undefined })
+        } else if (error instanceof UnreadableFile) {
+          update(id, { status: 'failed', error: 'Datei kann nicht gelesen werden', retry: undefined, retriable: false })
         } else update(id, { status: 'failed', error: errorMessage(error, 'Fehlgeschlagen'), retry: undefined, retriable: true })
       } finally {
         controllers.current.delete(id)
@@ -181,9 +200,15 @@ export function useUploads(onUploaded: () => void, askReplace: (name: string) =>
       for (const { item } of queued) controllers.current.set(item.id, new AbortController())
       for (const { file, item } of queued) {
         // Vorab prüfen, statt Gigabytes hochzuladen und dann ein 413 zu bekommen.
-        if (file.size > maxBytes) {
+        const refused =
+          file.size > maxBytes
+            ? `Zu gross, höchstens ${formatBytes(maxBytes)}`
+            : GOOGLE_LINK.test(file.name)
+              ? 'Google-Verknüpfung ohne Inhalt. In Google als Office oder PDF exportieren'
+              : undefined
+        if (refused) {
           controllers.current.delete(item.id)
-          update(item.id, { status: 'failed', error: `Zu gross, höchstens ${formatBytes(maxBytes)}` })
+          update(item.id, { status: 'failed', error: refused })
           continue
         }
         pending.current.set(item.id, { file, parentPath })
