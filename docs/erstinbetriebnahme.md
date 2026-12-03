@@ -9,7 +9,7 @@ Konten entstehen nur über Einladungslinks; ein Passwort gibt es nicht. Den erst
    ```
    journalctl -u drivereloaded | grep -o 'https://.*/einladung/[A-Za-z0-9_-]*' | tail -1
    ```
-   Der Server schreibt beim Start einen Link ins Log, solange es noch kein Konto und keine offene Admin-Einladung gibt. Ein Neustart erzeugt also keinen weiteren, der letzte Link im Journal gilt.
+   Der Server schreibt beim Start einen Link ins Log, solange es noch kein Konto und keine offene Admin-Einladung gibt. Ein Neustart erzeugt also keinen weiteren, der letzte Link im Journal gilt. Ist das Journal flüchtig (kein `/var/log/journal`), fehlt der Link nach einem Reboot, und ein Neustart erzeugt keinen neuen; dann den Befehl `admin-einladung` weiter unten verwenden.
 3. Den Link auf dem Gerät öffnen, das den Passkey speichern soll (Handy, Mac), Namen wählen, Passkey anlegen. Danach bist du angemeldet und Admin.
 4. Weitere Geräte und Personen lädst du in der Verwaltung unter „Einladungen“ ein.
 
