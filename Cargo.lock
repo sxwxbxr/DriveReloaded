@@ -323,6 +323,7 @@ name = "drivereloaded-core"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "drivereloaded-protocol",
  "mime_guess",
  "rusqlite",
  "serde",

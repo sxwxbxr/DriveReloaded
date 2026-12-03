@@ -11,6 +11,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
+use drivereloaded_protocol::{Change, ChangeKind, ChangesPage};
+
 use crate::fs;
 
 pub struct Store {
@@ -143,6 +145,57 @@ fn move_meta(db: &Connection, from: &str, to: &str) -> io::Result<()> {
     Ok(())
 }
 
+fn files_only(all: Vec<(String, String, bool)>) -> impl Iterator<Item = (String, String)> {
+    all.into_iter()
+        .filter(|(_, _, dir)| !dir)
+        .map(|(rel, name, _)| (rel, name))
+}
+
+/// `if_match` (`since`) liegt vor dem ältesten aufbewahrten Journal-Eintrag oder nach dem neuesten:
+/// der Client muss den Vollstand holen. Der Server antwortet mit 410.
+#[derive(Debug)]
+pub struct CursorExpired;
+
+impl std::fmt::Display for CursorExpired {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Cursor ist nicht mehr gültig, mit since=0 den Vollstand holen")
+    }
+}
+
+impl std::error::Error for CursorExpired {}
+
+pub fn is_cursor_expired(e: &io::Error) -> bool {
+    e.get_ref().is_some_and(|inner| inner.is::<CursorExpired>())
+}
+
+fn change(seq: i64, kind: ChangeKind, e: &fs::Entry) -> Change {
+    Change {
+        seq,
+        id: e.id.clone(),
+        path: e.path.clone(),
+        kind,
+        is_dir: e.is_dir,
+        rev: e.rev.clone(),
+        size: e.size as i64,
+        blake3: e.blake3.clone(),
+        modified: e.modified as i64,
+    }
+}
+
+/// Hält eine Änderung im Journal fest; Aufrufer hält die Sperre.
+fn journal(db: &Connection, kind: ChangeKind, e: &fs::Entry) -> io::Result<()> {
+    let kind = match kind {
+        ChangeKind::Upsert => "upsert",
+        ChangeKind::Delete => "delete",
+    };
+    db.execute(
+        "INSERT INTO journal (id, path, kind, is_dir, rev, size, blake3, modified) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![e.id, e.path, kind, e.is_dir, e.rev, e.size as i64, e.blake3, e.modified as i64],
+    )
+    .map_err(db_err)?;
+    Ok(())
+}
+
 /// Pfad und alles darunter (`?1` = Pfad), ohne LIKE-Platzhalter.
 const UNDER: &str = "(path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || '/')";
 
@@ -176,7 +229,8 @@ impl Store {
              CREATE TABLE IF NOT EXISTS versions (id INTEGER PRIMARY KEY, path TEXT NOT NULL, size INTEGER NOT NULL, created_at INTEGER NOT NULL);
              CREATE INDEX IF NOT EXISTS versions_path ON versions(path);
              CREATE TABLE IF NOT EXISTS ids (id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL UNIQUE);
-             CREATE TABLE IF NOT EXISTS hashes (path TEXT PRIMARY KEY, rev TEXT NOT NULL, blake3 TEXT NOT NULL);",
+             CREATE TABLE IF NOT EXISTS hashes (path TEXT PRIMARY KEY, rev TEXT NOT NULL, blake3 TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS journal (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, path TEXT NOT NULL, kind TEXT NOT NULL, is_dir INTEGER NOT NULL, rev TEXT NOT NULL, size INTEGER NOT NULL, blake3 TEXT, modified INTEGER NOT NULL);",
         )
         .map_err(db_err)?;
         Ok(Self {
@@ -257,6 +311,19 @@ impl Store {
             let _ = db.execute("DELETE FROM trash WHERE id = ?1", [id]);
             return Err(e);
         }
+        // Ein delete für den ganzen Ordner, der Inhalt gilt als mitgelöscht (Vertrag)
+        let gone = fs::Entry {
+            id: id_for(&db, &path)?,
+            path: path.clone(),
+            name: String::new(),
+            is_dir,
+            size: 0,
+            modified: deleted_at as u64,
+            rev: String::new(),
+            mime: None,
+            blake3: None,
+        };
+        journal(&db, ChangeKind::Delete, &gone)?;
         // ids und Hashes wandern mit in den Papierkorb, damit Wiederherstellen dieselben ids zurückgibt
         move_meta(&db, &path, &trash_key(id))?;
         Ok(TrashEntry {
@@ -302,8 +369,10 @@ impl Store {
         std::fs::rename(self.meta.join("trash").join(id.to_string()), &target)?;
         db.execute("DELETE FROM trash WHERE id = ?1", [id])
             .map_err(db_err)?;
-        let restored = self.rel_of(&target.canonicalize()?);
+        let target = target.canonicalize()?;
+        let restored = self.rel_of(&target);
         move_meta(&db, &trash_key(id), &restored)?;
+        self.journal_tree(&db, &target)?;
         Ok(restored)
     }
 
@@ -358,6 +427,7 @@ impl Store {
         )
         .map_err(db_err)?;
         fill(&db, &mut e)?;
+        journal(&db, ChangeKind::Upsert, &e)?;
         Ok(e)
     }
 
@@ -399,12 +469,102 @@ impl Store {
         })
     }
 
+    /// upsert für `abs` und, falls Ordner, für alles darin. Aufrufer hält die Sperre.
+    fn journal_tree(&self, db: &Connection, abs: &Path) -> io::Result<()> {
+        let mut top = self.entry_at(abs)?;
+        fill(db, &mut top)?;
+        journal(db, ChangeKind::Upsert, &top)?;
+        if top.is_dir {
+            for (rel, name, _) in fs::walk(abs)? {
+                let mut e = fs::entry(&abs.join(&rel), name)?;
+                e.path = join_rel(&top.path, &rel);
+                fill(db, &mut e)?;
+                journal(db, ChangeKind::Upsert, &e)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Änderungen nach `since`. `since = 0`: Vollstand aller Einträge als upsert, Cursor = neuester Stand.
+    // shortcut: Änderungen an der API vorbei (Samba) stehen nicht im Journal, nur im Vollstand; später per Abgleich-Scan nachtragen
+    pub fn changes(&self, since: i64, limit: usize) -> io::Result<ChangesPage> {
+        let db = self.lock()?;
+        let newest: i64 = db
+            .query_row("SELECT COALESCE(MAX(seq), 0) FROM journal", [], |r| {
+                r.get(0)
+            })
+            .map_err(db_err)?;
+        if since == 0 {
+            drop(db);
+            let mut items = fs::walk(&self.files)?;
+            // Ordner vor ihrem Inhalt, wie walk sie liefert; Reihenfolge über Ordner hinweg stabil
+            items.sort_by(|a, b| a.0.cmp(&b.0));
+            let mut entries = Vec::new();
+            for (rel, name, _) in items {
+                if let Ok(mut e) = fs::entry(&self.files.join(&rel), name) {
+                    e.path = rel;
+                    entries.push(e);
+                }
+            }
+            let mut db = self.lock()?;
+            let tx = db.transaction().map_err(db_err)?;
+            for e in &mut entries {
+                fill(&tx, e)?;
+            }
+            tx.commit().map_err(db_err)?;
+            let changes = entries
+                .iter()
+                .map(|e| change(newest, ChangeKind::Upsert, e))
+                .collect();
+            return Ok(ChangesPage {
+                cursor: newest,
+                changes,
+                more: false,
+            });
+        }
+        if since > newest {
+            return Err(io::Error::other(CursorExpired));
+        }
+        let mut stmt = db
+            .prepare(
+                "SELECT seq, id, path, kind, is_dir, rev, size, blake3, modified FROM journal WHERE seq > ?1 ORDER BY seq LIMIT ?2",
+            )
+            .map_err(db_err)?;
+        let changes: Vec<Change> = stmt
+            .query_map(params![since, limit as i64], |r| {
+                Ok(Change {
+                    seq: r.get(0)?,
+                    id: r.get(1)?,
+                    path: r.get(2)?,
+                    kind: if r.get::<_, String>(3)? == "delete" {
+                        ChangeKind::Delete
+                    } else {
+                        ChangeKind::Upsert
+                    },
+                    is_dir: r.get(4)?,
+                    rev: r.get(5)?,
+                    size: r.get(6)?,
+                    blake3: r.get(7)?,
+                    modified: r.get(8)?,
+                })
+            })
+            .map_err(db_err)?
+            .collect::<Result<_, _>>()
+            .map_err(db_err)?;
+        let cursor = changes.last().map_or(since, |c| c.seq);
+        let more = changes.len() == limit;
+        Ok(ChangesPage {
+            cursor,
+            changes,
+            more,
+        })
+    }
+
     /// Alle Dateien (keine Ordner), deren Name `q` enthält (ohne Gross/Klein); genaue Treffer zuerst,
     /// dann Namensanfang, dann der Rest, jeweils kürzerer Pfad zuerst.
     pub fn search(&self, q: &str, limit: usize) -> io::Result<Vec<fs::Entry>> {
         let q = q.to_lowercase();
-        let mut hits: Vec<_> = fs::walk(&self.files)?
-            .into_iter()
+        let mut hits: Vec<_> = files_only(fs::walk(&self.files)?)
             .filter(|(_, name)| name.to_lowercase().contains(&q))
             .collect();
         hits.sort_by_key(|(rel, name)| {
@@ -417,8 +577,7 @@ impl Store {
     /// Zuletzt geänderte Dateien, ordnerübergreifend, neueste zuerst.
     pub fn recent(&self, limit: usize) -> io::Result<Vec<fs::Entry>> {
         // erst nur Zeitstempel holen, sortieren und kürzen; volle Einträge (mit ids unter der Sperre) nur für die Treffer
-        let mut stamped: Vec<_> = fs::walk(&self.files)?
-            .into_iter()
+        let mut stamped: Vec<_> = files_only(fs::walk(&self.files)?)
             .filter_map(|(rel, name)| {
                 let modified = std::fs::metadata(self.files.join(&rel))
                     .and_then(|m| m.modified())
@@ -488,6 +647,7 @@ impl Store {
         std::fs::create_dir(&target)?;
         let mut e = self.entry_at(&target)?;
         fill(&db, &mut e)?;
+        journal(&db, ChangeKind::Upsert, &e)?;
         Ok(e)
     }
 
@@ -517,6 +677,8 @@ impl Store {
                 "Ordner kann nicht in sich selbst verschoben werden",
             ));
         }
+        let mut old = self.entry_at(&src)?;
+        fill(&db, &mut old)?;
         std::fs::rename(&src, &dst)?;
         let to_path = self.rel_of(&dst);
         let moved = (|| {
@@ -545,6 +707,9 @@ impl Store {
                 )),
             });
         }
+        // Vertrag: delete für den alten Pfad, dann upserts für alles am neuen Ort (gleiche ids)
+        journal(&db, ChangeKind::Delete, &old)?;
+        self.journal_tree(&db, &dst)?;
         let mut e = self.entry_at(&dst)?;
         fill(&db, &mut e)?;
         Ok(e)
@@ -916,5 +1081,66 @@ mod tests {
         assert_eq!(back.id, f.id);
         assert_eq!(back.blake3, f.blake3);
         assert_ne!(s.entry("Ordner").unwrap().id, folder);
+    }
+
+    #[test]
+    fn journal_follows_the_contract_rules() {
+        let s = store("journal");
+        assert_eq!(s.changes(0, 100).unwrap().cursor, 0);
+        s.create_folder("A").unwrap();
+        let f = s.write("A/x.txt", b"x", None).unwrap();
+        let start = s.changes(0, 100).unwrap();
+        assert_eq!(
+            start
+                .changes
+                .iter()
+                .map(|c| c.path.as_str())
+                .collect::<Vec<_>>(),
+            ["A", "A/x.txt"]
+        );
+        assert!(start.changes[0].is_dir && !start.changes[1].is_dir);
+
+        // Verschieben: delete alt, dann upserts für Ordner und Inhalt mit gleicher id und blake3
+        s.rename("A", "B", None).unwrap();
+        let moved = s.changes(start.cursor, 100).unwrap();
+        let kinds: Vec<_> = moved
+            .changes
+            .iter()
+            .map(|c| (c.kind, c.path.as_str()))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                (ChangeKind::Delete, "A"),
+                (ChangeKind::Upsert, "B"),
+                (ChangeKind::Upsert, "B/x.txt")
+            ]
+        );
+        assert_eq!(moved.changes[2].id, f.id);
+        assert_eq!(moved.changes[2].blake3, f.blake3);
+
+        // Löschen eines Ordners: genau ein delete
+        let t = s.trash("B", None).unwrap();
+        let del = s.changes(moved.cursor, 100).unwrap();
+        assert_eq!(del.changes.len(), 1);
+        assert_eq!(
+            (del.changes[0].kind, del.changes[0].is_dir),
+            (ChangeKind::Delete, true)
+        );
+
+        // Wiederherstellen: upserts mit den alten ids
+        s.restore(t.id).unwrap();
+        let back = s.changes(del.cursor, 100).unwrap();
+        assert_eq!(back.changes.len(), 2);
+        assert_eq!(back.changes[1].id, f.id);
+
+        // Seiten und Cursor
+        let page = s.changes(start.cursor, 2).unwrap();
+        assert!(page.more);
+        assert_eq!(page.changes.len(), 2);
+        assert!(!s.changes(back.cursor, 100).unwrap().more);
+        assert!(is_cursor_expired(
+            &s.changes(back.cursor + 1, 100).unwrap_err()
+        ));
     }
 }

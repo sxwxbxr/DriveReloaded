@@ -93,10 +93,10 @@ pub fn list(dir: &Path) -> io::Result<Vec<Entry>> {
     Ok(out)
 }
 
-/// Alle Dateien unter `root` als (relativer Pfad mit `/`, Name). Symlinks werden übersprungen,
-/// damit nichts ausserhalb der Ablage auftaucht.
+/// Alle Dateien und Ordner unter `root` als (relativer Pfad mit `/`, Name, ist Ordner).
+/// Ordner kommen vor ihrem Inhalt. Symlinks werden übersprungen, damit nichts ausserhalb der Ablage auftaucht.
 // shortcut: läuft bei jeder Suche über die ganze Ablage; reicht für einige zehntausend Dateien, danach Index in SQLite
-pub fn walk(root: &Path) -> io::Result<Vec<(String, String)>> {
+pub fn walk(root: &Path) -> io::Result<Vec<(String, String, bool)>> {
     let mut out = Vec::new();
     let mut stack = vec![(root.to_path_buf(), String::new())];
     while let Some((dir, rel)) = stack.pop() {
@@ -116,9 +116,10 @@ pub fn walk(root: &Path) -> io::Result<Vec<(String, String)>> {
                 format!("{rel}/{name}")
             };
             if kind.is_dir() {
+                out.push((child.clone(), name, true));
                 stack.push((item.path(), child));
             } else if kind.is_file() {
-                out.push((child, name));
+                out.push((child, name, false));
             }
         }
     }

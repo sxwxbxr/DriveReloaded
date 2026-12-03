@@ -64,6 +64,7 @@ fn router(state: Arc<AppState>, body_limit: usize) -> Router {
         .route("/api/versions", get(versions))
         .route("/api/versions/{id}/restore", post(restore_version))
         .route("/api/search", get(search))
+        .route("/api/sync/changes", get(sync_changes))
         .route("/api/recent", get(recent))
         // shortcut: ganze Datei im Speicher, bis 100 MB (Cloudflare-Grenze); große Dateien kommen mit tus in Stücken
         .layer(DefaultBodyLimit::max(body_limit))
@@ -207,6 +208,28 @@ async fn recent(State(s): Shared, Query(q): Query<ListQuery>) -> ApiResult<Json<
     Ok(Json(blocking(move || s.store.recent(limit)).await?))
 }
 
+#[derive(Deserialize)]
+struct ChangesQuery {
+    since: i64,
+    limit: Option<usize>,
+}
+
+async fn sync_changes(
+    State(s): Shared,
+    Query(q): Query<ChangesQuery>,
+) -> ApiResult<Json<drivereloaded_protocol::ChangesPage>> {
+    if q.since < 0 {
+        return Err(
+            io::Error::new(io::ErrorKind::InvalidInput, "since darf nicht negativ sein").into(),
+        );
+    }
+    // Vertrag: Standard 1000, höchstens 5000
+    let limit = q.limit.unwrap_or(1000).clamp(1, 5000);
+    Ok(Json(
+        blocking(move || s.store.changes(q.since, limit)).await?,
+    ))
+}
+
 async fn restore_version(State(s): Shared, Path(id): Path<i64>) -> ApiResult<Json<fs::Entry>> {
     Ok(Json(s.store.restore_version(id)?))
 }
@@ -248,6 +271,14 @@ struct ApiError {
 
 impl From<io::Error> for ApiError {
     fn from(e: io::Error) -> Self {
+        if store::is_cursor_expired(&e) {
+            let message = e.to_string();
+            return Self {
+                status: StatusCode::GONE,
+                code: "cursor_expired",
+                message,
+            };
+        }
         if store::is_precondition_failed(&e) {
             let message = e.to_string();
             return Self {

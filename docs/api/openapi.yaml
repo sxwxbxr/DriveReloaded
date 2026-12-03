@@ -252,11 +252,13 @@ paths:
   # ---------- Sync ----------
   /sync/changes:
     get:
-      x-status: planned
+      x-status: implemented
       summary: Änderungsjournal ab Cursor
       description: |
-        `since=0` liefert den Vollstand (alle Einträge als upsert). Ist `since` älter als das
-        aufbewahrte Journal → 410 `cursor_expired`, Client holt dann den Vollstand.
+        `since=0` liefert den Vollstand (alle Einträge als upsert, Ordner vor ihrem Inhalt, ohne Seiten).
+        Ist `since` älter als das aufbewahrte Journal oder neuer als der Server kennt (z. B. nach
+        Neuaufsetzen) → 410 `cursor_expired`, Client holt dann den Vollstand.
+        Änderungen an der API vorbei (Samba) stehen vorerst nur im Vollstand, nicht im Journal.
         Bei `more: true` sofort mit `cursor` weiterfragen. Später zusätzlich WebSocket-Push.
         Ordner löschen: genau ein `delete` für den Ordner, der Inhalt gilt als mitgelöscht.
         Ordner verschieben/umbenennen: ein `delete` für den alten Pfad, danach je ein `upsert` für den
