@@ -1,7 +1,7 @@
 //! Einstellungen des Sync-Clients und der Ordner für seine Programmdaten
 //! (Einstellungen, Abgleichsstand, lokaler Papierkorb).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::{fs, io};
 
 use serde::{Deserialize, Serialize};
@@ -146,14 +146,14 @@ fn platform_data_dir() -> Option<PathBuf> {
 
 #[cfg(target_os = "macos")]
 fn platform_data_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(|home| Path::new(&home).join("Library/Application Support"))
+    std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Library/Application Support"))
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
 fn platform_data_dir() -> Option<PathBuf> {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| Path::new(&home).join(".config")))
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
 }
 
 #[cfg(test)]
