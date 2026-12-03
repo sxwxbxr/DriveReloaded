@@ -1,0 +1,62 @@
+.scroller {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  min-width: 560px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.table th {
+  height: 44px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-weight: 500;
+  text-align: left;
+}
+
+.table td {
+  height: 48px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--color-border-soft);
+}
+
+.row:hover {
+  background: var(--color-hover-row);
+}
+
+.row[aria-selected='true'] {
+  background: var(--color-accent-soft);
+}
+
+.meta {
+  width: 150px;
+  color: var(--color-text-muted);
+}
+
+.actions {
+  width: 56px;
+}
+
+.name {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-weight: 500;
+  text-align: left;
+}
+
+.label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

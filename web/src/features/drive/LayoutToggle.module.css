@@ -1,0 +1,27 @@
+.group {
+  display: flex;
+  margin-left: auto;
+  overflow: hidden;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 20px;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 36px;
+  border: 0;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+}
+
+.option + .option {
+  border-left: 1px solid var(--color-border-strong);
+}
+
+.option[aria-pressed='true'] {
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+}

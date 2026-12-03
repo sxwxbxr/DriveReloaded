@@ -1,0 +1,21 @@
+import { Navigate, type RouteObject } from 'react-router'
+import { DriveLayout } from '../features/drive/DriveLayout'
+import { DrivePage } from '../features/drive/DrivePage'
+import { SECTIONS } from '../features/drive/sections'
+import { ROUTES, type SectionId } from './routes'
+
+/** Routentabelle, getrennt von <App>, damit Tests sie mit einem Memory-Router nutzen können. */
+export function appRoutes(): RouteObject[] {
+  return [
+    { index: true, element: <Navigate to={ROUTES.drive} replace /> },
+    {
+      element: <DriveLayout />,
+      children: SECTIONS.map(({ id, route }) => ({
+        // Nur die Ablage hat Unterordner in der Adresse.
+        path: id === 'drive' ? `${route}/*` : route,
+        element: <DrivePage key={id} sectionId={id as SectionId} />,
+      })),
+    },
+    { path: '*', element: <Navigate to={ROUTES.drive} replace /> },
+  ]
+}

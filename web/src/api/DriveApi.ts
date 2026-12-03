@@ -1,0 +1,39 @@
+import type { Account, DriveEntry, EntryId, TrashedEntry, UploadProgress } from './types'
+
+/**
+ * Alles, was die Nutzerseite vom Server braucht. Die Oberfläche kennt nur diese
+ * Schnittstelle; ob dahinter Mock-Daten oder der Rust-Server stehen, entscheidet `createApi`.
+ * Die Methoden folgen den Endpunkten in `docs/api/openapi.yaml`.
+ */
+export interface DriveApi {
+  /** GET /files */
+  listFolder(path: string): Promise<DriveEntry[]>
+  /** GET /recent */
+  listRecent(): Promise<DriveEntry[]>
+  /** GET /search */
+  search(query: string): Promise<DriveEntry[]>
+  /** GET /trash */
+  listTrash(): Promise<TrashedEntry[]>
+  /** GET /me */
+  me(): Promise<Account>
+
+  /** Noch nicht im Vertrag (beim Server-Kern angefragt), bis dahin nur Mock. */
+  listLibraries(): Promise<DriveEntry[]>
+  /** Noch nicht im Vertrag, bis dahin nur Mock. */
+  listShared(): Promise<DriveEntry[]>
+  /** Noch nicht im Vertrag, bis dahin nur Mock. */
+  listVault(): Promise<DriveEntry[]>
+
+  /** POST /folders */
+  createFolder(parentPath: string, name: string): Promise<DriveEntry>
+  /** POST /files/move, auch für Umbenennen */
+  move(entry: DriveEntry, toPath: string): Promise<DriveEntry>
+  /** DELETE /files */
+  moveToTrash(entry: DriveEntry): Promise<TrashedEntry>
+  /** POST /trash/{id}/restore, liefert den Pfad nach dem Wiederherstellen */
+  restore(trashId: EntryId): Promise<string>
+  /** PUT /files */
+  upload(parentPath: string, file: File, onProgress?: (progress: UploadProgress) => void): Promise<DriveEntry>
+  /** GET /files/content, taugt direkt als Download-Link */
+  contentUrl(entry: DriveEntry): string
+}

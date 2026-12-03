@@ -1,0 +1,35 @@
+.toast {
+  position: fixed;
+  left: 24px;
+  bottom: 24px;
+  z-index: var(--z-toast);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 6px 8px 6px 20px;
+  background: var(--color-inverse);
+  color: var(--color-on-accent);
+  border-radius: var(--radius-m);
+}
+
+.action,
+.close {
+  height: 40px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: inherit;
+}
+
+.action {
+  padding: 0 12px;
+  color: var(--color-inverse-link);
+  font-weight: 600;
+}
+
+.close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+}

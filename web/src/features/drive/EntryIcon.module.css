@@ -1,0 +1,31 @@
+.folder {
+  flex-shrink: 0;
+  color: var(--kind-folder);
+  fill: var(--kind-folder);
+}
+
+.image {
+  flex-shrink: 0;
+  color: var(--kind-image);
+}
+
+.pdf {
+  flex-shrink: 0;
+  color: var(--kind-pdf);
+}
+
+.video,
+.audio {
+  flex-shrink: 0;
+  color: var(--kind-video);
+}
+
+.document {
+  flex-shrink: 0;
+  color: var(--kind-document);
+}
+
+.other {
+  flex-shrink: 0;
+  color: var(--color-text-muted);
+}

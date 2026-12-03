@@ -1,0 +1,26 @@
+import type { DriveEntry } from '../../api/types'
+import type { MenuItem } from '../../shared/ui/Menu'
+import type { Section } from './sections'
+
+export interface EntryCommands {
+  open: (entry: DriveEntry) => void
+  download: (entry: DriveEntry) => void
+  rename: (entry: DriveEntry) => void
+  trash: (entry: DriveEntry) => void
+  restore: (entry: DriveEntry) => void
+}
+
+/** Menüeinträge für einen Eintrag, abhängig davon, was der Bereich erlaubt. */
+export function entryMenu(section: Section, entry: DriveEntry, commands: EntryCommands): MenuItem[] {
+  const { browse, edit, restore } = section.capabilities
+  if (restore) return [{ label: 'Wiederherstellen', icon: 'recent', onSelect: () => commands.restore(entry) }]
+
+  const items: MenuItem[] = []
+  if (entry.isDir && browse) items.push({ label: 'Öffnen', icon: 'folder', onSelect: () => commands.open(entry) })
+  if (!entry.isDir) items.push({ label: 'Herunterladen', icon: 'download', onSelect: () => commands.download(entry) })
+  if (edit) {
+    items.push({ label: 'Umbenennen', icon: 'edit', onSelect: () => commands.rename(entry) })
+    items.push('separator', { label: 'In den Papierkorb', icon: 'trash', onSelect: () => commands.trash(entry) })
+  }
+  return items
+}
