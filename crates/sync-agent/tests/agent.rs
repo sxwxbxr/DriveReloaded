@@ -111,3 +111,15 @@ fn unreachable_server_is_reported_as_offline() {
         }
     );
 }
+
+#[test]
+fn single_failed_files_are_not_reported_as_up_to_date() {
+    let setup = setup();
+    setup.remote.put("a.txt", b"vom Server");
+    setup.remote.corrupt_downloads(true);
+
+    setup.agent.sync_now();
+
+    let status = setup.wait_for(|s| !matches!(s, Status::Syncing));
+    assert!(matches!(status, Status::Incomplete(r) if r.failed.len() == 1));
+}
