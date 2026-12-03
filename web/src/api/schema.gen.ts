@@ -2442,6 +2442,8 @@ export interface components {
             id: string;
             name?: string | null;
             quota_bytes?: number | null;
+            /** @description Admin-Einladung. Ohne Namen meist die automatische vom ersten Start; sie verfällt, sobald das erste Konto existiert. */
+            is_admin: boolean;
             created_at: number;
             expires_at: number;
         };
