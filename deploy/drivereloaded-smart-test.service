@@ -1,4 +1,5 @@
-# root, weil smartctl die Platte roh ansprechen muss. Anforderung zuerst entfernen, sonst startet das Path-Unit
+# root, weil smartctl die Platte roh ansprechen muss. `-`: smartctl meldet per Bitmaske auch Vorfehler-Attribute als Exit-Code, das Einlesen danach soll trotzdem laufen.
+# Anforderung zuerst entfernen, sonst startet das Path-Unit
 # den Test gleich wieder. Das Ergebnis liest drivereloaded-smart.service ein paar Minuten später ein.
 [Unit]
 Description=DriveReloaded SMART-Kurztest starten
@@ -6,5 +7,5 @@ Description=DriveReloaded SMART-Kurztest starten
 [Service]
 Type=oneshot
 ExecStartPre=-/bin/rm -f /run/drivereloaded/smart-test.request
-ExecStart=/usr/sbin/smartctl -t short -d sat /dev/disk/by-id/wwn-0x50014ee26c696802
+ExecStart=-/usr/sbin/smartctl -t short -d sat /dev/disk/by-id/wwn-0x50014ee26c696802
 ExecStartPost=/usr/bin/systemd-run --on-active=5min /bin/systemctl start drivereloaded-smart.service
