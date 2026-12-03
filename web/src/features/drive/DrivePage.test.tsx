@@ -140,6 +140,17 @@ describe('Nutzerseite', () => {
     localStorage.clear()
   })
 
+  it('uploads files dropped onto the file area into the open folder', async () => {
+    renderApp('/ablage/Belege')
+    const main = (await screen.findByRole('heading', { name: 'Belege' })).closest('main')!
+    const file = new File(['x'], 'Quittung.pdf')
+    const entry = { isFile: true, isDirectory: false, fullPath: '/Quittung.pdf', file: (ok: (f: File) => void) => ok(file) }
+    const dataTransfer = { types: ['Files'], items: [{ kind: 'file', webkitGetAsEntry: () => entry }], dropEffect: 'none' }
+    fireEvent.dragOver(main, { dataTransfer })
+    fireEvent.drop(main, { dataTransfer })
+    expect(await screen.findByText('Quittung.pdf', { selector: 'td *' }, { timeout: 3000 })).toBeInTheDocument()
+  })
+
   it('searches once after a typing pause, not per letter', async () => {
     const { router } = renderApp()
     const box = await screen.findByRole('searchbox', { name: 'In Drive suchen' })

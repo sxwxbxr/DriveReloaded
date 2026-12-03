@@ -1,0 +1,36 @@
+[package]
+name = "drivereloaded-sync-app"
+version = "0.1.0"
+edition = "2024"
+description = "Sync-Client für Windows und macOS: Einstellungen, Token, Start des Hintergrunddienstes"
+
+[dependencies]
+drivereloaded-sync-agent = { path = "../sync-agent" }
+drivereloaded-sync-core = { path = "../sync-core" }
+drivereloaded-sync-http = { path = "../sync-http" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2"
+tracing = "0.1.44"
+tracing-subscriber = "0.3.23"
+url = "2.5"
+
+# Token im Schlüsselbund des Systems (Anmeldeinformationsverwaltung bzw. Schlüsselbund).
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3.6", features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6", features = ["apple-native"] }
+
+# Tray-Symbol und Ereignisschleife nur auf den Zielsystemen; unter Linux
+# bräuchten sie GTK, das die Linux-CI nicht hat.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+open = "5.4"
+tao = "0.38"
+tray-icon = "0.28"
+
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
+keyring = "3.6"
+
+[dev-dependencies]
+tempfile = "3"

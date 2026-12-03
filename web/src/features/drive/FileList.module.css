@@ -63,6 +63,10 @@
 
 /* Telefon: nur Name und Aktionen, damit „⋮“ ohne seitliches Scrollen erreichbar bleibt. */
 @media (max-width: 640px) {
+  .table {
+    min-width: 0;
+  }
+
   .meta {
     display: none;
   }
