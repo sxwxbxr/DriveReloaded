@@ -8,7 +8,9 @@ PI=${PI:-swbr@100.73.91.22}
 
 (cd web && VITE_API=http npm run build)
 tar -C web/dist -czf /tmp/dr-web.tgz .
-scp "$BIN/drivereloaded-server" "$BIN/drivereloaded-mcp" /tmp/dr-web.tgz   deploy/drivereloaded.service deploy/drivereloaded-mcp.service "$PI":/tmp/
+scp "$BIN/drivereloaded-server" "$BIN/drivereloaded-mcp" /tmp/dr-web.tgz deploy/drivereloaded.service deploy/drivereloaded-mcp.service \
+  deploy/drivereloaded-smart.service deploy/drivereloaded-smart.timer \
+  deploy/drivereloaded-smart-test.service deploy/drivereloaded-smart-test.path "$PI":/tmp/
 
 ssh "$PI" 'set -e
   id drivereloaded >/dev/null 2>&1 || sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin drivereloaded
@@ -23,11 +25,15 @@ ssh "$PI" 'set -e
   sudo install -d /opt/drivereloaded/web
   sudo install -m 755 /tmp/drivereloaded-server /tmp/drivereloaded-mcp /opt/drivereloaded/
   sudo rm -rf /opt/drivereloaded/web/* && sudo tar -C /opt/drivereloaded/web -xzf /tmp/dr-web.tgz
-  sudo install -m 644 /tmp/drivereloaded.service /tmp/drivereloaded-mcp.service /etc/systemd/system/
+  sudo install -m 644 /tmp/drivereloaded.service /tmp/drivereloaded-mcp.service /tmp/drivereloaded-smart.service \
+    /tmp/drivereloaded-smart.timer /tmp/drivereloaded-smart-test.service /tmp/drivereloaded-smart-test.path /etc/systemd/system/
   HOST=$(tailscale status --json | python3 -c "import json,sys; print(json.load(sys.stdin)[\"Self\"][\"DNSName\"].rstrip(\".\"))")
   echo "DR_ORIGIN=https://$HOST" | sudo tee /etc/drivereloaded.env >/dev/null
   sudo systemctl daemon-reload
   sudo systemctl enable drivereloaded drivereloaded-mcp
+  # SMART als root, getrennt vom Dienst: Werte stündlich, Kurztest auf Anforderung der Admin-Seite
+  sudo systemctl enable --now drivereloaded-smart.timer drivereloaded-smart-test.path
+  sudo systemctl start drivereloaded-smart.service
   sudo systemctl restart drivereloaded drivereloaded-mcp
   # HTTPS mit dem Tailscale-Zertifikat, nur im Tailnet (nicht funnel); /mcp geht an den MCP-Dienst.
   # Voraussetzung: MagicDNS und HTTPS-Zertifikate sind im Tailnet aktiviert (Admin-Konsole, DNS).
