@@ -17,7 +17,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::from_env()?;
     tracing::info!(url = %config.api_url, scope = ?config.scope, "DriveReloaded-MCP startet über stdio");
 
-    let api = HttpDriveApi::new(config.api_url, config.api_token);
+    let api = HttpDriveApi::new(config.api_url, config.api_token)?;
     let tools = DriveTools::new(api, Policy::new(config.scope, config.vault_folders));
     tools
         .serve(rmcp::transport::stdio())

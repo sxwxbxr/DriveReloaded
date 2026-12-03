@@ -93,6 +93,8 @@ impl<A: DriveApi> DriveTools<A> {
     }
 
     /// Lässt nur Einträge durch, die der Client sehen darf, und ergänzt fehlende Pfade.
+    /// Filtert nach dem `limit` des Servers: Liefert dieser trotz `kind: mcp` Tresor-Einträge,
+    /// kommen weniger Treffer als angefragt. Bewusst so, der Server filtert laut Vertrag selbst.
     fn visible(&self, folder: Option<&DrivePath>, entries: Vec<Entry>) -> Vec<Entry> {
         entries
             .into_iter()
@@ -344,6 +346,21 @@ mod tests {
                 .unwrap()
                 .contains("gesperrt")
         );
+    }
+
+    #[tokio::test]
+    async fn refuses_large_files_and_folders_before_download() {
+        let big = "x".repeat(text::MAX_FILE_BYTES as usize + 1);
+        let drive = MemoryDrive::with_files([("Videos/gross.txt", big.as_str())]);
+        let t = DriveTools::new(drive, Policy::new(Scope::Read, []));
+        let error = t
+            .read_text_file(read("Videos/gross.txt"))
+            .await
+            .err()
+            .unwrap();
+        assert!(error.contains("zu gross"), "{error}");
+        let error = t.read_text_file(read("Videos")).await.err().unwrap();
+        assert!(error.contains("Ordner"), "{error}");
     }
 
     #[tokio::test]
