@@ -1359,7 +1359,15 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Client registrieren (Dynamic Client Registration, RFC 7591), nur öffentliche Clients */
+        /**
+         * Client registrieren (Dynamic Client Registration, RFC 7591), nur öffentliche Clients
+         * @description Offen ohne Anmeldung und zustandslos: die `client_id` ist die kodierte Registrierung
+         *     (Name und redirect_uris), der Server speichert nichts. Darum gibt es weder eine Höchstzahl
+         *     noch einen Verfall von Clients.
+         *     Erlaubte `redirect_uris`: genau `https://claude.ai/api/mcp/auth_callback` sowie
+         *     `http://localhost:<port>/callback` und `http://127.0.0.1:<port>/callback` mit beliebigem Port;
+         *     alles andere 400 `invalid_redirect_uri`.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -1474,10 +1482,15 @@ export interface paths {
         put?: never;
         /**
          * Code oder Refresh-Token gegen Access-Token tauschen
-         * @description `authorization_code`: Code ist einmalig und 60 s gültig, `code_verifier` muss zur
+         * @description `client_id` muss zu dem Client gehören, für den Code bzw. Refresh-Token ausgestellt wurde,
+         *     sonst 400 `invalid_grant`.
+         *     `authorization_code`: Code ist einmalig und 60 s gültig, `code_verifier` muss zur
          *     `code_challenge` passen (S256), `redirect_uri` und `resource` wie bei /oauth/authorize.
-         *     `refresh_token`: rotiert, jedes Refresh-Token gilt genau einmal; wird ein schon benutztes
-         *     erneut vorgelegt, sind Access- und Refresh-Token dieser Freigabe widerrufen.
+         *     `refresh_token`: rotiert, jedes Refresh-Token gilt genau einmal. Kommt das direkt vorherige
+         *     (eben ersetzte) Refresh-Token erneut, sind Access- und Refresh-Token dieser Freigabe widerrufen;
+         *     ältere verbrauchte Refresh-Tokens geben nur 400 `invalid_grant`. Ein Refresh-Token verfällt
+         *     nach 30 Tagen ohne Erneuerung.
+         *     Abgelaufene Access-Tokens und verbrauchte oder widerrufene Refresh-Tokens räumt der Server auf.
          */
         post: {
             parameters: {
@@ -1545,7 +1558,9 @@ export interface paths {
         put?: never;
         /**
          * Zustimmung aus der Web-Seite; nur mit Web-Sitzung
-         * @description Die Web-Seite /oauth/zustimmung schickt die Parameter von /oauth/authorize weiter. Der Server
+         * @description Die Web-Seite /oauth/zustimmung zeigt neben `client_name` immer den Host der `redirect_uri`
+         *     (der Name ist frei wählbar, der Host nicht) und den Scope.
+         *     Sie schickt die Parameter von /oauth/authorize weiter. Der Server
          *     prüft sie erneut. `approve: false` leitet mit `error=access_denied` zurück. Mit Token statt
          *     Web-Sitzung → 403 `forbidden`.
          */
@@ -1560,6 +1575,8 @@ export interface paths {
                 content: {
                     "application/json": {
                         client_id: string;
+                        /** @description Der angezeigte Name; passt er nicht zum Namen in der client_id → 400 `invalid_input` */
+                        client_name?: string;
                         redirect_uri: string;
                         code_challenge: string;
                         /** @enum {string} */
