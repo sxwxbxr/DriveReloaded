@@ -19,6 +19,8 @@ ssh "$PI" 'set -e
   # Über Samba ([media], Nutzer swbr in Gruppe media) nur lesbar: Umbenennen dort würde ids und damit Freigaben
   # still auf neue Dateien übertragen. setgid hält neue Dateien in der Gruppe media.
   sudo install -d -o drivereloaded -g media -m 2750 /mnt/media/drive
+  # Unterordner aus früheren Läufen (2770, UMask 0002) ebenfalls ohne Gruppen-Schreibrecht; ändert nur Rechte
+  sudo find /mnt/media/drive -perm -g+w -exec chmod g-w {} +
   sudo install -d /opt/drivereloaded/web
   sudo install -m 755 /tmp/drivereloaded-server /opt/drivereloaded/drivereloaded-server
   sudo rm -rf /opt/drivereloaded/web/* && sudo tar -C /opt/drivereloaded/web -xzf /tmp/dr-web.tgz
