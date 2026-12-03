@@ -52,7 +52,7 @@ Auffällig: Es wurde **noch nie ein Selbsttest** ausgeführt. smartctl meldet au
 | Samba | 139, 445 | siehe unten |
 | Caddy | 80 (HTTP), Admin 127.0.0.1:2019 | `/etc/caddy/Caddyfile` |
 | cloudflared | – | Tunnel per Token im systemd-Unit, Ingress-Regeln im Cloudflare-Dashboard |
-| nas-storage (NxrthStack) | 3001, 3443 | Node/Express, `/opt/nas-storage-server`, „file storage server for NxrthStack Clip Gallery“, kein Git |
+| nas-storage (NxrthStack) | 3001, 3443 | Node/Express, `/opt/nas-storage-server`, „file storage server for NxrthStack Clip Gallery“, kein Git. **Am 3.12. auf Seyas Wunsch gestoppt und deaktiviert** (`sudo systemctl enable --now nas-storage` holt ihn zurück) |
 | Docker: overseerr | 5055 | Config `/home/swbr/overseerr` |
 | Docker: upsnap | 8090 | Daten `/home/swbr/upsnap/data` |
 | wayvnc | 5900 | Remote-Desktop |
