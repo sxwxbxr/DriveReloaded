@@ -46,6 +46,22 @@ impl HttpRemote {
             .bearer_auth(&self.token)
     }
 
+    /// Legt alle Elternordner von `path` an, vorhandene bleiben unberührt.
+    fn create_parents(&self, path: &SyncPath) -> Result<(), RemoteError> {
+        let raw = path.as_str();
+        let parents = raw.match_indices('/').map(|(end, _)| &raw[..end]);
+        for folder in parents {
+            let builder = self
+                .request(Method::POST, "/folders")
+                .json(&serde_json::json!({ "path": folder }));
+            match self.send(builder) {
+                Ok(_) | Err(RemoteError::Conflict) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
     fn send(&self, builder: RequestBuilder) -> Result<Response, RemoteError> {
         let response = builder.send().map_err(unavailable)?;
         if response.status().is_success() {
@@ -136,7 +152,17 @@ impl Remote for HttpRemote {
             expected,
         )
         .body(bytes);
-        let written: Written = self.send(builder)?.json().map_err(unavailable)?;
+        // Der Server legt keine Elternordner an; erst bei 404 anlegen, damit
+        // nicht jede Datei Ordner-Anfragen kostet.
+        let retry = builder.try_clone();
+        let response = match (self.send(builder), retry) {
+            (Err(RemoteError::NotFound), Some(retry)) if path.as_str().contains('/') => {
+                self.create_parents(path)?;
+                self.send(retry)?
+            }
+            (result, _) => result?,
+        };
+        let written: Written = response.json().map_err(unavailable)?;
         Ok(RemoteFile {
             path: path.clone(),
             rev: Revision(written.rev),
