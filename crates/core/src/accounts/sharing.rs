@@ -84,9 +84,7 @@ impl Accounts {
         permission: &str,
     ) -> io::Result<Share> {
         check_permission(permission)?;
-        if name.is_empty() || name.contains(['/', '\\']) {
-            return Err(invalid("Name ohne Trenner"));
-        }
+        crate::store::check_entry_name(name)?;
         let db = self.lock()?;
         let grantee = user_id_by_name(&db, user)?;
         if grantee == owner_id {
@@ -95,9 +93,9 @@ impl Accounts {
         let id = random_id()?;
         conflict(
             db.execute(
-                "INSERT INTO shares (id, owner_id, entry_id, name, grantee_id, permission, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![id, owner_id, entry_id, name, grantee, permission, now()],
+                "INSERT INTO shares (id, owner_id, entry_id, name, name_key, grantee_id, permission, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![id, owner_id, entry_id, name, name_key(name), grantee, permission, now()],
             ),
             "schon geteilt oder Name beim Empfänger belegt",
         )?;
@@ -162,25 +160,34 @@ impl Accounts {
         self.lock()?
             .query_row(
                 "SELECT shares.owner_id, entry_id, permission FROM shares JOIN users o ON o.id = shares.owner_id
-                 WHERE grantee_id = ?1 AND o.name_key = ?2 AND shares.name = ?3",
-                params![grantee_id, name_key(owner_name), name],
+                 WHERE grantee_id = ?1 AND o.name_key = ?2 AND shares.name_key = ?3",
+                params![grantee_id, name_key(owner_name), name_key(name)],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()
             .map_err(db_err)
     }
 
-    /// Neue Bibliothek (nur Admin, prüft der Server). Name nach denselben Regeln wie Nutzernamen.
-    pub fn create_library(&self, name: &str) -> io::Result<Library> {
+    /// Neue Bibliothek (nur Admin, prüft der Server); der Ersteller wird Mitglied mit Schreibrecht.
+    /// Name nach denselben Regeln wie Nutzernamen.
+    pub fn create_library(&self, name: &str, creator_id: &str) -> io::Result<Library> {
         check_user_name(name)?;
         let id = random_id()?;
+        let mut db = self.lock()?;
+        let tx = db.transaction().map_err(db_err)?;
         conflict(
-            self.lock()?.execute(
+            tx.execute(
                 "INSERT INTO libraries (id, name, name_key, created_at) VALUES (?1, ?2, ?3, ?4)",
                 params![id, name, name_key(name), now()],
             ),
             "Bibliothek gibt es schon",
         )?;
+        tx.execute(
+            "INSERT INTO library_members (library_id, user_id, permission) VALUES (?1, ?2, 'write')",
+            params![id, creator_id],
+        )
+        .map_err(db_err)?;
+        tx.commit().map_err(db_err)?;
         Ok(Library {
             path: format!("@{name}"),
             id,
@@ -331,7 +338,20 @@ mod tests {
                 .kind(),
             io::ErrorKind::NotFound
         );
-        assert!(a.create_share("u1", 7, "a/b", "gast", "read").is_err());
+        for bad in ["a/b", "..", ".", "a:b", "a\\b"] {
+            assert!(
+                a.create_share("u1", 7, bad, "gast", "read").is_err(),
+                "{bad}"
+            );
+        }
+        let other_case = a
+            .create_share("u1", 7, "fotos", "gast", "read")
+            .unwrap_err();
+        assert_eq!(
+            other_case.kind(),
+            io::ErrorKind::AlreadyExists,
+            "ohne Gross/Klein eindeutig"
+        );
 
         let id = a.shares("u1", true).unwrap()[0].id.clone();
         assert_eq!(
@@ -345,12 +365,22 @@ mod tests {
     #[test]
     fn library_rights_come_from_membership() {
         let a = users("libraries");
-        let lib = a.create_library("Familie").unwrap();
+        let lib = a.create_library("Familie", "u1").unwrap();
         assert_eq!(
-            a.create_library("familie").unwrap_err().kind(),
+            a.create_library("familie", "u1").unwrap_err().kind(),
             io::ErrorKind::AlreadyExists
         );
-        assert!(a.create_library("a/b").is_err());
+        assert_eq!(
+            a.library_for("u1", "familie").unwrap(),
+            Some((lib.id.clone(), "write".into())),
+            "Ersteller ist Mitglied"
+        );
+        assert_eq!(
+            a.libraries("u1").unwrap().len(),
+            1,
+            "kein halber Eintrag nach Konflikt"
+        );
+        assert!(a.create_library("a/b", "u1").is_err());
 
         assert_eq!(a.library_for("u2", "Familie").unwrap(), None);
         a.set_library_member(&lib.id, "gast", "read").unwrap();
