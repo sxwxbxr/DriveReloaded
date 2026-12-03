@@ -7,6 +7,7 @@ export type ErrorWindow = Wire['AdminErrors']['window']
 export type ErrorArea = Wire['AdminErrors']['areas'][number]['area']
 export type SessionKind = Wire['Session']['kind']
 export type AdminAction = paths['/admin/actions/{action}']['post']['parameters']['path']['action']
+export type UsageItem = paths['/admin/usage']['get']['responses'][200]['content']['application/json'][number]
 export type BackupResult = NonNullable<Wire['AdminStatus']['backup']>['result']
 
 export interface DiskStatus {

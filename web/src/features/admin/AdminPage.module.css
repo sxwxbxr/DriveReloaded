@@ -239,3 +239,34 @@
 .dayNone {
   background: var(--color-border);
 }
+
+.usage {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.usageItem {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 8px;
+}
+
+.usageItem .meter {
+  grid-column: 1 / -1;
+  height: 6px;
+}
+
+.usageKind {
+  margin-left: 8px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.usageBytes {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
