@@ -545,6 +545,157 @@ paths:
         "204": { description: Beendet }
         default: { $ref: "#/components/responses/Error" }
 
+  # ---------- OAuth 2.1 für entfernte MCP-Clients (z. B. claude.ai-Connector) ----------
+  # Die drei Protokoll-Endpunkte liegen ausserhalb von /api (Pfad-Server `/`) und antworten mit
+  # Fehlern nach RFC 6749 (`OAuthError`), nicht im `Error`-Format.
+  # Ein Access-Token ist ein Token mit `kind: mcp`, dem zugestimmten `scope` und `expires_at` (1 h);
+  # es steht in GET /tokens und wird mit DELETE /tokens/{id} samt Refresh-Token widerrufen.
+  /.well-known/oauth-authorization-server:
+    servers: [{ url: / }]
+    get:
+      x-status: planned
+      summary: Metadaten des Autorisierungsservers (RFC 8414)
+      security: []
+      responses:
+        "200":
+          description: "issuer, authorization_endpoint, token_endpoint, registration_endpoint, response_types_supported [code], grant_types_supported [authorization_code, refresh_token], code_challenge_methods_supported [S256], token_endpoint_auth_methods_supported [none], scopes_supported [read, write]"
+          content:
+            application/json: { schema: { type: object } }
+  /oauth/register:
+    servers: [{ url: / }]
+    post:
+      x-status: planned
+      summary: Client registrieren (Dynamic Client Registration, RFC 7591), nur öffentliche Clients
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [redirect_uris]
+              properties:
+                redirect_uris: { type: array, items: { type: string, format: uri } }
+                client_name: { type: string }
+      responses:
+        "201":
+          description: Registriert
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [client_id, redirect_uris]
+                properties:
+                  client_id: { type: string }
+                  client_name: { type: string }
+                  redirect_uris: { type: array, items: { type: string } }
+                  token_endpoint_auth_method: { type: string, enum: [none] }
+        "400":
+          description: "`invalid_redirect_uri` oder `invalid_client_metadata`"
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/OAuthError" } }
+  /oauth/authorize:
+    servers: [{ url: / }]
+    get:
+      x-status: planned
+      summary: Autorisierung starten; leitet auf die Web-Seite /oauth/zustimmung weiter
+      description: |
+        Prüft client_id und redirect_uri (exakter Vergleich mit der Registrierung). Sind beide gültig,
+        302 auf `/oauth/zustimmung?…` mit denselben Parametern; dort meldet sich der Nutzer an
+        und stimmt zu (POST /oauth/consent). Ungültige client_id oder redirect_uri → 400 ohne Weiterleitung.
+      security: []
+      parameters:
+        - { name: response_type, in: query, required: true, schema: { type: string, enum: [code] } }
+        - { name: client_id, in: query, required: true, schema: { type: string } }
+        - { name: redirect_uri, in: query, required: true, schema: { type: string } }
+        - { name: code_challenge, in: query, required: true, schema: { type: string } }
+        - { name: code_challenge_method, in: query, required: true, schema: { type: string, enum: [S256] } }
+        - { name: scope, in: query, schema: { type: string, description: "read oder write; Standard read" } }
+        - { name: state, in: query, schema: { type: string } }
+        - { name: resource, in: query, schema: { type: string, description: "RFC 8707; muss die MCP-Adresse dieses Servers sein" } }
+      responses:
+        "302": { description: Weiter zur Zustimmungsseite }
+        "400": { description: Ungültiger Client oder redirect_uri }
+  /oauth/token:
+    servers: [{ url: / }]
+    post:
+      x-status: planned
+      summary: Code oder Refresh-Token gegen Access-Token tauschen
+      description: |
+        `authorization_code`: Code ist einmalig und 60 s gültig, `code_verifier` muss zur
+        `code_challenge` passen (S256), `redirect_uri` und `resource` wie bei /oauth/authorize.
+        `refresh_token`: rotiert, jedes Refresh-Token gilt genau einmal; wird ein schon benutztes
+        erneut vorgelegt, sind Access- und Refresh-Token dieser Freigabe widerrufen.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [grant_type, client_id]
+              properties:
+                grant_type: { type: string, enum: [authorization_code, refresh_token] }
+                client_id: { type: string }
+                code: { type: string }
+                code_verifier: { type: string }
+                redirect_uri: { type: string }
+                resource: { type: string }
+                refresh_token: { type: string }
+      responses:
+        "200":
+          description: Tokens
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access_token, token_type, expires_in, refresh_token, scope]
+                properties:
+                  access_token: { type: string }
+                  token_type: { type: string, enum: [Bearer] }
+                  expires_in: { type: integer }
+                  refresh_token: { type: string }
+                  scope: { $ref: "#/components/schemas/Scope" }
+        "400":
+          description: "`invalid_grant`, `invalid_request`, `unsupported_grant_type` …"
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/OAuthError" } }
+  /oauth/consent:
+    post:
+      x-status: planned
+      summary: Zustimmung aus der Web-Seite; nur mit Web-Sitzung
+      description: |
+        Die Web-Seite /oauth/zustimmung schickt die Parameter von /oauth/authorize weiter. Der Server
+        prüft sie erneut. `approve: false` leitet mit `error=access_denied` zurück. Mit Token statt
+        Web-Sitzung → 403 `forbidden`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [client_id, redirect_uri, code_challenge, code_challenge_method, approve]
+              properties:
+                client_id: { type: string }
+                redirect_uri: { type: string }
+                code_challenge: { type: string }
+                code_challenge_method: { type: string, enum: [S256] }
+                scope: { $ref: "#/components/schemas/Scope" }
+                state: { type: string }
+                resource: { type: string }
+                approve: { type: boolean }
+      responses:
+        "200":
+          description: Dorthin navigiert die Web-Seite (redirect_uri mit `code` und `state` oder `error`)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [redirect]
+                properties:
+                  redirect: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+
   # ---------- Admin (nur is_admin) ----------
   /admin/status:
     get:
@@ -827,6 +978,13 @@ components:
         kind: { type: string, enum: [mcp, device] }
         created_at: { type: integer }
         last_used_at: { type: [integer, "null"] }
+        expires_at: { type: [integer, "null"], description: "Nur bei Tokens aus OAuth (1 h); null = unbegrenzt" }
+    OAuthError:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        error_description: { type: string }
     Session:
       type: object
       required: [id, user, kind, created_at, last_seen_at]
