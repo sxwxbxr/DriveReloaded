@@ -1,0 +1,38 @@
+.title {
+  margin: 0;
+  padding: 4px 10px;
+  font-size: 22px;
+  font-weight: 500;
+}
+
+.trail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-text-muted);
+}
+
+.step .title {
+  color: var(--color-text);
+}
+
+.crumb {
+  padding: 4px 10px;
+  border-radius: var(--radius-m);
+  color: var(--color-text-muted);
+  font-size: 22px;
+  text-decoration: none;
+}
+
+.crumb:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}

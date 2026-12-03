@@ -1,0 +1,89 @@
+import { useCallback, useRef, useState, type ChangeEvent } from 'react'
+import { Outlet, useLocation, useNavigate } from 'react-router'
+import { isApiError } from '../../api/types'
+import { useApi } from '../../app/ApiContext'
+import { folderFromPathname, folderHref, sectionFromPathname } from '../../app/routes'
+import { NameDialog } from '../../shared/ui/NameDialog'
+import type { DriveOutletContext } from './driveOutlet'
+import styles from './DriveLayout.module.css'
+import { Header } from './Header'
+import { Sidebar } from './Sidebar'
+import { UploadPanel } from './UploadPanel'
+import { useUploads } from './useUploads'
+
+/** Rahmen der Nutzerseite: Kopfzeile, Navigation, „Neu“-Aktionen und Upload-Anzeige. */
+export function DriveLayout() {
+  const api = useApi()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const [revision, setRevision] = useState(0)
+  const [folderDialog, setFolderDialog] = useState<{ error?: string } | null>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const folderInput = useRef<HTMLInputElement>(null)
+
+  const refresh = useCallback(() => setRevision((r) => r + 1), [])
+  const uploads = useUploads(refresh)
+
+  // Neues landet im geöffneten Ordner; ausserhalb der Ablage in ihrer Wurzel.
+  const inDrive = sectionFromPathname(pathname) === 'drive'
+  const targetFolder = inDrive ? folderFromPathname(pathname) : ''
+
+  const createFolder = async (name: string) => {
+    try {
+      await api.createFolder(targetFolder, name)
+      setFolderDialog(null)
+      refresh()
+      if (!inDrive) navigate(folderHref(targetFolder))
+    } catch (error) {
+      setFolderDialog({ error: isApiError(error, 'conflict') ? 'Name bereits vorhanden' : 'Ordner konnte nicht angelegt werden' })
+    }
+  }
+
+  const onFilesChosen = (event: ChangeEvent<HTMLInputElement>) => {
+    const files = [...(event.target.files ?? [])]
+    event.target.value = ''
+    if (files.length === 0) return
+    void uploads.start(files, targetFolder)
+    if (!inDrive) navigate(folderHref(targetFolder))
+  }
+
+  return (
+    <div className={styles.app}>
+      <Header />
+      <div className={styles.body}>
+        <Sidebar
+          revision={revision}
+          onNewFolder={() => setFolderDialog({})}
+          onUploadFiles={() => fileInput.current?.click()}
+          onUploadFolder={() => folderInput.current?.click()}
+        />
+        <main className={styles.main}>
+          <Outlet context={{ revision, refresh } satisfies DriveOutletContext} />
+        </main>
+      </div>
+
+      <input ref={fileInput} type="file" multiple hidden onChange={onFilesChosen} data-testid="upload-files" />
+      <input
+        ref={folderInput}
+        type="file"
+        multiple
+        hidden
+        onChange={onFilesChosen}
+        {...{ webkitdirectory: '' }}
+        data-testid="upload-folder"
+      />
+
+      {folderDialog && (
+        <NameDialog
+          title="Neuer Ordner"
+          initialName="Neuer Ordner"
+          submitLabel="Erstellen"
+          error={folderDialog.error}
+          onSubmit={createFolder}
+          onClose={() => setFolderDialog(null)}
+        />
+      )}
+      <UploadPanel items={uploads.items} onClose={uploads.clear} />
+    </div>
+  )
+}
