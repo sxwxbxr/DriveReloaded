@@ -14,6 +14,8 @@ Environment=DR_DATA_DIR=/mnt/media/drive
 # Nur im Tailnet erreichbar, bis der Passkey-Login steht
 Environment=DR_BIND=100.73.91.22:8080
 Environment=DR_WEB_DIR=/opt/drivereloaded/web
+# Schreibt deploy/drivereloaded-smart.timer (root); fehlt die Datei, meldet /admin/status SMART nicht ok
+Environment=DR_SMART_JSON=/var/lib/drivereloaded/smart.json
 ExecStart=/opt/drivereloaded/drivereloaded-server
 # Tailscale-Adresse ist beim Booten evtl. noch nicht da: einfach erneut versuchen
 Restart=on-failure

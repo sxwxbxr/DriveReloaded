@@ -1,5 +1,6 @@
 # SMART-Werte für /admin/status. Läuft als root, weil smartctl die Platte roh lesen muss;
-# der Server liest nur die Datei (DR_SMART_JSON). Gerät vor dem Einrichten prüfen (lsblk), USB-Gehäuse braucht -d sat.
+# der Server liest nur die Datei (DR_SMART_JSON). USB-Gehäuse braucht -d sat. Beim Einrichten /dev/sda durch
+# den stabilen Namen aus /dev/disk/by-id/ ersetzen (ls -l /dev/disk/by-id/ | grep WD), sda kann wechseln.
 [Unit]
 Description=DriveReloaded SMART-Werte lesen
 
