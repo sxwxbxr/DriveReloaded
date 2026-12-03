@@ -3,9 +3,9 @@ name: web
 on:
   push:
     branches: [main]
-    paths: ['web/**', '.github/workflows/web.yml']
+    paths: ['web/**', 'docs/api/openapi.yaml', '.github/workflows/web.yml']
   pull_request:
-    paths: ['web/**', '.github/workflows/web.yml']
+    paths: ['web/**', 'docs/api/openapi.yaml', '.github/workflows/web.yml']
 
 permissions:
   contents: read
@@ -25,6 +25,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - name: Generierte API-Typen passen zum Vertrag
+        run: npm run api:types && git diff --exit-code src/api/schema.gen.ts
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
