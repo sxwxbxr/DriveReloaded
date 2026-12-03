@@ -68,6 +68,7 @@ paths:
       description: |
         Ohne `if_match` nur Neuanlage; existiert der Pfad schon → 409 `conflict`.
         Mit `if_match` nur Überschreiben genau dieser Fassung, sonst 412 `precondition_failed`.
+        Der Elternordner muss existieren, sonst 404 `not_found` (anlegen mit POST /folders).
         Grosse Dateien kommen später über tus (/uploads).
       parameters:
         - $ref: "#/components/parameters/Path"
@@ -97,11 +98,14 @@ paths:
 
   /files/content:
     get:
-      x-status: planned
+      x-status: implemented
       summary: Dateiinhalt herunterladen, mit Range-Unterstützung
       description: |
         Taugt direkt als Download-URL. Antwort setzt ETag = rev, Content-Type = mime und, wenn
         bekannt, `X-Content-Blake3: <hex>`.
+        Immer `X-Content-Type-Options: nosniff`. Inline nur Bilder (ohne SVG), PDF, Audio, Video und
+        text/plain; alles andere mit `Content-Disposition: attachment` und
+        `Content-Security-Policy: sandbox; default-src 'none'`.
       parameters: [{ $ref: "#/components/parameters/Path" }]
       responses:
         "200":
@@ -125,9 +129,9 @@ paths:
 
   /files/move:
     post:
-      x-status: planned
+      x-status: implemented
       summary: Verschieben oder umbenennen (Datei oder Ordner)
-      description: Ziel belegt → 409 `conflict`. id bleibt gleich, rev wird neu.
+      description: Ziel belegt → 409 `conflict`. id, blake3 und Versionen wandern mit, rev bleibt (Inhalt unverändert). `@`/`~` auf oberster Ebene als Ziel → 400.
       requestBody:
         required: true
         content:
@@ -148,7 +152,7 @@ paths:
 
   /folders:
     post:
-      x-status: planned
+      x-status: implemented
       summary: Ordner anlegen (Elternordner muss existieren)
       requestBody:
         required: true
@@ -168,8 +172,9 @@ paths:
 
   /search:
     get:
-      x-status: planned
-      summary: Suche nach Name (Teilstring, ohne Gross/Klein), später Volltext
+      x-status: implemented
+      summary: Dateien nach Name suchen (Teilstring, ohne Gross/Klein), später Volltext
+      description: Rangfolge ganzer Name, dann Namensanfang, dann Teilstring, jeweils kürzerer Pfad zuerst. Leerer Suchbegriff → 400.
       parameters:
         - { name: q, in: query, required: true, schema: { type: string, minLength: 1 } }
         - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
@@ -183,7 +188,7 @@ paths:
 
   /recent:
     get:
-      x-status: planned
+      x-status: implemented
       summary: Zuletzt geänderte Dateien, ordnerübergreifend
       parameters:
         - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
@@ -211,6 +216,7 @@ paths:
     post:
       x-status: implemented
       summary: Wiederherstellen; belegter Name wird zu „Name (2)“
+      description: ids (auch des Ordnerinhalts) und blake3 bleiben dieselben wie vor dem Löschen.
       parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
       responses:
         "200":
@@ -238,7 +244,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /versions/{id}/restore:
     post:
-      x-status: planned
+      x-status: implemented
       summary: Version wieder zur aktuellen Fassung machen (die jetzige wird selbst Version)
       parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
       responses:
@@ -251,11 +257,13 @@ paths:
   # ---------- Sync ----------
   /sync/changes:
     get:
-      x-status: planned
+      x-status: implemented
       summary: Änderungsjournal ab Cursor
       description: |
-        `since=0` liefert den Vollstand (alle Einträge als upsert). Ist `since` älter als das
-        aufbewahrte Journal → 410 `cursor_expired`, Client holt dann den Vollstand.
+        `since=0` liefert den Vollstand (alle Einträge als upsert, Ordner vor ihrem Inhalt, ohne Seiten).
+        Ist `since` älter als das aufbewahrte Journal oder neuer als der Server kennt (z. B. nach
+        Neuaufsetzen) → 410 `cursor_expired`, Client holt dann den Vollstand.
+        Änderungen an der API vorbei (Samba) stehen vorerst nur im Vollstand, nicht im Journal.
         Bei `more: true` sofort mit `cursor` weiterfragen. Später zusätzlich WebSocket-Push.
         Ordner löschen: genau ein `delete` für den Ordner, der Inhalt gilt als mitgelöscht.
         Ordner verschieben/umbenennen: ein `delete` für den alten Pfad, danach je ein `upsert` für den
@@ -973,13 +981,17 @@ components:
 
     Me:
       type: object
-      required: [id, name, is_admin, used_bytes]
+      required: [id, name, is_admin, used_bytes, auth]
       properties:
         id: { type: string }
         name: { type: string }
         is_admin: { type: boolean }
         used_bytes: { type: integer }
         quota_bytes: { type: [integer, "null"] }
+        auth:
+          type: string
+          enum: [session, mcp, device]
+          description: "Womit diese Anfrage angemeldet ist: Web-Sitzung oder Token mit `kind` mcp/device. Der MCP-Server nimmt nur `mcp` an."
 
     Entry:
       type: object
@@ -993,7 +1005,7 @@ components:
         modified: { type: integer }
         rev: { type: string, description: "Undurchsichtig; neu bei jeder Inhaltsänderung" }
         mime: { type: [string, "null"], description: "null bei Ordnern" }
-        blake3: { type: [string, "null"], description: "BLAKE3 des Inhalts (Hex). null bei Ordnern und solange noch nicht berechnet (z. B. Datei kam über Samba). (planned)" }
+        blake3: { type: [string, "null"], description: "BLAKE3 des Inhalts (Hex). null bei Ordnern und solange noch nicht berechnet (z. B. Datei kam über Samba)." }
         vault: { type: boolean, description: "Liegt im Tresor. (planned)" }
     TrashEntry:
       type: object

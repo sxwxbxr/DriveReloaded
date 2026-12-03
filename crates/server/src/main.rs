@@ -1,15 +1,22 @@
 mod admin;
 mod auth;
+mod oauth;
 mod passkey;
+mod sharing;
+mod stats;
+mod sysinfo;
 
+use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use axum::body::Bytes;
+use axum::extract::Request;
 use axum::extract::rejection::{BytesRejection, JsonRejection};
-use axum::extract::{DefaultBodyLimit, Path, Query, State};
+use axum::extract::{DefaultBodyLimit, FromRequestParts, Path, Query, State};
+use axum::http::request::Parts;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
@@ -20,19 +27,85 @@ use serde_json::{Value, json};
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
 
-use drivereloaded_core::accounts::{self, Accounts};
+use drivereloaded_core::accounts::{self, Accounts, Auth};
 use drivereloaded_core::fs;
 use drivereloaded_core::store::{self, Store};
 use drivereloaded_protocol::ErrorBody;
 
 struct AppState {
-    store: Store,
+    data_dir: PathBuf,
+    /// Geöffnete Ablagen je Nutzer-id; jede genau einmal, sonst räumten sich zwei Instanzen die Uploads weg.
+    stores: Mutex<HashMap<String, Arc<Store>>>,
     accounts: Accounts,
     webauthn: webauthn_rs::Webauthn,
     ceremonies: passkey::Ceremonies,
     /// Öffentliche Adresse ohne `/` am Ende, z. B. `https://drive.sweber.dev`; daraus RP-ID und Einladungslinks.
     origin: String,
+    /// Wartungsmodus: nur Admins kommen rein, alle anderen 503.
+    maintenance: std::sync::atomic::AtomicBool,
+    stats: stats::Stats,
     started: Instant,
+}
+
+impl AppState {
+    /// `origin` schon normalisiert (`passkey::normalize_origin`).
+    fn new(data_dir: PathBuf, origin: String) -> io::Result<Self> {
+        // Ablage aus der Zeit vor den Nutzerkonten: nie still übergehen, sonst wirken die Dateien verloren
+        if data_dir.join("files").exists() {
+            return Err(io::Error::other(format!(
+                "alte Ablage unter {} gefunden: in users/<id>/ des Besitzers verschieben, dann neu starten",
+                data_dir.join("files").display()
+            )));
+        }
+        Ok(Self {
+            accounts: Accounts::open(&data_dir)?,
+            data_dir,
+            stores: Mutex::default(),
+            webauthn: passkey::webauthn(&origin)?,
+            ceremonies: passkey::Ceremonies::default(),
+            origin,
+            maintenance: Default::default(),
+            stats: Default::default(),
+            started: Instant::now(),
+        })
+    }
+
+    /// Ablage eines Nutzers unter `data_dir/users/<id>/`, beim ersten Zugriff geöffnet.
+    fn store_for(&self, user_id: &str) -> io::Result<Arc<Store>> {
+        // ids sind base64url; alles andere würde aus `users/` hinausführen
+        let safe = !user_id.is_empty()
+            && user_id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+        if !safe {
+            return Err(io::Error::other("ungültige Nutzer-id"));
+        }
+        let mut stores = self
+            .stores
+            .lock()
+            .map_err(|_| io::Error::other("Ablagen-Sperre vergiftet"))?;
+        if let Some(store) = stores.get(user_id) {
+            return Ok(store.clone());
+        }
+        let store = Arc::new(Store::open(&self.data_dir.join("users").join(user_id))?);
+        stores.insert(user_id.to_owned(), store.clone());
+        Ok(store)
+    }
+}
+
+/// Die Ablage des angemeldeten Nutzers; Datei-Routen sehen nur sie.
+struct UserStore(Arc<Store>);
+
+impl FromRequestParts<Arc<AppState>> for UserStore {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, s: &Arc<AppState>) -> ApiResult<Self> {
+        let auth = parts
+            .extensions
+            .get::<Auth>()
+            .ok_or_else(auth::unauthorized)?;
+        Ok(Self(s.store_for(&auth.user.id)?))
+    }
 }
 
 type Shared = State<Arc<AppState>>;
@@ -50,15 +123,9 @@ async fn main() -> io::Result<()> {
         );
         "http://localhost:8080".into()
     });
+    let origin = passkey::normalize_origin(&origin)?;
 
-    let state = Arc::new(AppState {
-        store: Store::open(&data_dir)?,
-        accounts: Accounts::open(&data_dir)?,
-        webauthn: passkey::webauthn(&origin)?,
-        ceremonies: passkey::Ceremonies::default(),
-        origin,
-        started: Instant::now(),
-    });
+    let state = Arc::new(AppState::new(data_dir.clone(), origin)?);
     if let Some(url) = passkey::bootstrap_admin(&state)? {
         tracing::warn!("Noch kein Konto. Admin-Einladung, 24 h gültig: {url}");
     }
@@ -109,23 +176,36 @@ fn router(state: Arc<AppState>, body_limit: usize) -> Router {
             get(list_files).put(put_file).delete(delete_file),
         )
         .route("/api/files/meta", get(file_meta))
+        .route("/api/files/content", get(download))
+        .route("/api/files/move", post(move_entry))
+        .route("/api/folders", post(create_folder))
         .route("/api/trash", get(list_trash))
         .route("/api/trash/{id}/restore", post(restore))
         .route("/api/versions", get(versions))
+        .route("/api/versions/{id}/restore", post(restore_version))
+        .route("/api/search", get(search))
+        .route("/api/sync/changes", get(sync_changes))
+        .route("/api/recent", get(recent))
         .merge(auth::routes())
         .merge(admin::routes())
+        .merge(oauth::protected_routes())
+        .merge(sharing::routes())
         // Alles oberhalb braucht eine Anmeldung, alles darunter nicht.
+        // Innen zählt `stats` (sieht schon die Anmeldung), aussen prüft `auth::require`.
+        .route_layer(middleware::from_fn_with_state(state.clone(), stats::record))
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::require))
         .route("/api/health", get(health))
         .merge(passkey::routes())
+        .merge(oauth::routes())
         // shortcut: ganze Datei im Speicher, bis 100 MB (Cloudflare-Grenze); große Dateien kommen mit tus in Stücken
         .layer(DefaultBodyLimit::max(body_limit))
         .with_state(state)
 }
 
 async fn health(State(s): Shared) -> Json<Value> {
+    let maintenance = s.maintenance.load(std::sync::atomic::Ordering::Relaxed);
     Json(json!({
-        "status": "ok",
+        "status": if maintenance { "maintenance" } else { "ok" },
         "version": env!("CARGO_PKG_VERSION"),
         "uptime_secs": s.started.elapsed().as_secs(),
     }))
@@ -142,51 +222,217 @@ struct PathQuery {
 // shortcut: blockierendes std::fs/SQLite in den Handlern, reicht für wenige Nutzer; bei Last auf spawn_blocking umstellen
 
 async fn list_files(
-    State(s): Shared,
+    UserStore(store): UserStore,
     Query(q): Query<PathQuery>,
 ) -> ApiResult<Json<Vec<fs::Entry>>> {
-    Ok(Json(s.store.list(&q.path)?))
+    Ok(Json(store.list(&q.path)?))
 }
 
 async fn put_file(
-    State(s): Shared,
+    UserStore(store): UserStore,
     Query(q): Query<PathQuery>,
     body: Result<Bytes, BytesRejection>,
 ) -> ApiResult<Json<fs::Entry>> {
     // Ablehnungen von axum (z. B. zu gross) bekämen sonst nicht unser Fehlerformat
     let body = body?;
-    Ok(Json(s.store.write(
-        &q.path,
-        &body,
-        q.if_match.as_deref(),
-    )?))
+    Ok(Json(store.write(&q.path, &body, q.if_match.as_deref())?))
 }
 
-async fn file_meta(State(s): Shared, Query(q): Query<PathQuery>) -> ApiResult<Json<fs::Entry>> {
-    Ok(Json(s.store.entry(&q.path)?))
+/// Inhalt mit Range-Unterstützung (tower-http), dazu ETag = rev und, wenn bekannt, die BLAKE3-Summe.
+async fn download(
+    UserStore(store): UserStore,
+    Query(q): Query<PathQuery>,
+    req: Request,
+) -> ApiResult<Response> {
+    let entry = store.entry(&q.path)?;
+    if entry.is_dir {
+        return Err(io::Error::new(
+            io::ErrorKind::IsADirectory,
+            "Ordner lassen sich nicht herunterladen",
+        )
+        .into());
+    }
+    let abs = fs::resolve(&store.files, &q.path)?;
+    let mut res = ServeFile::new(abs)
+        .try_call(req)
+        .await?
+        .map(axum::body::Body::new);
+    let headers = res.headers_mut();
+    if let Ok(etag) = HeaderValue::from_str(&format!("\"{}\"", entry.rev)) {
+        headers.insert(header::ETAG, etag);
+    }
+    if let Some(hash) = entry.blake3.and_then(|h| HeaderValue::from_str(&h).ok()) {
+        headers.insert("x-content-blake3", hash);
+    }
+    // Sicherheit: hochgeladenes HTML/SVG darf im Ursprung der App kein Skript ausführen (Cookie!)
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    if !shows_inline(entry.mime.as_deref().unwrap_or_default()) {
+        let disposition = format!(
+            "attachment; filename*=UTF-8''{}",
+            percent_encode(&entry.name)
+        );
+        if let Ok(v) = HeaderValue::from_str(&disposition) {
+            headers.insert(header::CONTENT_DISPOSITION, v);
+        }
+        headers.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static("sandbox; default-src 'none'"),
+        );
+    }
+    Ok(res)
+}
+
+/// Nur Typen, die der Browser nie als Dokument mit Skript ausführt, dürfen inline angezeigt werden.
+fn shows_inline(mime: &str) -> bool {
+    let image = mime.starts_with("image/") && mime != "image/svg+xml";
+    image
+        || mime.starts_with("audio/")
+        || mime.starts_with("video/")
+        || mime == "application/pdf"
+        || mime == "text/plain"
+}
+
+/// RFC 5987: alles ausser unreservierten ASCII-Zeichen als %XX.
+fn percent_encode(name: &str) -> String {
+    name.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+#[derive(Deserialize)]
+struct MoveBody {
+    from: String,
+    to: String,
+    if_match: Option<String>,
+}
+
+async fn move_entry(
+    UserStore(store): UserStore,
+    body: Result<Json<MoveBody>, JsonRejection>,
+) -> ApiResult<Json<fs::Entry>> {
+    let Json(b) = body?;
+    Ok(Json(store.rename(&b.from, &b.to, b.if_match.as_deref())?))
+}
+
+#[derive(Deserialize)]
+struct FolderBody {
+    path: String,
+}
+
+async fn create_folder(
+    UserStore(store): UserStore,
+    body: Result<Json<FolderBody>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<fs::Entry>)> {
+    let Json(b) = body?;
+    Ok((StatusCode::CREATED, Json(store.create_folder(&b.path)?)))
+}
+
+#[derive(Deserialize)]
+struct ListQuery {
+    #[serde(default)]
+    q: String,
+    limit: Option<usize>,
+}
+
+impl ListQuery {
+    /// Standard 50, höchstens 200 (Vertrag).
+    fn limit(&self) -> usize {
+        self.limit.unwrap_or(50).min(200)
+    }
+}
+
+async fn search(
+    UserStore(store): UserStore,
+    Query(q): Query<ListQuery>,
+) -> ApiResult<Json<Vec<fs::Entry>>> {
+    if q.q.trim().is_empty() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Suchbegriff fehlt").into());
+    }
+    let term = q.q.trim().to_owned();
+    let limit = q.limit();
+    Ok(Json(blocking(move || store.search(&term, limit)).await?))
+}
+
+/// Durchläuft die ganze Ablage: auf einem Blocking-Thread, damit andere Anfragen weiterlaufen.
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> io::Result<T> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(io::Error::other)?
+}
+
+async fn recent(
+    UserStore(store): UserStore,
+    Query(q): Query<ListQuery>,
+) -> ApiResult<Json<Vec<fs::Entry>>> {
+    let limit = q.limit();
+    Ok(Json(blocking(move || store.recent(limit)).await?))
+}
+
+#[derive(Deserialize)]
+struct ChangesQuery {
+    since: i64,
+    limit: Option<usize>,
+}
+
+async fn sync_changes(
+    UserStore(store): UserStore,
+    Query(q): Query<ChangesQuery>,
+) -> ApiResult<Json<drivereloaded_protocol::ChangesPage>> {
+    if q.since < 0 {
+        return Err(
+            io::Error::new(io::ErrorKind::InvalidInput, "since darf nicht negativ sein").into(),
+        );
+    }
+    // Vertrag: Standard 1000, höchstens 5000
+    let limit = q.limit.unwrap_or(1000).clamp(1, 5000);
+    Ok(Json(blocking(move || store.changes(q.since, limit)).await?))
+}
+
+async fn restore_version(
+    UserStore(store): UserStore,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<fs::Entry>> {
+    Ok(Json(store.restore_version(id)?))
+}
+
+async fn file_meta(
+    UserStore(store): UserStore,
+    Query(q): Query<PathQuery>,
+) -> ApiResult<Json<fs::Entry>> {
+    Ok(Json(store.entry(&q.path)?))
 }
 
 async fn delete_file(
-    State(s): Shared,
+    UserStore(store): UserStore,
     Query(q): Query<PathQuery>,
 ) -> ApiResult<Json<store::TrashEntry>> {
-    Ok(Json(s.store.trash(&q.path, q.if_match.as_deref())?))
+    Ok(Json(store.trash(&q.path, q.if_match.as_deref())?))
 }
 
-async fn list_trash(State(s): Shared) -> ApiResult<Json<Vec<store::TrashEntry>>> {
-    Ok(Json(s.store.list_trash()?))
+async fn list_trash(UserStore(store): UserStore) -> ApiResult<Json<Vec<store::TrashEntry>>> {
+    Ok(Json(store.list_trash()?))
 }
 
-async fn restore(State(s): Shared, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
-    let path = s.store.restore(id)?;
+async fn restore(UserStore(store): UserStore, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+    let path = store.restore(id)?;
     Ok(Json(json!({ "path": path })))
 }
 
 async fn versions(
-    State(s): Shared,
+    UserStore(store): UserStore,
     Query(q): Query<PathQuery>,
 ) -> ApiResult<Json<Vec<store::Version>>> {
-    Ok(Json(s.store.versions(&q.path)?))
+    Ok(Json(store.versions(&q.path)?))
 }
 
 /// Einziger Weg, wie ein Fehler die API verlässt: immer `{"error":{"code","message"}}`.
@@ -199,6 +445,14 @@ struct ApiError {
 
 impl From<io::Error> for ApiError {
     fn from(e: io::Error) -> Self {
+        if store::is_cursor_expired(&e) {
+            let message = e.to_string();
+            return Self {
+                status: StatusCode::GONE,
+                code: "cursor_expired",
+                message,
+            };
+        }
         if accounts::is_gone(&e) {
             return Self {
                 status: StatusCode::GONE,
@@ -280,14 +534,15 @@ mod tests {
     pub(crate) fn state(name: &str) -> Arc<AppState> {
         let dir = std::env::temp_dir().join(format!("dr-server-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        Arc::new(AppState {
-            store: Store::open(&dir).unwrap(),
-            accounts: Accounts::open(&dir).unwrap(),
-            webauthn: passkey::webauthn("http://localhost:8080").unwrap(),
-            ceremonies: passkey::Ceremonies::default(),
-            origin: "http://localhost:8080".into(),
-            started: Instant::now(),
-        })
+        Arc::new(AppState::new(dir, "http://localhost:8080".into()).unwrap())
+    }
+
+    /// Meldet `name` an; gibt Cookie und die Ablage dieses Nutzers zurück.
+    pub(crate) fn login(s: &AppState, name: &str) -> (String, Arc<Store>) {
+        let cookie = auth::test_login(s, name, false);
+        let secret = cookie.split_once('=').unwrap().1;
+        let user = s.accounts.authenticate(secret).unwrap().unwrap().user;
+        (cookie, s.store_for(&user.id).unwrap())
     }
 
     /// Anfrage durch den ganzen Router; Antwort als JSON (leer → Null).
@@ -296,6 +551,13 @@ mod tests {
         req: axum::http::Request<axum::body::Body>,
     ) -> (StatusCode, Value) {
         use tower::ServiceExt;
+        let mut req = req;
+        // Wie ein Browser auf der eigenen Seite; fremde Herkunft prüft auth::tests eigens.
+        req.headers_mut()
+            .entry(axum::http::header::ORIGIN)
+            .or_insert(axum::http::HeaderValue::from_static(
+                "http://localhost:8080",
+            ));
         let res = router(s.clone(), 1024 * 1024).oneshot(req).await.unwrap();
         let status = res.status();
         let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
@@ -317,6 +579,7 @@ mod tests {
         let cookie = auth::test_login(&state, "seya", false);
         let req = Request::put("/api/files?path=gross.bin")
             .header(header::COOKIE, cookie)
+            .header(header::ORIGIN, "http://localhost:8080")
             .body(Body::from(vec![0u8; 32]))
             .unwrap();
         let res = router(state, 16).oneshot(req).await.unwrap();
@@ -325,6 +588,94 @@ mod tests {
         let bytes = axum::body::to_bytes(res.into_body(), 1024).await.unwrap();
         let body: ErrorBody = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(body.error.code, "payload_too_large");
+    }
+
+    #[tokio::test]
+    async fn download_supports_range_etag_and_blake3() {
+        use axum::body::Body;
+        use tower::ServiceExt;
+
+        let s = state("dl");
+        let (cookie, store) = login(&s, "seya");
+        let e = store.write("t.txt", b"0123456789", None).unwrap();
+        for name in ["seite.html", "Bild ä.svg", "foto.png"] {
+            store
+                .write(name, b"<script>alert(1)</script>", None)
+                .unwrap();
+        }
+        let app = router(s.clone(), 1024);
+
+        let req = Request::get("/api/files/content?path=t.txt")
+            .header(header::COOKIE, &cookie)
+            .header(header::RANGE, "bytes=2-4")
+            .body(Body::empty())
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(
+            res.headers()[header::ETAG],
+            format!("\"{}\"", e.rev).as_str()
+        );
+        assert_eq!(
+            res.headers()["x-content-blake3"],
+            e.blake3.unwrap().as_str()
+        );
+        assert_eq!(res.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert!(
+            res.headers().get(header::CONTENT_DISPOSITION).is_none(),
+            "Text inline"
+        );
+        let bytes = axum::body::to_bytes(res.into_body(), 1024).await.unwrap();
+        assert_eq!(&bytes[..], b"234");
+
+        // HTML und SVG nie inline: sonst liefe hochgeladenes Skript mit der Sitzung des Nutzers
+        for (path, inline) in [
+            ("seite.html", false),
+            ("Bild%20%C3%A4.svg", false),
+            ("foto.png", true),
+        ] {
+            let req = Request::get(format!("/api/files/content?path={path}"))
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap();
+            let res = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(res.status(), StatusCode::OK, "{path}");
+            assert_eq!(res.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+            let disposition = res.headers().get(header::CONTENT_DISPOSITION);
+            assert_eq!(disposition.is_none(), inline, "{path}");
+            if !inline {
+                assert_eq!(
+                    res.headers()[header::CONTENT_SECURITY_POLICY],
+                    "sandbox; default-src 'none'"
+                );
+            }
+        }
+        let req = Request::get("/api/files/content?path=Bild%20%C3%A4.svg")
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(
+            res.headers()[header::CONTENT_DISPOSITION],
+            "attachment; filename*=UTF-8''Bild%20%C3%A4.svg"
+        );
+
+        let req = Request::post("/api/folders")
+            .header(header::COOKIE, &cookie)
+            .header(header::ORIGIN, s.origin.as_str())
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from("{kaputt"))
+            .unwrap();
+        let res = app.oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        let bytes = axum::body::to_bytes(res.into_body(), 1024).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<ErrorBody>(&bytes)
+                .unwrap()
+                .error
+                .code,
+            "invalid_input"
+        );
     }
 
     #[tokio::test]
@@ -366,6 +717,39 @@ mod tests {
             app.oneshot(get("/api/health")).await.unwrap().status(),
             StatusCode::OK
         );
+    }
+
+    #[tokio::test]
+    async fn every_user_sees_only_their_own_files() {
+        use axum::body::Body;
+
+        let s = state("je-nutzer");
+        let (seya, seya_store) = login(&s, "seya");
+        let (gast, _) = login(&s, "gast");
+        seya_store.write("geheim.txt", b"nur seya", None).unwrap();
+
+        let get = |cookie: &str, uri: &str| {
+            Request::get(uri)
+                .header(header::COOKIE, cookie)
+                .body(Body::empty())
+                .unwrap()
+        };
+        let (status, list) = call(&s, get(&gast, "/api/files")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(list, json!([]));
+        let (status, _) = call(&s, get(&gast, "/api/files/meta?path=geheim.txt")).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _) = call(&s, get(&seya, "/api/files/meta?path=geheim.txt")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(s.store_for("../seya").is_err());
+    }
+
+    #[test]
+    fn refuses_to_start_over_a_pre_account_store() {
+        let dir = std::env::temp_dir().join(format!("dr-server-alt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("files")).unwrap();
+        assert!(AppState::new(dir, "http://localhost:8080".into()).is_err());
     }
 
     #[test]

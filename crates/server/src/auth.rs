@@ -60,6 +60,24 @@ pub async fn require(State(s): Shared, mut req: Request, next: Next) -> ApiResul
         None => None,
     };
     let auth = auth.ok_or_else(unauthorized)?;
+    if s.maintenance.load(std::sync::atomic::Ordering::Relaxed) && !auth.user.is_admin {
+        return Err(error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "maintenance",
+            "Wartung, bitte später erneut versuchen",
+        ));
+    }
+    let writes = !matches!(*req.method(), Method::GET | Method::HEAD);
+    // SameSite=Strict schützt nicht vor Nachbarn unter sweber.dev; Schreiben mit Cookie nur von der eigenen Seite.
+    let same_origin =
+        req.headers().get(header::ORIGIN).map(|o| o.as_bytes()) == Some(s.origin.as_bytes());
+    if writes && matches!(auth.via, Via::Session { .. }) && !same_origin {
+        return Err(error(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Anfrage von fremder Seite",
+        ));
+    }
     let read_only = matches!(&auth.via, Via::Token { scope, .. } if scope == "read");
     if read_only && !matches!(*req.method(), Method::GET | Method::HEAD) {
         return Err(error(
@@ -71,7 +89,7 @@ pub async fn require(State(s): Shared, mut req: Request, next: Next) -> ApiResul
     let path = req.uri().path();
     let is_session = matches!(auth.via, Via::Session { .. });
     // Ein entwendetes Token soll sich weder neue Tokens ausstellen noch Sitzungen verwalten können.
-    let session_only = ["/api/tokens", "/api/sessions", "/api/auth/"]
+    let session_only = ["/api/tokens", "/api/sessions", "/api/auth/", "/api/oauth/"]
         .iter()
         .any(|p| path.starts_with(p));
     if session_only && !is_session {
@@ -109,7 +127,13 @@ pub fn session_cookie(secret: &str, max_age: i64) -> HeaderValue {
 }
 
 async fn me(Extension(auth): Extension<Auth>) -> Json<Value> {
-    Json(me_body(&auth.user))
+    let mut body = me_body(&auth.user);
+    body["auth"] = match &auth.via {
+        Via::Session { .. } => "session",
+        Via::Token { kind, .. } => kind.as_str(),
+    }
+    .into();
+    Json(body)
 }
 
 async fn logout(State(s): Shared, Extension(auth): Extension<Auth>) -> ApiResult<Response> {
@@ -252,6 +276,7 @@ mod tests {
             .body(Body::empty())
             .unwrap();
         let (status, me) = call(&s, req).await;
+        assert_eq!(me["auth"], "mcp");
         assert_eq!(
             (status, me["name"].as_str()),
             (StatusCode::OK, Some("seya"))
@@ -299,6 +324,46 @@ mod tests {
         assert!(list[0].get("secret").is_none());
     }
 
+    #[tokio::test]
+    async fn cookie_writes_need_own_origin_bearer_does_not() {
+        let s = state("origin");
+        let cookie = test_login(&s, "seya", false);
+        for origin in [None, Some("https://blog.sweber.dev")] {
+            let mut req = Request::put("/api/files?path=a.txt").header(header::COOKIE, &cookie);
+            if let Some(o) = origin {
+                req = req.header(header::ORIGIN, o);
+            }
+            let res = crate::router(s.clone(), 1024)
+                .oneshot(req.body(Body::from("x")).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::FORBIDDEN, "{origin:?}");
+        }
+        // Lesen ohne Origin geht weiter (Links, Navigation)
+        let req = Request::get("/api/me")
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap();
+        let res = crate::router(s.clone(), 1024).oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+
+        let me = s
+            .accounts
+            .authenticate(cookie.trim_start_matches("dr_session="))
+            .unwrap()
+            .unwrap();
+        let (_, token) = s
+            .accounts
+            .create_token(&me.user.id, "Sync", "write", "device")
+            .unwrap();
+        let req = Request::put("/api/files?path=a.txt")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::from("x"))
+            .unwrap();
+        let res = crate::router(s.clone(), 1024).oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+    }
+
     async fn me_id(s: &Arc<AppState>, cookie: &str) -> String {
         let req = Request::get("/api/me")
             .header(header::COOKIE, cookie)
@@ -313,6 +378,7 @@ mod tests {
         let cookie = test_login(&s, "seya", false);
         let req = Request::post("/api/auth/logout")
             .header(header::COOKIE, &cookie)
+            .header(header::ORIGIN, "http://localhost:8080")
             .body(Body::empty())
             .unwrap();
         let res = crate::router(s.clone(), 1024).oneshot(req).await.unwrap();

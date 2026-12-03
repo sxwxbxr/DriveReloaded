@@ -21,9 +21,11 @@ export function SessionsCard() {
   }
 
   return (
-    <Card title="Verbunden" wide>
+    <Card title="Verbunden" wide busy={loaded.status === 'loading'}>
+      {loaded.status === 'error' && <p role="alert">Sitzungen nicht verfügbar</p>}
+      {loaded.status === 'ready' && loaded.data.length === 0 && <p className={styles.muted}>Niemand verbunden</p>}
       {failed && <p role="alert">Sitzung konnte nicht beendet werden</p>}
-      {loaded.status === 'ready' && (
+      {loaded.status === 'ready' && loaded.data.length > 0 && (
         <div className={styles.scroller}>
           <table className={styles.table}>
             <thead>

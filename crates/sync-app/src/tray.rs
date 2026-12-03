@@ -242,7 +242,11 @@ impl App {
             autostart_enabled(),
         );
         match SettingsWindow::open(target, &start, self.proxy.clone()) {
-            Ok(window) => self.settings = Some(window),
+            Ok(window) => {
+                // Menüleisten-Apps sind unter macOS nicht aktiv; Fenster nach vorn holen.
+                window.focus();
+                self.settings = Some(window);
+            }
             Err(error) => report(&format!("Einstellungen nicht geöffnet: {error}")),
         }
     }

@@ -1031,6 +1031,8 @@ name = "drivereloaded-core"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "blake3",
+ "drivereloaded-protocol",
  "getrandom 0.4.3",
  "mime_guess",
  "rusqlite",
@@ -1073,6 +1075,7 @@ dependencies = [
  "drivereloaded-protocol",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
  "tower",
  "tower-http 0.7.1",

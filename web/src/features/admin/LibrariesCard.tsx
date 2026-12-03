@@ -32,7 +32,7 @@ export function LibrariesCard() {
   const open = step.kind === 'members' && loaded.status === 'ready' ? loaded.data.find((l) => l.id === step.id) : undefined
 
   return (
-    <Card title="Bibliotheken" wide aside={<Button onClick={() => setStep({ kind: 'create' })}>Neue Bibliothek</Button>}>
+    <Card title="Bibliotheken" wide busy={loaded.status === 'loading'} aside={<Button onClick={() => setStep({ kind: 'create' })}>Neue Bibliothek</Button>}>
       {loaded.status === 'error' && <p role="alert">Bibliotheken nicht verfügbar</p>}
       {loaded.status === 'ready' && loaded.data.length === 0 && <p className={styles.muted}>Keine Bibliotheken</p>}
       {loaded.status === 'ready' && loaded.data.length > 0 && (

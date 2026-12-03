@@ -84,6 +84,7 @@ export interface paths {
          * Datei schreiben (bis 100 MB am Stück), alte Fassung wird Version
          * @description Ohne `if_match` nur Neuanlage; existiert der Pfad schon → 409 `conflict`.
          *     Mit `if_match` nur Überschreiben genau dieser Fassung, sonst 412 `precondition_failed`.
+         *     Der Elternordner muss existieren, sonst 404 `not_found` (anlegen mit POST /folders).
          *     Grosse Dateien kommen später über tus (/uploads).
          */
         put: {
@@ -160,6 +161,9 @@ export interface paths {
          * Dateiinhalt herunterladen, mit Range-Unterstützung
          * @description Taugt direkt als Download-URL. Antwort setzt ETag = rev, Content-Type = mime und, wenn
          *     bekannt, `X-Content-Blake3: <hex>`.
+         *     Immer `X-Content-Type-Options: nosniff`. Inline nur Bilder (ohne SVG), PDF, Audio, Video und
+         *     text/plain; alles andere mit `Content-Disposition: attachment` und
+         *     `Content-Security-Policy: sandbox; default-src 'none'`.
          */
         get: {
             parameters: {
@@ -251,7 +255,7 @@ export interface paths {
         put?: never;
         /**
          * Verschieben oder umbenennen (Datei oder Ordner)
-         * @description Ziel belegt → 409 `conflict`. id bleibt gleich, rev wird neu.
+         * @description Ziel belegt → 409 `conflict`. id, blake3 und Versionen wandern mit, rev bleibt (Inhalt unverändert). `@`/`~` auf oberster Ebene als Ziel → 400.
          */
         post: {
             parameters: {
@@ -338,7 +342,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Suche nach Name (Teilstring, ohne Gross/Klein), später Volltext */
+        /**
+         * Dateien nach Name suchen (Teilstring, ohne Gross/Klein), später Volltext
+         * @description Rangfolge ganzer Name, dann Namensanfang, dann Teilstring, jeweils kürzerer Pfad zuerst. Leerer Suchbegriff → 400.
+         */
         get: {
             parameters: {
                 query: {
@@ -456,7 +463,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Wiederherstellen; belegter Name wird zu „Name (2)“ */
+        /**
+         * Wiederherstellen; belegter Name wird zu „Name (2)“
+         * @description ids (auch des Ordnerinhalts) und blake3 bleiben dieselben wie vor dem Löschen.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -576,8 +586,10 @@ export interface paths {
         };
         /**
          * Änderungsjournal ab Cursor
-         * @description `since=0` liefert den Vollstand (alle Einträge als upsert). Ist `since` älter als das
-         *     aufbewahrte Journal → 410 `cursor_expired`, Client holt dann den Vollstand.
+         * @description `since=0` liefert den Vollstand (alle Einträge als upsert, Ordner vor ihrem Inhalt, ohne Seiten).
+         *     Ist `since` älter als das aufbewahrte Journal oder neuer als der Server kennt (z. B. nach
+         *     Neuaufsetzen) → 410 `cursor_expired`, Client holt dann den Vollstand.
+         *     Änderungen an der API vorbei (Samba) stehen vorerst nur im Vollstand, nicht im Journal.
          *     Bei `more: true` sofort mit `cursor` weiterfragen. Später zusätzlich WebSocket-Push.
          *     Ordner löschen: genau ein `delete` für den Ordner, der Inhalt gilt als mitgelöscht.
          *     Ordner verschieben/umbenennen: ein `delete` für den alten Pfad, danach je ein `upsert` für den
@@ -2105,6 +2117,11 @@ export interface components {
             is_admin: boolean;
             used_bytes: number;
             quota_bytes?: number | null;
+            /**
+             * @description Womit diese Anfrage angemeldet ist: Web-Sitzung oder Token mit `kind` mcp/device. Der MCP-Server nimmt nur `mcp` an.
+             * @enum {string}
+             */
+            auth: "session" | "mcp" | "device";
         };
         Entry: {
             /** @description Stabil über Überschreiben, Umbenennen und Verschieben. Nach Papierkorb und Wiederherstellen neu. */
@@ -2119,7 +2136,7 @@ export interface components {
             rev: string;
             /** @description null bei Ordnern */
             mime: string | null;
-            /** @description BLAKE3 des Inhalts (Hex). null bei Ordnern und solange noch nicht berechnet (z. B. Datei kam über Samba). (planned) */
+            /** @description BLAKE3 des Inhalts (Hex). null bei Ordnern und solange noch nicht berechnet (z. B. Datei kam über Samba). */
             blake3?: string | null;
             /** @description Liegt im Tresor. (planned) */
             vault?: boolean;
