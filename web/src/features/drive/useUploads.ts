@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DriveApi } from '../../api/DriveApi'
 import type { DriveEntry } from '../../api/types'
 import { isApiError } from '../../api/types'
@@ -11,7 +11,7 @@ export interface UploadItem {
   name: string
   loaded: number
   total: number
-  status: 'running' | 'done' | 'failed'
+  status: 'running' | 'done' | 'failed' | 'canceled'
   error?: string
 }
 
@@ -52,6 +52,16 @@ async function isFolder(api: DriveApi, parent: string, name: string): Promise<bo
 export function useUploads(onUploaded: () => void, askReplace: (name: string) => Promise<ReplaceChoice>) {
   const api = useApi()
   const [items, setItems] = useState<UploadItem[]>([])
+  const controllers = useRef(new Map<number, AbortController>())
+  const running = items.some((item) => item.status === 'running')
+
+  // Schliessen oder Neuladen des Tabs bricht laufende Uploads ab; der Browser fragt dann nach.
+  useEffect(() => {
+    if (!running) return
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [running])
 
   const update = useCallback((id: number, patch: Partial<UploadItem>) => {
     setItems((all) => all.map((item) => (item.id === id ? { ...item, ...patch } : item)))
@@ -63,11 +73,14 @@ export function useUploads(onUploaded: () => void, askReplace: (name: string) =>
         file,
         item: { id: nextUploadId++, name: file.name, loaded: 0, total: file.size, status: 'running' as const },
       }))
+      for (const { item } of queued) controllers.current.set(item.id, new AbortController())
       setItems((all) => [...queued.map((q) => q.item), ...all])
       const knownFolders = new Set(segmentsOf(parentPath).map((_, i, all) => all.slice(0, i + 1).join('/')))
       const listings = new Map<string, DriveEntry[]>()
       for (const { file, item } of queued) {
+        const signal = controllers.current.get(item.id)!.signal
         try {
+          signal.throwIfAborted()
           const folder = targetFolder(parentPath, file)
           await ensureFolder(api, folder, knownFolders)
           const siblings = listings.get(folder) ?? (await api.listFolder(folder))
@@ -84,12 +97,16 @@ export function useUploads(onUploaded: () => void, askReplace: (name: string) =>
             if (choice === 'replace') ifMatch = existing.rev
             else upload = new File([file], freeName(file.name, (n) => siblings.some((e) => e.name === n)), { type: file.type })
           }
-          const saved = await api.upload(folder, upload, (p) => update(item.id, { loaded: p.loadedBytes, total: p.totalBytes }), ifMatch)
+          const progress = (p: { loadedBytes: number; totalBytes: number }) => update(item.id, { loaded: p.loadedBytes, total: p.totalBytes })
+          const saved = await api.upload(folder, upload, progress, ifMatch, signal)
           listings.set(folder, [...siblings.filter((e) => e.id !== saved.id), saved])
           update(item.id, { status: 'done', loaded: file.size })
           onUploaded()
         } catch (error) {
-          update(item.id, { status: 'failed', error: errorMessage(error, 'Fehlgeschlagen') })
+          if (signal.aborted) update(item.id, { status: 'canceled' })
+          else update(item.id, { status: 'failed', error: errorMessage(error, 'Fehlgeschlagen') })
+        } finally {
+          controllers.current.delete(item.id)
         }
       }
     },
@@ -97,6 +114,8 @@ export function useUploads(onUploaded: () => void, askReplace: (name: string) =>
   )
 
   const clear = useCallback(() => setItems((all) => all.filter((item) => item.status === 'running')), [])
+  /** Bricht einen laufenden oder noch wartenden Upload ab; Fertiges bleibt. */
+  const cancel = useCallback((id: number) => controllers.current.get(id)?.abort(), [])
 
-  return { items, start, clear }
+  return { items, start, clear, cancel }
 }

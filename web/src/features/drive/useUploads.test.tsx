@@ -1,4 +1,4 @@
-import { act, renderHook } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { MockAdminApi } from '../../api/mock/MockAdminApi'
@@ -43,6 +43,26 @@ describe('useUploads', () => {
     vi.spyOn(drive, 'upload').mockRejectedValue(new ApiError('maintenance', 'Wartung'))
     await act(() => result.current.start([folderFile('neu.txt')], ''))
     expect(result.current.items[0]).toMatchObject({ status: 'failed', error: 'Wartung, bitte später erneut versuchen' })
+  })
+
+  it('cancels a running upload and one still waiting', async () => {
+    const { drive, result } = setup()
+    const upload = vi.spyOn(drive, 'upload').mockImplementation(
+      (_parent, _file, _progress, _ifMatch, signal) => new Promise((_, reject) => signal!.addEventListener('abort', () => reject(signal!.reason))),
+    )
+    let finished: Promise<void> = Promise.resolve()
+    act(() => {
+      finished = result.current.start([folderFile('a.txt'), folderFile('b.txt')], '')
+    })
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(1))
+    const [a, b] = result.current.items
+    act(() => {
+      result.current.cancel(b!.id)
+      result.current.cancel(a!.id)
+    })
+    await act(() => finished)
+    expect(result.current.items.map((i) => i.status)).toEqual(['canceled', 'canceled'])
+    expect(upload).toHaveBeenCalledTimes(1)
   })
 
   it('replaces an existing file with its rev after asking', async () => {

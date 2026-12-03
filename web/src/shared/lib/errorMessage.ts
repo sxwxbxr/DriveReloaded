@@ -1,10 +1,14 @@
-import { isApiError } from '../../api/types'
+import { isApiError, NetworkError } from '../../api/types'
 
 /**
  * Kurzer Text zu einem Fehler aus der API; `fallback`, wenn kein bekannter Code passt.
  * Texte nach Fehlercode, nie nach der Servermeldung (siehe CONTRIBUTING.md).
  */
 export function errorMessage(error: unknown, fallback: string): string {
+  if (error instanceof NetworkError) return 'Keine Verbindung zum Server'
+  // Der Browser meldet so ein abgebrochenes oder abgelaufenes Passkey-Fenster.
+  if (error instanceof DOMException && error.name === 'NotAllowedError') return 'Passkey abgebrochen'
+  if (isApiError(error, 'payload_too_large')) return 'Zu gross'
   if (isApiError(error, 'maintenance')) return 'Wartung, bitte später erneut versuchen'
   if (isApiError(error, 'conflict')) return 'Name bereits vorhanden'
   if (isApiError(error, 'invalid_input')) return 'Ungültiger Name'

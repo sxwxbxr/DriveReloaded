@@ -169,9 +169,10 @@ export class MockDriveApi implements DriveApi {
     })
   }
 
-  async upload(parentPath: string, file: File, onProgress?: (progress: UploadProgress) => void, ifMatch?: string) {
+  async upload(parentPath: string, file: File, onProgress?: (progress: UploadProgress) => void, ifMatch?: string, signal?: AbortSignal) {
     for (let step = 1; step <= UPLOAD_STEPS; step++) {
       await this.delay(this.latencyMs)
+      signal?.throwIfAborted()
       onProgress?.({ loadedBytes: Math.round((file.size * step) / UPLOAD_STEPS), totalBytes: file.size })
     }
     const existing = this.childrenOf(parentPath).find((e) => e.name === file.name && !e.isDir)

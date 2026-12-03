@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { NetworkError } from '../types'
 import { HttpDriveApi } from './HttpDriveApi'
 
 function respond(status: number, body?: unknown) {
@@ -38,6 +39,13 @@ describe('HttpDriveApi', () => {
   it('turns the error body into an ApiError by code', async () => {
     respond(409, { error: { code: 'conflict', message: 'existiert' } })
     await expect(api.createFolder('', 'Belege')).rejects.toMatchObject({ code: 'conflict' })
+  })
+
+  it('reports a missing connection as NetworkError and a bare 413 as payload_too_large', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+    await expect(api.listRecent()).rejects.toBeInstanceOf(NetworkError)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('Payload Too Large', { status: 413 })))
+    await expect(api.listRecent()).rejects.toMatchObject({ code: 'payload_too_large' })
   })
 
   it('treats a body without error code as internal', async () => {

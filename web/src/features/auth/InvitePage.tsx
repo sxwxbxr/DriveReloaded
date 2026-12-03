@@ -1,3 +1,4 @@
+import { errorMessage } from '../../shared/lib/errorMessage'
 import { useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { isApiError } from '../../api/types'
@@ -35,7 +36,7 @@ export function InvitePage() {
             ? 'Name ungültig'
             : isApiError(e, 'unauthorized')
               ? 'Passkey nicht angelegt'
-              : 'Konto konnte nicht angelegt werden',
+              : errorMessage(e, 'Konto konnte nicht angelegt werden'),
       )
       setBusy(false)
     }
