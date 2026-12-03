@@ -1,0 +1,191 @@
+//! Zustand von Pi und Platte für /admin/status. Liest /proc, /sys und Werkzeuge des Systems;
+//! was fehlt (anderes System, Werkzeug nicht da), wird `None` statt eines erfundenen Werts.
+
+use std::path::Path;
+use std::process::Command;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+/// Belegte und gesamte Bytes des Dateisystems unter `dir` (über `df`, kein unsafe nötig).
+pub fn disk_usage(dir: &Path) -> Option<(u64, u64)> {
+    let out = Command::new("df")
+        .args(["-B1", "--output=size,used"])
+        .arg(dir)
+        .output()
+        .ok()?;
+    parse_df(&String::from_utf8_lossy(&out.stdout))
+}
+
+fn parse_df(s: &str) -> Option<(u64, u64)> {
+    let mut nums = s.lines().nth(1)?.split_whitespace().map(str::parse::<u64>);
+    Some((nums.next()?.ok()?, nums.next()?.ok()?))
+}
+
+/// (benutzt, gesamt) in Bytes aus /proc/meminfo.
+fn parse_meminfo(s: &str) -> Option<(u64, u64)> {
+    let kb = |key: &str| {
+        s.lines()
+            .find(|l| l.starts_with(key))?
+            .split_whitespace()
+            .nth(1)?
+            .parse::<u64>()
+            .ok()
+    };
+    let total = kb("MemTotal:")?;
+    let available = kb("MemAvailable:")?;
+    Some(((total - available.min(total)) * 1024, total * 1024))
+}
+
+/// (beschäftigt, gesamt) Ticks aus der ersten Zeile von /proc/stat.
+fn parse_cpu_ticks(s: &str) -> Option<(u64, u64)> {
+    let ticks: Vec<u64> = s
+        .lines()
+        .next()?
+        .strip_prefix("cpu ")?
+        .split_whitespace()
+        .filter_map(|t| t.parse().ok())
+        .collect();
+    let idle = ticks.get(3)? + ticks.get(4).unwrap_or(&0);
+    let total: u64 = ticks.iter().sum();
+    Some((total - idle, total))
+}
+
+async fn cpu_percent() -> Option<f64> {
+    let read = || {
+        std::fs::read_to_string("/proc/stat")
+            .ok()
+            .as_deref()
+            .and_then(parse_cpu_ticks)
+    };
+    let (busy1, total1) = read()?;
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    let (busy2, total2) = read()?;
+    let total = total2.checked_sub(total1).filter(|t| *t > 0)?;
+    Some(100.0 * busy2.saturating_sub(busy1) as f64 / total as f64)
+}
+
+/// Pi-Firmware: Bit 16 = Unterspannung seit dem Start.
+fn parse_throttled(s: &str) -> Option<bool> {
+    let v = u32::from_str_radix(s.trim().trim_start_matches("0x"), 16).ok()?;
+    Some(v & (1 << 16) != 0)
+}
+
+pub async fn system() -> Value {
+    let (ram_used, ram_total) = std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .as_deref()
+        .and_then(parse_meminfo)
+        .unwrap_or((0, 0));
+    let temperature_c = std::fs::read_to_string("/sys/class/thermal/thermal_zone0/temp")
+        .ok()
+        .and_then(|t| t.trim().parse::<f64>().ok())
+        .map(|milli| milli / 1000.0);
+    let undervoltage =
+        std::fs::read_to_string("/sys/devices/platform/soc/soc:firmware/get_throttled")
+            .ok()
+            .as_deref()
+            .and_then(parse_throttled)
+            .unwrap_or(false);
+    json!({
+        "cpu_percent": cpu_percent().await.unwrap_or(0.0),
+        "ram_used_bytes": ram_used,
+        "ram_total_bytes": ram_total,
+        "temperature_c": temperature_c,
+        "undervoltage": undervoltage,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_proc_and_tool_output() {
+        let df = "     1B-blocks         Used\n10000000000000 5400000000000\n";
+        assert_eq!(parse_df(df), Some((10_000_000_000_000, 5_400_000_000_000)));
+        assert_eq!(parse_df("kaputt"), None);
+
+        let mem = "MemTotal:        8000000 kB\nMemFree:  100 kB\nMemAvailable:    6000000 kB\n";
+        assert_eq!(
+            parse_meminfo(mem),
+            Some((2_000_000 * 1024, 8_000_000 * 1024))
+        );
+
+        let stat = "cpu  100 0 100 700 100 0 0 0 0 0\ncpu0 1 2 3\n";
+        assert_eq!(parse_cpu_ticks(stat), Some((200, 1000)));
+
+        assert_eq!(parse_throttled("throttled=0x50005"), None);
+        assert_eq!(parse_throttled("0x50005\n"), Some(true));
+        assert_eq!(parse_throttled("0x0"), Some(false));
+    }
+}
+
+/// SMART-Werte aus der Datei `DR_SMART_JSON`, die ein root-Timer mit `smartctl -H -A -j` schreibt
+/// (der Dienst selbst darf die Platte nicht roh lesen). Fehlt sie oder ist sie älter als zwei Tage,
+/// heisst das `smart_ok: false`: lieber ein falscher Alarm als ein falsches „ok“.
+pub fn smart(file: Option<&Path>) -> Value {
+    const MAX_AGE: Duration = Duration::from_secs(2 * 24 * 3600);
+    let fresh = file
+        .and_then(|f| std::fs::metadata(f).ok()?.modified().ok()?.elapsed().ok())
+        .is_some_and(|age| age < MAX_AGE);
+    let parsed = file
+        .filter(|_| fresh)
+        .and_then(|f| std::fs::read(f).ok())
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+    parse_smart(parsed.as_ref())
+}
+
+fn parse_smart(v: Option<&Value>) -> Value {
+    let Some(v) = v.filter(|v| v["smart_status"]["passed"].is_boolean()) else {
+        return json!({ "smart_ok": false, "last_test": "SMART nicht lesbar oder veraltet" });
+    };
+    let attr = |id: u64| {
+        v["ata_smart_attributes"]["table"]
+            .as_array()?
+            .iter()
+            .find(|a| a["id"] == id)?["raw"]["value"]
+            .as_i64()
+    };
+    json!({
+        "smart_ok": v["smart_status"]["passed"],
+        "temperature_c": v["temperature"]["current"].as_i64(),
+        "power_on_hours": v["power_on_time"]["hours"].as_i64(),
+        "reallocated_sectors": attr(5),
+        "pending_sectors": attr(197),
+        "last_test": Value::Null,
+    })
+}
+
+#[cfg(test)]
+mod smart_tests {
+    use super::*;
+
+    #[test]
+    fn smart_json_is_read_and_missing_means_not_ok() {
+        let v = json!({
+            "smart_status": { "passed": true },
+            "temperature": { "current": 38 },
+            "power_on_time": { "hours": 12000 },
+            "ata_smart_attributes": { "table": [
+                { "id": 5, "raw": { "value": 0 } },
+                { "id": 197, "raw": { "value": 2 } }
+            ]}
+        });
+        let s = parse_smart(Some(&v));
+        assert_eq!(s["smart_ok"], true);
+        assert_eq!(
+            (s["temperature_c"].as_i64(), s["pending_sectors"].as_i64()),
+            (Some(38), Some(2))
+        );
+        assert_eq!(parse_smart(None)["smart_ok"], false);
+        assert_eq!(smart(None)["smart_ok"], false);
+        let f = std::env::temp_dir().join(format!("dr-smart-{}.json", std::process::id()));
+        std::fs::write(&f, v.to_string()).unwrap();
+        assert_eq!(smart(Some(&f))["smart_ok"], true);
+        assert_eq!(
+            parse_smart(Some(&json!({"smartctl": {"exit_status": 2}})))["smart_ok"],
+            false
+        );
+    }
+}

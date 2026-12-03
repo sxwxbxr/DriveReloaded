@@ -19,6 +19,8 @@ pub struct Entry {
     pub rev: String,
     /// Bei Ordnern `None`.
     pub mime: Option<String>,
+    /// BLAKE3 (Hex); setzt der Store, wenn bekannt und zur aktuellen rev passend.
+    pub blake3: Option<String>,
 }
 
 /// Eintrag aus den Metadaten der Datei; `id` und `path` bleiben leer.
@@ -44,6 +46,7 @@ pub fn entry(path: &Path, name: String) -> io::Result<Entry> {
         // shortcut: rev aus mtime (ns) und Grösse statt Inhalts-Hash; reicht, weil jedes Schreiben eine neue Datei per rename einsetzt
         rev: format!("{:x}-{size:x}", since_epoch.as_nanos()),
         mime,
+        blake3: None,
         name,
     })
 }
@@ -87,6 +90,44 @@ pub fn list(dir: &Path) -> io::Result<Vec<Entry>> {
             .cmp(&a.is_dir)
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
+    Ok(out)
+}
+
+/// Alle Dateien und Ordner unter `root` als (relativer Pfad mit `/`, Name, ist Ordner).
+/// Ordner kommen vor ihrem Inhalt. Symlinks werden übersprungen, damit nichts ausserhalb der Ablage auftaucht.
+// shortcut: läuft bei jeder Suche über die ganze Ablage; reicht für einige zehntausend Dateien, danach Index in SQLite
+/// `strict`: jeder Lesefehler wird zum Fehler (für den Vollstand, aus dem Clients Löschungen ableiten).
+/// Sonst werden nicht lesbare Unterordner und Einträge übersprungen (für Suche und Zuletzt).
+pub fn walk(root: &Path, strict: bool) -> io::Result<Vec<(String, String, bool)>> {
+    let mut out = Vec::new();
+    let mut stack = vec![(root.to_path_buf(), String::new())];
+    while let Some((dir, rel)) = stack.pop() {
+        let items = match std::fs::read_dir(&dir) {
+            Ok(items) => items,
+            // ein nicht lesbarer Unterordner (z. B. fremde Rechte über Samba) soll nicht die ganze Suche kippen
+            Err(_) if !strict && !rel.is_empty() => continue,
+            Err(e) => return Err(e),
+        };
+        for item in items {
+            let (item, kind) = match item.and_then(|i| i.file_type().map(|k| (i, k))) {
+                Ok(found) => found,
+                Err(e) if strict => return Err(e),
+                Err(_) => continue,
+            };
+            let name = item.file_name().to_string_lossy().into_owned();
+            let child = if rel.is_empty() {
+                name.clone()
+            } else {
+                format!("{rel}/{name}")
+            };
+            if kind.is_dir() {
+                out.push((child.clone(), name, true));
+                stack.push((item.path(), child));
+            } else if kind.is_file() {
+                out.push((child, name, false));
+            }
+        }
+    }
     Ok(out)
 }
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import type { Account } from '../../api/types'
-import { ADMIN_ROUTE } from '../../app/routes'
+import { ACCESS_ROUTE, ADMIN_ROUTE, MY_SHARES_ROUTE } from '../../app/routes'
 import { Icon } from '../../shared/ui/Icon'
 import { Menu } from '../../shared/ui/Menu'
 import type { Point } from '../../shared/ui/menuPosition'
@@ -15,6 +15,7 @@ export const SEARCH_DELAY_MS = 300
 
 export function Header({ account, onLogout }: { account: Account | null; onLogout: () => void }) {
   const [accountMenu, setAccountMenu] = useState<Point | null>(null)
+  const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const query = params.get(SEARCH_PARAM) ?? ''
   const [text, setText] = useState(query)
@@ -73,7 +74,11 @@ export function Header({ account, onLogout }: { account: Account | null; onLogou
             anchor={accountMenu}
             label="Konto"
             onClose={() => setAccountMenu(null)}
-            items={[{ label: 'Abmelden', icon: 'logout', onSelect: onLogout }]}
+            items={[
+              { label: 'Von mir geteilt', icon: 'shared', onSelect: () => navigate(MY_SHARES_ROUTE) },
+              { label: 'Zugänge für KI und Geräte', icon: 'key', onSelect: () => navigate(ACCESS_ROUTE) },
+              { label: 'Abmelden', icon: 'logout', onSelect: onLogout },
+            ]}
           />
         )}
       </div>

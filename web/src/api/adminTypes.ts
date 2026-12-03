@@ -94,6 +94,11 @@ export interface NewInvite {
   validHours: number
 }
 
+export type LibraryPermission = Wire['Scope']
+export type AdminLibrary = Wire['AdminLibrary']
+export type LibraryMember = AdminLibrary['members'][number]
+export type AdminUser = paths['/admin/users']['get']['responses'][200]['content']['application/json'][number]
+
 export interface Session {
   id: string
   user: string
