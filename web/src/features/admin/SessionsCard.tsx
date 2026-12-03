@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { SessionKind } from '../../api/adminTypes'
 import { useAdminApi } from '../../app/AdminApiContext'
 import { formatModified, formatTime } from '../../shared/lib/format'
@@ -11,14 +12,17 @@ const KIND_LABELS: Record<SessionKind, string> = { web: 'Web', webdav: 'WebDAV',
 export function SessionsCard() {
   const api = useAdminApi()
   const [loaded, reload] = useLoad(() => api.sessions(), 'sessions')
+  const [failed, setFailed] = useState(false)
 
   const end = async (id: string) => {
-    await api.endSession(id).catch(() => undefined)
+    setFailed(false)
+    await api.endSession(id).catch(() => setFailed(true))
     reload()
   }
 
   return (
     <Card title="Verbunden" wide>
+      {failed && <p role="alert">Sitzung konnte nicht beendet werden</p>}
       {loaded.status === 'ready' && (
         <div className={styles.scroller}>
           <table className={styles.table}>

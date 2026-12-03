@@ -1,5 +1,5 @@
 import type { AdminStatus } from '../../api/adminTypes'
-import { formatBytes, formatCount, formatDuration, formatPercent } from '../../shared/lib/format'
+import { formatBytes, formatCount, formatDuration, formatPercent, formatRate } from '../../shared/lib/format'
 import { Badge, Card, Facts } from '../../shared/ui/Card'
 import { Icon } from '../../shared/ui/Icon'
 import styles from './AdminPage.module.css'
@@ -49,7 +49,7 @@ export function SpaceCard({ disk }: { disk: AdminStatus['disk'] }) {
 }
 
 export function UptimeCard({ status }: { status: AdminStatus }) {
-  const availability = status.availability7d === null ? '–' : `${(status.availability7d * 100).toFixed(1).replace('.', ',')} %`
+  const availability = status.availability7d === null ? '–' : formatRate(status.availability7d, 1)
   return (
     <Card title="Laufzeit">
       <Facts
