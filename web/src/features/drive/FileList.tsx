@@ -2,7 +2,7 @@ import type { DriveEntry, EntryId } from '../../api/types'
 import { formatBytes, formatModified } from '../../shared/lib/format'
 import { IconButton } from '../../shared/ui/IconButton'
 import { EntryIcon } from './EntryIcon'
-import { belowElement, contextMenuPoint, entryKeyDown, type EntryHandlers } from './entryEvents'
+import { belowElement, contextMenuPoint, entryClick, entryKeyDown, type EntryHandlers } from './entryEvents'
 import styles from './FileList.module.css'
 
 interface FileListProps extends EntryHandlers {
@@ -40,7 +40,7 @@ export function FileList({ entries, selectedId, hasActions, ...handlers }: FileL
                 <button
                   type="button"
                   className={styles.name}
-                  onClick={() => handlers.onSelect(entry)}
+                  onClick={() => entryClick(entry, handlers)}
                   onDoubleClick={() => handlers.onOpen(entry)}
                   onKeyDown={(event) => entryKeyDown(event, entry, handlers)}
                 >

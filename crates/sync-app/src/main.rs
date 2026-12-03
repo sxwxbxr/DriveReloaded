@@ -1,23 +1,22 @@
-//! Sync-Client für Windows und macOS.
-//!
-//! `drivereloaded-sync-app einrichten <server> <ordner> [gerätename]` speichert
-//! die Einstellungen und liest das Geräte-Token von der Standardeingabe, damit
-//! es nicht im Verlauf der Kommandozeile landet. Ohne Argumente läuft der Abgleich.
+//! Sync-Client für Windows und macOS: Tray-Symbol, Einstellungsfenster und
+//! Abgleich im Hintergrund.
+
+// Kein Konsolenfenster neben dem Tray-Symbol.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+// Unter Linux wird nur die plattformunabhängige Logik übersetzt und getestet.
+#![cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 
 mod config;
-// Nur das Tray nutzt die Anzeige; unter Linux wird sie bloss getestet.
-#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+mod settings_page;
+#[cfg(any(windows, target_os = "macos"))]
+mod settings_window;
 mod status_view;
 mod token;
 #[cfg(any(windows, target_os = "macos"))]
 mod tray;
 
 use std::error::Error;
-use std::io::BufRead;
-use std::path::PathBuf;
 use std::process::ExitCode;
-#[cfg(not(any(windows, target_os = "macos")))]
-use std::sync::mpsc;
 
 use config::{AppDir, Config};
 use drivereloaded_sync_agent::{AgentHandle, AgentOptions, Status};
@@ -28,74 +27,37 @@ type AppResult<T> = Result<T, Box<dyn Error>>;
 
 fn main() -> ExitCode {
     tracing_subscriber::fmt().init();
-    if !cfg!(any(windows, target_os = "macos")) {
-        eprintln!("Der Sync-Client läuft nur unter Windows und macOS.");
-        return ExitCode::FAILURE;
-    }
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let result = match args.first().map(String::as_str) {
-        None => run(),
-        Some("einrichten") => set_up(&args[1..]),
-        Some(_) => Err(usage().into()),
-    };
-    match result {
+    match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("{error}");
+            report(&error.to_string());
             ExitCode::FAILURE
         }
     }
 }
 
-fn usage() -> &'static str {
-    "Aufruf: drivereloaded-sync-app [einrichten <server> <ordner> [gerätename]]"
-}
-
-fn set_up(args: &[String]) -> AppResult<()> {
-    let [server_url, sync_root, rest @ ..] = args else {
-        return Err(usage().into());
-    };
-    let device_name = match rest {
-        [] => default_device_name(),
-        [name] => name.clone(),
-        _ => return Err(usage().into()),
-    };
-    let config = Config {
-        server_url: server_url.trim_end_matches('/').to_owned(),
-        sync_root: PathBuf::from(sync_root),
-        device_name,
-    };
-    eprintln!("Geräte-Token eingeben:");
-    let mut token = String::new();
-    std::io::stdin().lock().read_line(&mut token)?;
-    let token = token.trim();
-    if token.is_empty() {
-        return Err("Kein Token eingegeben.".into());
-    }
-    AppDir::locate()?.save(&config)?;
-    token::store(&config.server_url, token)?;
-    eprintln!("Eingerichtet. Ohne Argumente starten, um abzugleichen.");
-    Ok(())
-}
-
+#[cfg(any(windows, target_os = "macos"))]
 fn run() -> AppResult<()> {
-    let app = AppDir::locate()?;
-    let config = app
-        .load()?
-        .ok_or("Noch nicht eingerichtet: drivereloaded-sync-app einrichten <server> <ordner>")?;
-    #[cfg(any(windows, target_os = "macos"))]
-    return tray::run(app, config);
-    #[cfg(not(any(windows, target_os = "macos")))]
-    {
-        let (statuses, inbox) = mpsc::channel();
-        let _agent = start_agent(&app, &config, move |status| {
-            let _ = statuses.send(status);
-        })?;
-        for status in inbox {
-            tracing::info!(?status);
-        }
-        Ok(())
-    }
+    tray::run(AppDir::locate()?)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn run() -> AppResult<()> {
+    Err("Der Sync-Client läuft nur unter Windows und macOS.".into())
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn report(message: &str) {
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Error)
+        .set_title("DriveReloaded")
+        .set_description(message)
+        .show();
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn report(message: &str) {
+    eprintln!("{message}");
 }
 
 /// Startet den Abgleich im Hintergrund; `on_status` meldet jeden Zustand.
