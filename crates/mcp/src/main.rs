@@ -1,13 +1,14 @@
 use drivereloaded_mcp::api::HttpDriveApi;
 use drivereloaded_mcp::config::Config;
 use drivereloaded_mcp::policy::Policy;
+use drivereloaded_mcp::remote::{self, Remote};
 use drivereloaded_mcp::tools::DriveTools;
 use rmcp::ServiceExt;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // stdout gehört dem MCP-Protokoll, Logs gehen nach stderr.
+    // Bei stdio gehört stdout dem MCP-Protokoll, Logs gehen deshalb immer nach stderr.
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::from_default_env())
         .with_writer(std::io::stderr)
@@ -15,14 +16,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let config = Config::from_env()?;
-    tracing::info!(url = %config.api_url, scope = ?config.scope, "DriveReloaded-MCP startet über stdio");
+    let policy = Policy::new(config.scope, config.vault_folders);
+    let api = HttpDriveApi::new(&config.api_url, config.api_token)?;
 
-    let api = HttpDriveApi::new(config.api_url, config.api_token)?;
-    let tools = DriveTools::new(api, Policy::new(config.scope, config.vault_folders));
-    tools
-        .serve(rmcp::transport::stdio())
-        .await?
-        .waiting()
-        .await?;
+    let Some(bind) = config.bind else {
+        tracing::info!(url = %config.api_url, scope = ?config.scope, "DriveReloaded-MCP startet über stdio");
+        let tools = DriveTools::new(api, policy);
+        tools
+            .serve(rmcp::transport::stdio())
+            .await?
+            .waiting()
+            .await?;
+        return Ok(());
+    };
+
+    let app = remote::router(Remote {
+        api,
+        policy,
+        allowed_hosts: remote::allowed_hosts(config.public_host),
+    });
+    let listener = tokio::net::TcpListener::bind(&bind).await?;
+    tracing::info!(url = %config.api_url, scope = ?config.scope, "DriveReloaded-MCP hört auf http://{bind}/mcp");
+    axum::serve(listener, app).await?;
     Ok(())
 }

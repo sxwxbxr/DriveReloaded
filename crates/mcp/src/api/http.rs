@@ -36,6 +36,27 @@ impl HttpDriveApi {
         })
     }
 
+    /// Derselbe Server mit dem Token eines anderen Nutzers; teilt den Verbindungs-Pool.
+    pub fn with_token(&self, token: impl Into<String>) -> Self {
+        Self {
+            token: Some(token.into()),
+            ..self.clone()
+        }
+    }
+
+    /// Prüft das Token mit `GET /me`, bevor eine Fernsitzung es benutzen darf. Nur Tokens der
+    /// Art `mcp`: nur für sie sperrt der Server den Tresor, Geräte-Tokens und Sitzungen nicht.
+    pub async fn check_token(&self) -> ApiResult<()> {
+        let me: serde_json::Value = self.json(self.get("/me")).await?;
+        if me["auth"] != "mcp" {
+            return Err(ApiError::new(
+                ErrorKind::Unauthorized,
+                "nur Tokens der Art mcp",
+            ));
+        }
+        Ok(())
+    }
+
     fn get(&self, endpoint: &str) -> RequestBuilder {
         self.request(Method::GET, endpoint)
     }
