@@ -121,7 +121,13 @@ type ApiResult<T> = Result<T, ApiError>;
 
 #[tokio::main]
 async fn main() -> io::Result<()> {
-    tracing_subscriber::fmt::init();
+    // Ohne RUST_LOG gilt info: sonst fehlt die Admin-Einladung im Journal (env-filter allein startet bei error).
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
 
     let data_dir = PathBuf::from(std::env::var("DR_DATA_DIR").unwrap_or_else(|_| "data".into()));
     let bind = std::env::var("DR_BIND").unwrap_or_else(|_| "127.0.0.1:8080".into());
