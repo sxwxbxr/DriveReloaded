@@ -52,7 +52,7 @@ paths:
     get:
       x-status: implemented
       summary: Ordnerinhalt, Ordner zuerst, dann Name
-      description: "Heute ohne id/rev/mime/vault; diese Felder kommen (planned)."
+      description: "Heute ohne vault; das Feld kommt mit den Tresoren."
       parameters: [{ $ref: "#/components/parameters/Path" }]
       responses:
         "200":
@@ -65,8 +65,9 @@ paths:
       x-status: implemented
       summary: Datei schreiben (bis 100 MB am Stück), alte Fassung wird Version
       description: |
-        Ohne `if_match` heute: anlegen oder überschreiben. Ab Einführung der rev (planned):
-        ohne `if_match` nur Neuanlage (409 `conflict`, wenn vorhanden), mit `if_match` Überschreiben.
+        Mit `if_match` nur Überschreiben genau dieser Fassung (sonst 412). Ohne `if_match` heute
+        noch Anlegen oder Überschreiben; ein Überschreiben ohne `if_match` trägt den Header
+        `Deprecation: true`. Angekündigt (planned): ohne `if_match` nur Neuanlage, sonst 409 `conflict`.
         Grosse Dateien kommen später über tus (/uploads).
       parameters:
         - $ref: "#/components/parameters/Path"
@@ -76,9 +77,8 @@ paths:
         content:
           application/octet-stream: { schema: { type: string, format: binary } }
       responses:
-        "204": { description: "Geschrieben (heute)" }
         "200":
-          description: "Geschrieben, neuer Stand (planned, ersetzt 204)"
+          description: "Geschrieben, neuer Stand"
           content:
             application/json: { schema: { $ref: "#/components/schemas/Entry" } }
         default: { $ref: "#/components/responses/Error" }
@@ -111,7 +111,7 @@ paths:
 
   /files/meta:
     get:
-      x-status: planned
+      x-status: implemented
       summary: Metadaten eines Eintrags
       parameters: [{ $ref: "#/components/parameters/Path" }]
       responses:
@@ -565,7 +565,7 @@ components:
       in: query
       required: false
       schema: { type: string }
-      description: Erwartete rev; bei Abweichung 412 `precondition_failed`. (planned)
+      description: Erwartete rev; bei Abweichung 412 `precondition_failed`.
 
   responses:
     Error:
@@ -602,16 +602,16 @@ components:
 
     Entry:
       type: object
-      required: [name, is_dir, size, modified]
+      required: [id, path, name, is_dir, size, modified, rev, mime]
       properties:
-        id: { type: string, description: "Stabil über Umbenennen/Verschieben. (planned)" }
-        path: { type: string, description: "(planned)" }
+        id: { type: string, description: "Stabil über Überschreiben, Umbenennen und Verschieben. Nach Papierkorb und Wiederherstellen neu." }
+        path: { type: string }
         name: { type: string }
         is_dir: { type: boolean }
         size: { type: integer, description: "0 bei Ordnern" }
         modified: { type: integer }
-        rev: { type: string, description: "(planned)" }
-        mime: { type: [string, "null"], description: "null bei Ordnern. (planned)" }
+        rev: { type: string, description: "Undurchsichtig; neu bei jeder Inhaltsänderung" }
+        mime: { type: [string, "null"], description: "null bei Ordnern" }
         vault: { type: boolean, description: "Liegt im Tresor. (planned)" }
     TrashEntry:
       type: object

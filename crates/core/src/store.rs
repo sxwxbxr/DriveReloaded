@@ -46,6 +46,56 @@ fn db_err(e: rusqlite::Error) -> io::Error {
     io::Error::other(e)
 }
 
+/// `if_match` passt nicht zum aktuellen Stand. Steckt in einem `io::Error`, der Server erkennt es per
+/// [`is_precondition_failed`] und antwortet mit 412.
+#[derive(Debug)]
+pub struct PreconditionFailed;
+
+impl std::fmt::Display for PreconditionFailed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Eintrag wurde inzwischen geändert (rev passt nicht)")
+    }
+}
+
+impl std::error::Error for PreconditionFailed {}
+
+pub fn is_precondition_failed(e: &io::Error) -> bool {
+    e.get_ref()
+        .is_some_and(|inner| inner.is::<PreconditionFailed>())
+}
+
+/// Prüft `if_match` gegen den aktuellen Stand von `abs`; fehlt die Datei, passt keine rev.
+fn check_rev(abs: &Path, if_match: Option<&str>) -> io::Result<()> {
+    let Some(expected) = if_match else {
+        return Ok(());
+    };
+    let current = fs::entry(abs, String::new()).ok().map(|e| e.rev);
+    if current.as_deref() == Some(expected) {
+        Ok(())
+    } else {
+        Err(io::Error::other(PreconditionFailed))
+    }
+}
+
+/// Stabile id zu einem Pfad, beim ersten Sehen vergeben (auch für Dateien, die über Samba kamen).
+fn id_for(db: &Connection, path: &str) -> io::Result<String> {
+    db.execute("INSERT OR IGNORE INTO ids (path) VALUES (?1)", [path])
+        .map_err(db_err)?;
+    db.query_row("SELECT id FROM ids WHERE path = ?1", [path], |r| {
+        r.get::<_, i64>(0)
+    })
+    .map(|id| id.to_string())
+    .map_err(db_err)
+}
+
+fn join_rel(parent: &str, name: &str) -> String {
+    if parent.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{parent}/{name}")
+    }
+}
+
 impl Store {
     /// `data_dir/files` hält die Nutzerdateien als normale Dateien, `data_dir/meta` Papierkorb, Versionen und Datenbank.
     pub fn open(data_dir: &Path) -> io::Result<Self> {
@@ -66,7 +116,8 @@ impl Store {
             "PRAGMA journal_mode=WAL;
              CREATE TABLE IF NOT EXISTS trash (id INTEGER PRIMARY KEY, path TEXT NOT NULL, is_dir INTEGER NOT NULL, deleted_at INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS versions (id INTEGER PRIMARY KEY, path TEXT NOT NULL, size INTEGER NOT NULL, created_at INTEGER NOT NULL);
-             CREATE INDEX IF NOT EXISTS versions_path ON versions(path);",
+             CREATE INDEX IF NOT EXISTS versions_path ON versions(path);
+             CREATE TABLE IF NOT EXISTS ids (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE);",
         )
         .map_err(db_err)?;
         Ok(Self {
@@ -95,8 +146,35 @@ impl Store {
             .replace('\\', "/")
     }
 
+    /// Ordnerinhalt mit id und path je Eintrag.
+    pub fn list(&self, rel: &str) -> io::Result<Vec<fs::Entry>> {
+        let dir = fs::resolve(&self.files, rel)?;
+        let base = self.rel_of(&dir);
+        let mut entries = fs::list(&dir)?;
+        let mut db = self.lock()?;
+        // eine Transaktion für alle ids: sonst ein fsync je Eintrag beim ersten Öffnen grosser Ordner
+        let tx = db.transaction().map_err(db_err)?;
+        for e in &mut entries {
+            e.path = join_rel(&base, &e.name);
+            e.id = id_for(&tx, &e.path)?;
+        }
+        tx.commit().map_err(db_err)?;
+        Ok(entries)
+    }
+
+    /// Ein einzelner Eintrag mit id und path.
+    pub fn entry(&self, rel: &str) -> io::Result<fs::Entry> {
+        let abs = fs::resolve(&self.files, rel)?;
+        let path = self.rel_of(&abs);
+        let name = path.rsplit('/').next().unwrap_or_default().to_owned();
+        let mut e = fs::entry(&abs, name)?;
+        e.id = id_for(&*self.lock()?, &path)?;
+        e.path = path;
+        Ok(e)
+    }
+
     /// Verschiebt eine Datei oder einen Ordner in den Papierkorb.
-    pub fn trash(&self, rel: &str) -> io::Result<TrashEntry> {
+    pub fn trash(&self, rel: &str, if_match: Option<&str>) -> io::Result<TrashEntry> {
         let abs = fs::resolve(&self.files, rel)?;
         let path = self.rel_of(&abs);
         if path.is_empty() {
@@ -108,6 +186,7 @@ impl Store {
         let is_dir = abs.is_dir();
         let deleted_at = now();
         let db = self.lock()?;
+        check_rev(&abs, if_match)?;
         db.execute(
             "INSERT INTO trash (path, is_dir, deleted_at) VALUES (?1, ?2, ?3)",
             params![path, is_dir, deleted_at],
@@ -119,6 +198,13 @@ impl Store {
             let _ = db.execute("DELETE FROM trash WHERE id = ?1", [id]);
             return Err(e);
         }
+        // shortcut: ids des Gelöschten verfallen, Wiederherstellen vergibt neue; mit move die ids mitwandern lassen
+        db.execute(
+            // substr statt LIKE: `_` und `%` in Namen wären sonst Platzhalter
+            "DELETE FROM ids WHERE path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || '/'",
+            [&path],
+        )
+        .map_err(db_err)?;
         Ok(TrashEntry {
             id,
             path,
@@ -166,7 +252,8 @@ impl Store {
     }
 
     /// Schreibt eine Datei. Eine bestehende Fassung wandert vorher in die Versionen.
-    pub fn write(&self, rel: &str, data: &[u8]) -> io::Result<()> {
+    /// Mit `if_match` nur, wenn die aktuelle Fassung diese rev hat. Gibt den neuen Stand zurück.
+    pub fn write(&self, rel: &str, data: &[u8], if_match: Option<&str>) -> io::Result<fs::Entry> {
         let (parent_rel, name) = rel
             .trim_end_matches('/')
             .rsplit_once('/')
@@ -199,11 +286,17 @@ impl Store {
         // gleichzeitige Schreiber nacheinander, jede überschriebene Fassung landet in den Versionen.
         // Das Schreiben der Daten oben läuft bewusst ohne Sperre, sonst blockiert ein grosser Upload alle.
         let db = self.lock()?;
-        let result = self.commit_write(&db, &tmp, &target);
-        if result.is_err() {
+        let result =
+            check_rev(&target, if_match).and_then(|()| self.commit_write(&db, &tmp, &target));
+        if let Err(e) = result {
             let _ = std::fs::remove_file(&tmp);
+            return Err(e);
         }
-        result
+        let path = self.rel_of(&target);
+        let mut e = fs::entry(&target, name.to_owned())?;
+        e.id = id_for(&db, &path)?;
+        e.path = path;
+        Ok(e)
     }
 
     /// Setzt `tmp` als `target` ein; eine bestehende Fassung wird vorher Version. Aufrufer hält die DB-Sperre.
@@ -274,11 +367,11 @@ mod tests {
     #[test]
     fn trash_and_restore_roundtrip() {
         let s = store("trash");
-        s.write("a.txt", b"eins").unwrap();
+        s.write("a.txt", b"eins", None).unwrap();
         std::fs::create_dir(s.files.join("Ordner")).unwrap();
-        s.write("Ordner/b.txt", b"zwei").unwrap();
+        s.write("Ordner/b.txt", b"zwei", None).unwrap();
 
-        let e = s.trash("Ordner").unwrap();
+        let e = s.trash("Ordner", None).unwrap();
         assert!(!s.files.join("Ordner").exists());
         assert_eq!(s.list_trash().unwrap()[0].path, "Ordner");
 
@@ -292,11 +385,11 @@ mod tests {
         assert!(s.list_trash().unwrap().is_empty());
 
         assert_eq!(
-            s.trash("").unwrap_err().kind(),
+            s.trash("", None).unwrap_err().kind(),
             io::ErrorKind::PermissionDenied
         );
         assert_eq!(
-            s.trash("../x").unwrap_err().kind(),
+            s.trash("../x", None).unwrap_err().kind(),
             io::ErrorKind::PermissionDenied
         );
     }
@@ -304,8 +397,8 @@ mod tests {
     #[test]
     fn overwrite_keeps_old_version() {
         let s = store("versions");
-        s.write("notiz.txt", b"alt").unwrap();
-        s.write("notiz.txt", b"neu").unwrap();
+        s.write("notiz.txt", b"alt", None).unwrap();
+        s.write("notiz.txt", b"neu", None).unwrap();
         assert_eq!(std::fs::read(s.files.join("notiz.txt")).unwrap(), b"neu");
         let v = s.versions("notiz.txt").unwrap();
         assert_eq!(v.len(), 1);
@@ -314,11 +407,11 @@ mod tests {
             b"alt"
         );
         assert_eq!(
-            s.write("../ausbruch.txt", b"x").unwrap_err().kind(),
+            s.write("../ausbruch.txt", b"x", None).unwrap_err().kind(),
             io::ErrorKind::PermissionDenied
         );
         assert_eq!(
-            s.write("..\\ausbruch.txt", b"x").unwrap_err().kind(),
+            s.write("..\\ausbruch.txt", b"x", None).unwrap_err().kind(),
             io::ErrorKind::InvalidInput
         );
     }
@@ -326,8 +419,8 @@ mod tests {
     #[test]
     fn user_file_named_like_old_temp_file_survives() {
         let s = store("tmpname");
-        s.write(".bericht.txt.upload", b"meins").unwrap();
-        s.write("bericht.txt", b"neu").unwrap();
+        s.write(".bericht.txt.upload", b"meins", None).unwrap();
+        s.write("bericht.txt", b"neu", None).unwrap();
         assert_eq!(
             std::fs::read(s.files.join(".bericht.txt.upload")).unwrap(),
             b"meins"
@@ -346,7 +439,7 @@ mod tests {
         let writers: Vec<_> = (0..8u8)
             .map(|i| {
                 let s = s.clone();
-                std::thread::spawn(move || s.write("x.bin", &vec![i; 64 * 1024]).unwrap())
+                std::thread::spawn(move || s.write("x.bin", &vec![i; 64 * 1024], None).unwrap())
             })
             .collect();
         for w in writers {
@@ -358,5 +451,43 @@ mod tests {
         assert!(current.iter().all(|b| *b == current[0]));
         // Jede überschriebene Fassung liegt als Version vor
         assert_eq!(s.versions("x.bin").unwrap().len(), 7);
+    }
+
+    #[test]
+    fn if_match_guards_overwrite_and_delete() {
+        let s = store("ifmatch");
+        let first = s.write("plan.txt", b"v1", None).unwrap();
+        let err = s.write("plan.txt", b"v2", Some("falsch")).unwrap_err();
+        assert!(is_precondition_failed(&err));
+        assert_eq!(std::fs::read(s.files.join("plan.txt")).unwrap(), b"v1");
+        assert!(
+            std::fs::read_dir(s.meta.join("tmp"))
+                .unwrap()
+                .next()
+                .is_none()
+        );
+
+        let second = s.write("plan.txt", b"v2", Some(&first.rev)).unwrap();
+        assert_ne!(second.rev, first.rev);
+        assert_eq!(second.id, first.id, "id bleibt beim Überschreiben");
+        assert!(is_precondition_failed(
+            &s.trash("plan.txt", Some(&first.rev)).unwrap_err()
+        ));
+        s.trash("plan.txt", Some(&second.rev)).unwrap();
+    }
+
+    #[test]
+    fn list_gives_stable_ids_and_paths() {
+        let s = store("ids");
+        std::fs::create_dir(s.files.join("a_b")).unwrap();
+        std::fs::create_dir(s.files.join("axb")).unwrap();
+        s.write("axb/c.txt", b"x", None).unwrap();
+        let before = s.list("axb").unwrap();
+        assert_eq!(before[0].path, "axb/c.txt");
+        assert_eq!(before[0].mime.as_deref(), Some("text/plain"));
+        // Löschen von a_b darf die ids unter axb nicht treffen (_ ist kein Platzhalter)
+        s.trash("a_b", None).unwrap();
+        assert_eq!(s.list("axb").unwrap()[0].id, before[0].id);
+        assert_eq!(s.entry("axb/c.txt").unwrap().id, before[0].id);
     }
 }
