@@ -20,6 +20,14 @@ describe('formatModified', () => {
     expect(formatModified(at(2026, 11, 2, 23), now)).toBe('Gestern')
   })
 
+  it('names tomorrow and dates further ahead, e.g. for expiry times', () => {
+    expect(formatModified(at(2026, 11, 3, 23), now)).toBe('Heute')
+    expect(formatModified(at(2026, 11, 4, 0), now)).toBe('Morgen')
+    expect(formatModified(at(2026, 11, 4, 23), now)).toBe('Morgen')
+    expect(formatModified(at(2026, 11, 6), now)).toBe('6. Dez.')
+    expect(formatModified(at(2027, 0, 2), now)).toBe('2. Jan. 2027')
+  })
+
   it('shows day and month, and the year only for older entries', () => {
     expect(formatModified(at(2026, 10, 28), now)).toBe('28. Nov.')
     expect(formatModified(at(2025, 9, 2), now)).toBe('2. Okt. 2025')
