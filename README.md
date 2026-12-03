@@ -39,6 +39,8 @@ Heute laufende Endpunkte (alle, auch die geplanten: [openapi.yaml](docs/api/open
 
 Alles ausser `/api/health` braucht eine Anmeldung. Öffentlich erst mit Passkey-Login.
 
+Erstes Konto und Admin-Links: [docs/erstinbetriebnahme.md](docs/erstinbetriebnahme.md).
+
 Grundregel: Die Mediendaten unter `/mnt/media` werden nie formatiert oder verschoben. DriveReloaded bekommt einen eigenen Unterordner.
 
 Keine Geheimnisse ins Repo (Tunnel-Token, Passwörter, `.env`).

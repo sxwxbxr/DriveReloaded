@@ -133,6 +133,13 @@ async fn main() -> io::Result<()> {
     });
     let origin = passkey::normalize_origin(&origin)?;
 
+    // Wer auf dem Pi angemeldet ist, holt sich so jederzeit einen Admin-Link (erster Passkey, verlorenes Gerät).
+    if std::env::args().nth(1).as_deref() == Some("admin-einladung") {
+        let url = passkey::admin_invite(&Accounts::open(&data_dir)?, &origin)?;
+        println!("Admin-Einladung, 24 h gültig, nur einmal verwendbar:\n{url}");
+        return Ok(());
+    }
+
     let state = Arc::new(AppState::new(data_dir.clone(), origin)?);
     if let Some(url) = passkey::bootstrap_admin(&state)? {
         tracing::warn!("Noch kein Konto. Admin-Einladung, 24 h gültig: {url}");
