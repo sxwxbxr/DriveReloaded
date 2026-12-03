@@ -298,6 +298,16 @@ paths:
               schema: { type: array, items: { $ref: "#/components/schemas/SharedEntry" } }
         default: { $ref: "#/components/responses/Error" }
   /shares:
+    get:
+      x-status: planned
+      summary: Eigene ausgehende Freigaben
+      responses:
+        "200":
+          description: Freigaben
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Share" } }
+        default: { $ref: "#/components/responses/Error" }
     post:
       x-status: planned
       summary: Eigenen Ordner oder Datei mit einem anderen Nutzer teilen
@@ -635,6 +645,62 @@ paths:
         "204": { description: Zurückgezogen }
         default: { $ref: "#/components/responses/Error" }
 
+  /admin/libraries:
+    get:
+      x-status: planned
+      summary: Alle Bibliotheken mit Mitgliedern
+      responses:
+        "200":
+          description: Bibliotheken
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/AdminLibrary" } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      x-status: planned
+      summary: Bibliothek anlegen (noch ohne Mitglieder)
+      description: Name schon vergeben → 409 `conflict`; `@`, `~` und `/` im Namen → 400 `invalid_input`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+      responses:
+        "201":
+          description: Angelegt
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/AdminLibrary" } }
+        default: { $ref: "#/components/responses/Error" }
+  /admin/libraries/{id}/members/{user}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: user, in: path, required: true, schema: { type: string }, description: Nutzer-id }
+    put:
+      x-status: planned
+      summary: Mitglied aufnehmen oder Recht ändern
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [permission]
+              properties:
+                permission: { $ref: "#/components/schemas/Scope" }
+      responses:
+        "204": { description: Gesetzt }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      x-status: planned
+      summary: Mitglied entfernen
+      responses:
+        "204": { description: Entfernt }
+        default: { $ref: "#/components/responses/Error" }
+
   /admin/actions/{action}:
     post:
       x-status: planned
@@ -789,6 +855,32 @@ components:
         name: { type: string }
         path: { type: string, description: "`@<name>`" }
         permission: { $ref: "#/components/schemas/Scope" }
+    Share:
+      type: object
+      required: [id, owner, user, entry_id, name, permission, created_at]
+      properties:
+        id: { type: string }
+        owner: { type: string, description: Nutzer-id des Besitzers (ich) }
+        user: { type: string, description: Nutzer-id des Empfängers }
+        entry_id: { type: string, description: "Stabile id des geteilten Eintrags; übersteht Umbenennen und Verschieben" }
+        name: { type: string, description: "Name beim Empfänger unter `~<Besitzer>/`" }
+        permission: { $ref: "#/components/schemas/Scope" }
+        created_at: { type: integer }
+    AdminLibrary:
+      type: object
+      required: [id, name, path, members]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        path: { type: string, description: "`@<name>`" }
+        members:
+          type: array
+          items:
+            type: object
+            required: [user, permission]
+            properties:
+              user: { type: string, description: Nutzer-id }
+              permission: { $ref: "#/components/schemas/Scope" }
     SharedEntry:
       allOf:
         - $ref: "#/components/schemas/Entry"

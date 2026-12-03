@@ -703,7 +703,28 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Eigene ausgehende Freigaben */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Freigaben */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Share"][];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
         put?: never;
         /**
          * Eigenen Ordner oder Datei mit einem anderen Nutzer teilen
@@ -1540,6 +1561,145 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/libraries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Alle Bibliotheken mit Mitgliedern */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Bibliotheken */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminLibrary"][];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        /**
+         * Bibliothek anlegen (noch ohne Mitglieder)
+         * @description Name schon vergeben → 409 `conflict`; `@`, `~` und `/` im Namen → 400 `invalid_input`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        name: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Angelegt */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminLibrary"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/libraries/{id}/members/{user}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                /** @description Nutzer-id */
+                user: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Mitglied aufnehmen oder Recht ändern */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    /** @description Nutzer-id */
+                    user: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        permission: components["schemas"]["Scope"];
+                    };
+                };
+            };
+            responses: {
+                /** @description Gesetzt */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        /** Mitglied entfernen */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    /** @description Nutzer-id */
+                    user: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Entfernt */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/actions/{action}": {
         parameters: {
             query?: never;
@@ -1662,6 +1822,30 @@ export interface components {
             /** @description `@<name>` */
             path: string;
             permission: components["schemas"]["Scope"];
+        };
+        Share: {
+            id: string;
+            /** @description Nutzer-id des Besitzers (ich) */
+            owner: string;
+            /** @description Nutzer-id des Empfängers */
+            user: string;
+            /** @description Stabile id des geteilten Eintrags; übersteht Umbenennen und Verschieben */
+            entry_id: string;
+            /** @description Name beim Empfänger unter `~<Besitzer>/` */
+            name: string;
+            permission: components["schemas"]["Scope"];
+            created_at: number;
+        };
+        AdminLibrary: {
+            id: string;
+            name: string;
+            /** @description `@<name>` */
+            path: string;
+            members: {
+                /** @description Nutzer-id */
+                user: string;
+                permission: components["schemas"]["Scope"];
+            }[];
         };
         SharedEntry: components["schemas"]["Entry"] & {
             owner: string;
