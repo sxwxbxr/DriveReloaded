@@ -39,7 +39,10 @@ fn main() -> ExitCode {
 #[cfg(any(windows, target_os = "macos"))]
 fn run() -> AppResult<()> {
     let dir = AppDir::locate()?;
-    logging::init(&dir.log_file())?;
+    // Ohne Protokoll weiterlaufen, statt deswegen gar nicht zu starten.
+    if let Err(error) = logging::init(&dir.log_file()) {
+        eprintln!("Protokoll nicht verfügbar: {error}");
+    }
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "DriveReloaded startet");
     tray::run(dir)
 }
