@@ -160,6 +160,9 @@ export interface paths {
          * Dateiinhalt herunterladen, mit Range-Unterstützung
          * @description Taugt direkt als Download-URL. Antwort setzt ETag = rev, Content-Type = mime und, wenn
          *     bekannt, `X-Content-Blake3: <hex>`.
+         *     Immer `X-Content-Type-Options: nosniff`. Inline nur Bilder (ohne SVG), PDF, Audio, Video und
+         *     text/plain; alles andere mit `Content-Disposition: attachment` und
+         *     `Content-Security-Policy: sandbox; default-src 'none'`.
          */
         get: {
             parameters: {
