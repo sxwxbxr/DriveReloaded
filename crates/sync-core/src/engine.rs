@@ -1,0 +1,456 @@
+//! Führt einen Abgleich aus: Journal holen, scannen, planen, ausführen.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use crate::conflict::{conflict_copy_path, utc_date};
+use crate::error::{SyncError, SyncResult};
+use crate::guard::{DeletionGuard, MassDeletion};
+use crate::hash::ContentHash;
+use crate::ignore::TEMP_PREFIX;
+use crate::local_fs::checked_target;
+use crate::path::SyncPath;
+use crate::plan::{self, Action, PlannedAction};
+use crate::remote::{Remote, RemoteError, RemoteFile, Revision};
+use crate::scan::{self, FileStat, LocalFile};
+use crate::state::{StateDb, SyncedFile};
+
+#[derive(Clone, Debug)]
+pub struct SyncOptions {
+    /// Erscheint im Namen von Konfliktkopien.
+    pub device_name: String,
+    pub deletion_guard: DeletionGuard,
+    /// Vom Nutzer bestätigt: Massenlöschung trotzdem ausführen.
+    pub allow_mass_deletion: bool,
+    /// Obergrenze für Durchläufe pro [`SyncEngine::sync`]. Ein Konflikt
+    /// braucht zwei: Kopie anlegen, dann Kopie hochladen.
+    pub max_passes: usize,
+}
+
+impl SyncOptions {
+    pub fn new(device_name: impl Into<String>) -> Self {
+        Self {
+            device_name: device_name.into(),
+            deletion_guard: DeletionGuard::default(),
+            allow_mass_deletion: false,
+            max_passes: 5,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SyncReport {
+    pub uploaded: Vec<SyncPath>,
+    pub downloaded: Vec<SyncPath>,
+    pub deleted_local: Vec<SyncPath>,
+    pub deleted_remote: Vec<SyncPath>,
+    /// Konfliktkopien, die angelegt wurden.
+    pub conflict_copies: Vec<SyncPath>,
+    /// Aktionen, die fehlschlugen und im nächsten Abgleich erneut versucht werden.
+    pub failed: Vec<(SyncPath, String)>,
+    /// Gesetzt, wenn Löschungen wegen des Schutzes zurückgehalten wurden.
+    pub held_back_deletions: Option<MassDeletion>,
+}
+
+impl SyncReport {
+    fn changes(&self) -> usize {
+        self.uploaded.len()
+            + self.downloaded.len()
+            + self.deleted_local.len()
+            + self.deleted_remote.len()
+            + self.conflict_copies.len()
+    }
+}
+
+/// Ergebnis einer einzelnen Aktion.
+enum Outcome {
+    Done,
+    /// Lokal oder auf dem Server hat sich inzwischen etwas geändert. Der
+    /// nächste Durchlauf plant neu.
+    Superseded,
+}
+
+pub struct SyncEngine<R> {
+    root: PathBuf,
+    trash_dir: PathBuf,
+    state: StateDb,
+    remote: R,
+    options: SyncOptions,
+}
+
+impl<R: Remote> SyncEngine<R> {
+    /// `root` ist der Sync-Ordner. `trash_dir` nimmt lokal gelöschte Dateien
+    /// auf und muss außerhalb von `root` liegen.
+    pub fn new(
+        root: PathBuf,
+        trash_dir: PathBuf,
+        state: StateDb,
+        remote: R,
+        options: SyncOptions,
+    ) -> Self {
+        Self {
+            root,
+            trash_dir,
+            state,
+            remote,
+            options,
+        }
+    }
+
+    pub fn options_mut(&mut self) -> &mut SyncOptions {
+        &mut self.options
+    }
+
+    /// Gleicht ab, bis nichts mehr zu tun ist oder `max_passes` erreicht ist.
+    ///
+    /// Ist der Server nicht erreichbar, endet der Abgleich mit
+    /// [`SyncError::Remote`]; alles bis dahin Erledigte bleibt gespeichert.
+    pub fn sync(&mut self) -> SyncResult<SyncReport> {
+        let mut report = SyncReport::default();
+        for _ in 0..self.options.max_passes {
+            let before = report.changes();
+            let planned = self.pass(&mut report)?;
+            let progressed = report.changes() > before;
+            if planned == 0 || !progressed {
+                break;
+            }
+        }
+        Ok(report)
+    }
+
+    /// Ein Durchlauf; gibt die Zahl der geplanten Aktionen zurück.
+    fn pass(&mut self, report: &mut SyncReport) -> SyncResult<usize> {
+        self.fetch_remote_changes()?;
+        let base = self.state.synced_files()?;
+        let pending = self.state.pending_remote()?;
+        let remote = plan::remote_view(&base, &pending);
+        let local = scan::scan(&self.root, &base)?;
+        let actions = plan::plan(&base, &local, &remote);
+
+        let planned_paths: BTreeSet<&SyncPath> =
+            actions.iter().map(|planned| &planned.path).collect();
+        for path in pending.keys().filter(|path| !planned_paths.contains(path)) {
+            self.state.clear_pending(path)?;
+        }
+
+        report.held_back_deletions = None;
+        let allow_deletions = match self.options.deletion_guard.check(&actions, base.len()) {
+            Ok(()) => true,
+            Err(_) if self.options.allow_mass_deletion => true,
+            Err(mass) => {
+                tracing::warn!(
+                    deletions = mass.deletions,
+                    known = mass.known_files,
+                    "Massenlöschung zurückgehalten"
+                );
+                report.held_back_deletions = Some(mass);
+                false
+            }
+        };
+
+        for planned in &actions {
+            if planned.action.is_deletion() && !allow_deletions {
+                continue;
+            }
+            match self.execute(planned, &remote, &local) {
+                Ok(Outcome::Done) => record(report, planned),
+                Ok(Outcome::Superseded) => {
+                    tracing::debug!(path = %planned.path, "inzwischen geändert, wird neu geplant")
+                }
+                Err(SyncError::Remote(RemoteError::Unavailable(reason))) => {
+                    return Err(SyncError::Remote(RemoteError::Unavailable(reason)));
+                }
+                Err(error) => {
+                    tracing::warn!(path = %planned.path, %error, "Aktion fehlgeschlagen");
+                    report
+                        .failed
+                        .push((planned.path.clone(), error.to_string()));
+                }
+            }
+        }
+        Ok(actions.len())
+    }
+
+    fn fetch_remote_changes(&mut self) -> SyncResult<()> {
+        let changes = match self.remote.changes_since(self.state.cursor()?) {
+            Err(RemoteError::CursorExpired) => self.remote.changes_since(None)?,
+            result => result?,
+        };
+        self.state.store_remote_changes(&changes)
+    }
+
+    fn execute(
+        &mut self,
+        planned: &PlannedAction,
+        remote: &BTreeMap<SyncPath, RemoteFile>,
+        local: &BTreeMap<SyncPath, LocalFile>,
+    ) -> SyncResult<Outcome> {
+        let path = &planned.path;
+        match &planned.action {
+            Action::Upload { expected } => self.upload(path, &local[path], expected.as_ref()),
+            Action::Download { replaces } => self.download(path, replaces.map(|l| l.hash)),
+            Action::DeleteLocal { expected } => self.delete_local(path, expected.hash),
+            Action::DeleteRemote { expected } => self.delete_remote(path, expected),
+            Action::Conflict { local } => self.resolve_conflict(path, local, remote),
+            Action::RecordSynced { local, remote } => {
+                self.state
+                    .record_synced(&synced_file(path, remote, local.size, local.mtime_ns))?;
+                Ok(Outcome::Done)
+            }
+            Action::Forget => {
+                self.state.forget(path)?;
+                Ok(Outcome::Done)
+            }
+        }
+    }
+
+    fn upload(
+        &mut self,
+        path: &SyncPath,
+        scanned: &LocalFile,
+        expected: Option<&Revision>,
+    ) -> SyncResult<Outcome> {
+        let mut file = match File::open(path.to_local(&self.root)) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Outcome::Superseded),
+            Err(e) => return Err(e.into()),
+        };
+        let uploaded = match self.remote.upload(path, &mut file, expected) {
+            Err(RemoteError::Conflict) => return Ok(Outcome::Superseded),
+            result => result?,
+        };
+        // Größe und Zeit aus dem Scan festhalten, nicht neu lesen: Hat sich
+        // die Datei während des Hochladens geändert, stimmt die Zeit nicht
+        // mehr, und der nächste Scan liest sie neu ein.
+        self.state.record_synced(&synced_file(
+            path,
+            &uploaded,
+            scanned.size,
+            scanned.mtime_ns,
+        ))?;
+        Ok(Outcome::Done)
+    }
+
+    fn download(&mut self, path: &SyncPath, replaces: Option<ContentHash>) -> SyncResult<Outcome> {
+        let target = checked_target(&self.root, path, true)?;
+        let parent = target
+            .parent()
+            .expect("checked_target liefert immer eine Datei in einem Ordner");
+        let temp = TempFile::create(parent)?;
+        let mut writer = temp.writer()?;
+        let downloaded = match self.remote.download(path, &mut writer) {
+            Err(RemoteError::NotFound) => return Ok(Outcome::Superseded),
+            result => result?,
+        };
+        // Nie eine Prüfsumme übernehmen, die nur der Server behauptet: Ein
+        // abgeschnittener Download würde sonst als abgeglichen gelten und
+        // im Zweifel als neue Fassung wieder hochgeladen.
+        if writer.finish()? != downloaded.hash {
+            return Err(SyncError::ChecksumMismatch(path.clone()));
+        }
+        // shortcut: Zwischen dieser Prüfung und dem Umbenennen kann der Nutzer
+        // die Datei noch ändern (Millisekunden). Schliessen lässt sich das erst
+        // mit plattformeigenen Sperren im Windows- bzw. Mac-Client.
+        if local_hash(&target)? != replaces {
+            return Ok(Outcome::Superseded);
+        }
+        temp.persist(&target)?;
+        let stat = FileStat::read(&target)?;
+        self.state
+            .record_synced(&synced_file(path, &downloaded, stat.size, stat.mtime_ns))?;
+        Ok(Outcome::Done)
+    }
+
+    fn delete_local(&mut self, path: &SyncPath, expected: ContentHash) -> SyncResult<Outcome> {
+        let target = checked_target(&self.root, path, false)?;
+        match local_hash(&target)? {
+            Some(hash) if hash == expected => {
+                move_to_trash(&target, &path.to_local(&self.trash_dir))?;
+                self.state.forget(path)?;
+                Ok(Outcome::Done)
+            }
+            Some(_) => Ok(Outcome::Superseded),
+            None => {
+                self.state.forget(path)?;
+                Ok(Outcome::Done)
+            }
+        }
+    }
+
+    fn delete_remote(&mut self, path: &SyncPath, expected: &Revision) -> SyncResult<Outcome> {
+        match self.remote.delete(path, expected) {
+            Ok(()) | Err(RemoteError::NotFound) => {
+                self.state.forget(path)?;
+                Ok(Outcome::Done)
+            }
+            Err(RemoteError::Conflict) => Ok(Outcome::Superseded),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Benennt die lokale Fassung in eine Konfliktkopie um und holt die
+    /// Server-Fassung an den ursprünglichen Pfad. Die Kopie wird im nächsten
+    /// Durchlauf hochgeladen.
+    fn resolve_conflict(
+        &mut self,
+        path: &SyncPath,
+        local: &LocalFile,
+        remote: &BTreeMap<SyncPath, RemoteFile>,
+    ) -> SyncResult<Outcome> {
+        let target = checked_target(&self.root, path, false)?;
+        if local_hash(&target)? != Some(local.hash) {
+            return Ok(Outcome::Superseded);
+        }
+        let date = utc_date(SystemTime::now());
+        let copy = conflict_copy_path(path, &self.options.device_name, &date, |candidate| {
+            remote.contains_key(candidate) || candidate.to_local(&self.root).exists()
+        })?;
+        std::fs::rename(&target, copy.to_local(&self.root))?;
+        tracing::info!(%path, copy = %copy, "Konflikt, lokale Fassung als Kopie behalten");
+        self.download(path, None)?;
+        Ok(Outcome::Done)
+    }
+}
+
+fn record(report: &mut SyncReport, planned: &PlannedAction) {
+    let path = planned.path.clone();
+    match planned.action {
+        Action::Upload { .. } => report.uploaded.push(path),
+        Action::Download { .. } => report.downloaded.push(path),
+        Action::DeleteLocal { .. } => report.deleted_local.push(path),
+        Action::DeleteRemote { .. } => report.deleted_remote.push(path),
+        Action::Conflict { .. } => report.conflict_copies.push(path),
+        Action::RecordSynced { .. } | Action::Forget => {}
+    }
+}
+
+fn synced_file(path: &SyncPath, remote: &RemoteFile, size: u64, mtime_ns: i64) -> SyncedFile {
+    SyncedFile {
+        path: path.clone(),
+        rev: remote.rev.clone(),
+        hash: remote.hash,
+        size,
+        mtime_ns,
+    }
+}
+
+/// Prüfsumme der lokalen Datei, `None` wenn es sie nicht gibt.
+fn local_hash(path: &Path) -> io::Result<Option<ContentHash>> {
+    match ContentHash::of_file(path) {
+        Ok(hash) => Ok(Some(hash)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Verschiebt eine Datei in den lokalen Papierkorb des Clients, ohne dort
+/// Vorhandenes zu überschreiben.
+fn move_to_trash(file: &Path, trash_target: &Path) -> io::Result<()> {
+    let dir = trash_target
+        .parent()
+        .expect("Papierkorb-Pfade haben einen Ordner");
+    std::fs::create_dir_all(dir)?;
+    let name = trash_target
+        .file_name()
+        .expect("Papierkorb-Pfade haben einen Namen")
+        .to_string_lossy();
+    let mut destination = trash_target.to_path_buf();
+    let mut counter = 1;
+    while destination.exists() {
+        counter += 1;
+        destination = dir.join(format!("{name}.{counter}"));
+    }
+    std::fs::rename(file, &destination).or_else(|_| {
+        // Papierkorb auf einem anderen Laufwerk: kopieren statt umbenennen.
+        std::fs::copy(file, &destination)?;
+        std::fs::remove_file(file)
+    })
+}
+
+/// Zwischendatei im Zielordner, die beim Verwerfen gelöscht wird. Sie liegt
+/// im selben Ordner wie das Ziel, damit das Umbenennen atomar ist.
+struct TempFile {
+    path: PathBuf,
+    persisted: bool,
+}
+
+impl TempFile {
+    fn create(dir: &Path) -> io::Result<Self> {
+        for attempt in 0u32.. {
+            let nanos = SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .map_or(0, |d| d.subsec_nanos());
+            let path = dir.join(format!(
+                "{TEMP_PREFIX}{}-{nanos}-{attempt}",
+                std::process::id()
+            ));
+            match File::options().write(true).create_new(true).open(&path) {
+                Ok(_) => {
+                    return Ok(Self {
+                        path,
+                        persisted: false,
+                    });
+                }
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        unreachable!("die Schleife endet erst mit einer neuen Datei")
+    }
+
+    fn writer(&self) -> io::Result<HashingWriter> {
+        let file = File::options()
+            .write(true)
+            .truncate(true)
+            .open(&self.path)?;
+        Ok(HashingWriter {
+            file,
+            hasher: blake3::Hasher::new(),
+        })
+    }
+
+    fn persist(mut self, target: &Path) -> io::Result<()> {
+        std::fs::rename(&self.path, target)?;
+        self.persisted = true;
+        Ok(())
+    }
+}
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        if !self.persisted {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+/// Schreibt in die Zwischendatei und bildet dabei die Prüfsumme der
+/// tatsächlich geschriebenen Bytes.
+struct HashingWriter {
+    file: File,
+    hasher: blake3::Hasher,
+}
+
+impl HashingWriter {
+    /// Schreibt auf die Platte durch und gibt die Prüfsumme zurück.
+    fn finish(mut self) -> io::Result<ContentHash> {
+        self.file.flush()?;
+        self.file.sync_all()?;
+        Ok(ContentHash::from_bytes(*self.hasher.finalize().as_bytes()))
+    }
+}
+
+impl Write for HashingWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let written = self.file.write(buf)?;
+        self.hasher.update(&buf[..written]);
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}

@@ -1,0 +1,213 @@
+//! Abgleich-Szenarien mit zwei Rechnern und einer Server-Attrappe.
+
+mod support;
+
+use std::sync::Arc;
+
+use drivereloaded_sync_core::testing::FakeRemote;
+use drivereloaded_sync_core::{RemoteError, SyncError};
+use support::{Client, path};
+
+fn setup() -> (Arc<FakeRemote>, Client, Client) {
+    let remote = Arc::new(FakeRemote::new());
+    let laptop = Client::new("Laptop", &remote);
+    let desktop = Client::new("PC", &remote);
+    (remote, laptop, desktop)
+}
+
+#[test]
+fn new_files_reach_the_other_computer() {
+    let (remote, mut laptop, mut desktop) = setup();
+    laptop.write("Ordner/Bericht.docx", b"Entwurf");
+
+    let report = laptop.sync().unwrap();
+    assert_eq!(report.uploaded, vec![path("Ordner/Bericht.docx")]);
+    desktop.sync().unwrap();
+
+    assert_eq!(
+        desktop.read("Ordner/Bericht.docx").as_deref(),
+        Some(&b"Entwurf"[..])
+    );
+    assert_eq!(remote.contents(), laptop.contents());
+}
+
+#[test]
+fn edits_flow_both_ways() {
+    let (_, mut laptop, mut desktop) = setup();
+    laptop.write("a.txt", b"1");
+    laptop.sync().unwrap();
+    desktop.sync().unwrap();
+
+    desktop.write("a.txt", b"2");
+    desktop.sync().unwrap();
+    laptop.sync().unwrap();
+    assert_eq!(laptop.read("a.txt").as_deref(), Some(&b"2"[..]));
+
+    laptop.write("a.txt", b"3");
+    laptop.sync().unwrap();
+    desktop.sync().unwrap();
+    assert_eq!(desktop.read("a.txt").as_deref(), Some(&b"3"[..]));
+}
+
+#[test]
+fn edits_made_in_the_web_interface_are_downloaded() {
+    let (remote, mut laptop, _) = setup();
+    remote.put("Web.txt", b"im Browser angelegt");
+
+    laptop.sync().unwrap();
+
+    assert_eq!(
+        laptop.read("Web.txt").as_deref(),
+        Some(&b"im Browser angelegt"[..])
+    );
+}
+
+#[test]
+fn conflicting_edits_keep_both_versions() {
+    let (remote, mut laptop, mut desktop) = setup();
+    laptop.write("a.txt", b"Basis");
+    laptop.sync().unwrap();
+    desktop.sync().unwrap();
+
+    laptop.write("a.txt", b"vom Laptop");
+    desktop.write("a.txt", b"vom PC");
+    laptop.sync().unwrap();
+    let report = desktop.sync().unwrap();
+    laptop.sync().unwrap();
+
+    assert_eq!(report.conflict_copies, vec![path("a.txt")]);
+    let files = remote.contents();
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[&path("a.txt")], b"vom Laptop");
+    let copy = files
+        .keys()
+        .find(|p| p.as_str().starts_with("a (Konflikt PC "))
+        .expect("Konfliktkopie fehlt");
+    assert_eq!(files[copy], b"vom PC");
+    assert_eq!(laptop.contents(), files);
+    assert_eq!(desktop.contents(), files);
+}
+
+#[test]
+fn deletions_propagate_and_land_in_the_local_trash() {
+    let (remote, mut laptop, mut desktop) = setup();
+    laptop.write("weg.txt", b"x");
+    laptop.sync().unwrap();
+    desktop.sync().unwrap();
+
+    laptop.remove("weg.txt");
+    assert_eq!(laptop.sync().unwrap().deleted_remote, vec![path("weg.txt")]);
+    assert_eq!(desktop.sync().unwrap().deleted_local, vec![path("weg.txt")]);
+
+    assert!(remote.contents().is_empty());
+    assert!(desktop.read("weg.txt").is_none());
+    assert_eq!(std::fs::read(desktop.trash.join("weg.txt")).unwrap(), b"x");
+}
+
+#[test]
+fn an_edit_wins_over_a_deletion() {
+    let (remote, mut laptop, mut desktop) = setup();
+    laptop.write("a.txt", b"1");
+    laptop.sync().unwrap();
+    desktop.sync().unwrap();
+
+    laptop.remove("a.txt");
+    desktop.write("a.txt", b"bearbeitet");
+    desktop.sync().unwrap();
+    laptop.sync().unwrap();
+
+    assert_eq!(remote.contents()[&path("a.txt")], b"bearbeitet");
+    assert_eq!(laptop.read("a.txt").as_deref(), Some(&b"bearbeitet"[..]));
+}
+
+#[test]
+fn mass_deletion_is_held_back_until_confirmed() {
+    let (remote, mut laptop, _) = setup();
+    for i in 0..40 {
+        laptop.write(&format!("{i}.txt"), b"x");
+    }
+    laptop.sync().unwrap();
+    for i in 0..30 {
+        laptop.remove(&format!("{i}.txt"));
+    }
+
+    let report = laptop.sync().unwrap();
+    assert_eq!(report.held_back_deletions.map(|m| m.deletions), Some(30));
+    assert_eq!(remote.contents().len(), 40);
+
+    laptop.engine.options_mut().allow_mass_deletion = true;
+    laptop.sync().unwrap();
+    assert_eq!(remote.contents().len(), 10);
+}
+
+#[test]
+fn sync_resumes_after_network_failure() {
+    let (remote, mut laptop, mut desktop) = setup();
+    for i in 0..10 {
+        laptop.write(&format!("{i}.txt"), format!("{i}").as_bytes());
+    }
+    remote.inject_failures(300, 7);
+    for _ in 0..50 {
+        if laptop.sync().is_ok() && desktop.sync().is_ok() {
+            break;
+        }
+    }
+    remote.stop_failures();
+    laptop.sync().unwrap();
+    desktop.sync().unwrap();
+
+    assert_eq!(remote.contents().len(), 10);
+    assert_eq!(laptop.contents(), remote.contents());
+    assert_eq!(desktop.contents(), remote.contents());
+}
+
+#[test]
+fn unreachable_server_is_reported_as_error() {
+    let (remote, mut laptop, _) = setup();
+    remote.inject_failures(1000, 1);
+
+    let error = laptop.sync().unwrap_err();
+
+    assert!(matches!(
+        error,
+        SyncError::Remote(RemoteError::Unavailable(_))
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn downloads_never_follow_symlinked_folders_out_of_the_root() {
+    let (remote, mut laptop, _) = setup();
+    let outside = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(outside.path(), laptop.root.join("link")).unwrap();
+    remote.put("link/neu.txt", b"vom Server");
+
+    let report = laptop.sync().unwrap();
+
+    assert_eq!(report.failed.len(), 1);
+    assert!(!outside.path().join("neu.txt").exists());
+}
+
+#[test]
+fn a_corrupted_download_is_rejected_and_never_uploaded() {
+    let (remote, mut laptop, _) = setup();
+    remote.put("a.txt", b"vollstaendiger Inhalt");
+    remote.corrupt_downloads(true);
+
+    let report = laptop.sync().unwrap();
+
+    assert_eq!(report.failed.len(), 1);
+    assert!(report.uploaded.is_empty());
+    assert!(
+        laptop.read("a.txt").is_none(),
+        "kaputte Datei darf nicht im Sync-Ordner landen"
+    );
+    assert_eq!(remote.contents()[&path("a.txt")], b"vollstaendiger Inhalt");
+
+    remote.corrupt_downloads(false);
+    laptop.sync().unwrap();
+    assert_eq!(
+        laptop.read("a.txt").as_deref(),
+        Some(&b"vollstaendiger Inhalt"[..])
+    );
+}

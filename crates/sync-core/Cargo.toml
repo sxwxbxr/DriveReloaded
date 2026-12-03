@@ -1,0 +1,19 @@
+[package]
+name = "drivereloaded-sync-core"
+version = "0.1.0"
+edition = "2024"
+description = "Plattformunabhängiger Sync-Kern des DriveReloaded-Clients"
+
+[dependencies]
+blake3 = "1"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+thiserror = "2"
+tracing = "0.1.44"
+
+[dev-dependencies]
+drivereloaded-sync-core = { path = ".", features = ["test-support"] }
+tempfile = "3"
+
+[features]
+# Stellt `testing::FakeRemote` auch Integrationstests und anderen Crates bereit.
+test-support = []
