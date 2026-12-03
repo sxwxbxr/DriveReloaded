@@ -241,16 +241,18 @@ impl Accounts {
                  scope TEXT NOT NULL, expires_at INTEGER NOT NULL);",
         )
         .map_err(db_err)?;
-        // OAuth-Grants sind Tokens mit Ablauf, Client und Refresh-Geheimnis; ältere Datenbanken bekommen die Spalten nachgereicht.
+        // OAuth-Grants sind Tokens mit Ablauf, Client und Refresh-Geheimnis; ältere Datenbanken bekommen die Spalten nachgereicht, ganz oder gar nicht.
         if conn
             .prepare("SELECT expires_at FROM tokens LIMIT 0")
             .is_err()
         {
             conn.execute_batch(
-                "ALTER TABLE tokens ADD COLUMN expires_at INTEGER;
+                "BEGIN;
+                 ALTER TABLE tokens ADD COLUMN expires_at INTEGER;
                  ALTER TABLE tokens ADD COLUMN client_id TEXT;
                  ALTER TABLE tokens ADD COLUMN refresh_hash BLOB;
-                 ALTER TABLE tokens ADD COLUMN prev_refresh_hash BLOB;",
+                 ALTER TABLE tokens ADD COLUMN prev_refresh_hash BLOB;
+                 COMMIT;",
             )
             .map_err(db_err)?;
         }

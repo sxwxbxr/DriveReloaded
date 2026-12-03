@@ -6,6 +6,8 @@ use super::*;
 /// Lebensdauer eines Access-Tokens; danach holt der Client per Refresh-Token ein neues.
 pub const ACCESS_SECS: i64 = 3600;
 const CODE_SECS: i64 = 60;
+/// Wer so lange nicht erneuert hat, muss neu zustimmen; ein vergessener Client hält keinen ewigen Zugang.
+const IDLE_SECS: i64 = 30 * 24 * 3600;
 
 /// Code, Verifier oder Refresh-Token passt nicht. Steckt in einem `io::Error`, der Server antwortet mit `invalid_grant`.
 #[derive(Debug)]
@@ -207,8 +209,8 @@ impl Accounts {
         let h = hash(refresh_token);
         let row = db
             .query_row(
-                "SELECT id, scope FROM tokens WHERE refresh_hash = ?1 AND client_id = ?2",
-                params![h, client_id],
+                "SELECT id, scope FROM tokens WHERE refresh_hash = ?1 AND client_id = ?2 AND expires_at > ?3",
+                params![h, client_id, now() - IDLE_SECS],
                 |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
             )
             .optional()
@@ -353,7 +355,7 @@ mod tests {
 
         a.lock()
             .unwrap()
-            .execute("UPDATE tokens SET expires_at = 0", [])
+            .execute("UPDATE tokens SET expires_at = ?1", [now() - 1])
             .unwrap();
         assert!(
             a.authenticate(&g2.access_token).unwrap().is_none(),
@@ -362,6 +364,18 @@ mod tests {
         let g3 = a.refresh(&g2.refresh_token, &cid).unwrap();
         assert!(a.authenticate(&g3.access_token).unwrap().is_some());
         assert!(a.tokens("u1").unwrap()[0].expires_at.is_some());
+        a.lock()
+            .unwrap()
+            .execute("UPDATE tokens SET expires_at = ?1", [now() - IDLE_SECS])
+            .unwrap();
+        assert!(
+            a.refresh(&g3.refresh_token, &cid).is_err(),
+            "30 Tage nicht erneuert"
+        );
+        a.lock()
+            .unwrap()
+            .execute("UPDATE tokens SET expires_at = ?1", [now()])
+            .unwrap();
 
         let id = a.tokens("u1").unwrap()[0].id.clone();
         a.delete_token("u1", &id).unwrap();
