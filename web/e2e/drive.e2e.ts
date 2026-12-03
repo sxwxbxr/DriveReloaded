@@ -1,0 +1,55 @@
+import { expect, test, type Page } from '@playwright/test'
+
+/** Chromiums virtueller Authenticator ersetzt Touch ID / Windows Hello. */
+async function addPasskeyDevice(page: Page) {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('WebAuthn.enable')
+  await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  })
+}
+
+test('Einladung annehmen, Datei hochladen und ansehen, ab- und wieder anmelden', async ({ page }) => {
+  await addPasskeyDevice(page)
+
+  await test.step('Konto über die Admin-Einladung anlegen', async () => {
+    await page.goto(process.env.DR_INVITE_URL!)
+    await page.getByLabel('Name').fill('seya')
+    await page.getByRole('button', { name: 'Passkey erstellen' }).click()
+    await expect(page.getByRole('heading', { name: 'Meine Ablage' })).toBeVisible()
+  })
+
+  await test.step('Ordner anlegen und eine Textdatei hineinladen', async () => {
+    await page.getByRole('button', { name: 'Neu', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Neuer Ordner' }).click()
+    await page.getByRole('textbox').fill('Belege')
+    await page.getByRole('button', { name: 'Erstellen' }).click()
+    await page.getByRole('button', { name: 'Belege', exact: true }).dblclick()
+    await expect(page.getByRole('heading', { name: 'Belege' })).toBeVisible()
+    await page.getByTestId('upload-files').setInputFiles({ name: 'Notiz.txt', mimeType: 'text/plain', buffer: Buffer.from('Hallo vom Pi\n') })
+    await expect(page.getByRole('button', { name: 'Notiz.txt', exact: true })).toBeVisible()
+  })
+
+  await test.step('Vorschau zeigt den Inhalt', async () => {
+    await page.getByRole('button', { name: 'Notiz.txt', exact: true }).dblclick()
+    const preview = page.getByRole('dialog', { name: 'Notiz.txt' })
+    await expect(preview).toContainText('Hallo vom Pi')
+    await preview.getByRole('button', { name: 'Schliessen' }).click()
+  })
+
+  await test.step('Abmelden und mit dem Passkey zurück in den Ordner', async () => {
+    await page.getByRole('button', { name: 'Konto seya' }).click()
+    await page.getByRole('menuitem', { name: 'Abmelden' }).click()
+    await page.goto('/ablage/Belege')
+    await page.getByRole('button', { name: 'Mit Passkey anmelden' }).click()
+    await expect(page).toHaveURL(/\/ablage\/Belege$/)
+    await expect(page.getByRole('button', { name: 'Notiz.txt', exact: true })).toBeVisible()
+  })
+})
