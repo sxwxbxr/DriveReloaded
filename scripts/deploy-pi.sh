@@ -16,8 +16,9 @@ ssh "$PI" 'set -e
   if [ -d /mnt/media/drive ] && [ "$(stat -c %U /mnt/media/drive)" != drivereloaded ] && [ -n "$(ls -A /mnt/media/drive)" ]; then
     echo "/mnt/media/drive existiert schon mit fremdem Inhalt, Abbruch" >&2; exit 1
   fi
-  # setgid: neue Dateien gehören der Gruppe media, egal ob über DriveReloaded oder Samba angelegt
-  sudo install -d -o drivereloaded -g media -m 2770 /mnt/media/drive
+  # Über Samba ([media], Nutzer swbr in Gruppe media) nur lesbar: Umbenennen dort würde ids und damit Freigaben
+  # still auf neue Dateien übertragen. setgid hält neue Dateien in der Gruppe media.
+  sudo install -d -o drivereloaded -g media -m 2750 /mnt/media/drive
   sudo install -d /opt/drivereloaded/web
   sudo install -m 755 /tmp/drivereloaded-server /opt/drivereloaded/drivereloaded-server
   sudo rm -rf /opt/drivereloaded/web/* && sudo tar -C /opt/drivereloaded/web -xzf /tmp/dr-web.tgz
