@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
-import { NavLink } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import type { Account } from '../../api/types'
+import { navSectionFromPathname } from '../../app/routes'
 import { formatBytes, formatPercent } from '../../shared/lib/format'
 import { Icon } from '../../shared/ui/Icon'
 import { Menu } from '../../shared/ui/Menu'
@@ -18,6 +19,7 @@ interface SidebarProps {
 export function Sidebar({ account, onNewFolder, onUploadFiles, onUploadFolder }: SidebarProps) {
   const newButton = useRef<HTMLButtonElement>(null)
   const [menuAt, setMenuAt] = useState<Point | null>(null)
+  const active = navSectionFromPathname(useLocation().pathname)
 
   const openNewMenu = () => {
     const rect = newButton.current?.getBoundingClientRect()
@@ -45,10 +47,10 @@ export function Sidebar({ account, onNewFolder, onUploadFiles, onUploadFolder }:
       )}
 
       {SECTIONS.map((section) => (
-        <NavLink key={section.id} to={section.route} className={styles.link}>
+        <Link key={section.id} to={section.route} className={styles.link} aria-current={section.id === active ? 'page' : undefined}>
           <Icon name={section.icon} />
           {section.title}
-        </NavLink>
+        </Link>
       ))}
 
       {account && <StorageMeter account={account} />}
