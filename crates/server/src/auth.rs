@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
@@ -152,8 +153,9 @@ struct NewToken {
 async fn create_token(
     State(s): Shared,
     Extension(auth): Extension<Auth>,
-    Json(t): Json<NewToken>,
+    body: Result<Json<NewToken>, JsonRejection>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
+    let Json(t) = body?;
     let (token, secret) = s
         .accounts
         .create_token(&auth.user.id, &t.name, &t.scope, &t.kind)?;
