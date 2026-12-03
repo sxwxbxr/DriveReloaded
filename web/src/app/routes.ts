@@ -14,6 +14,7 @@ export const ADMIN_ROUTE = '/verwaltung'
 export const LOGIN_ROUTE = '/anmelden'
 export const OAUTH_CONSENT_ROUTE = '/oauth/zustimmung'
 export const ACCESS_ROUTE = '/zugaenge'
+export const MY_SHARES_ROUTE = '/freigaben'
 /** Muss zur Einladungs-URL des Servers passen: `/einladung/{token}`. */
 export const INVITE_ROUTE = '/einladung/:token'
 /** Wohin nach dem Anmelden, als `?weiter=`; nur Pfade dieser Seite. */

@@ -51,7 +51,6 @@ export class HttpAdminApi implements AdminApi {
     return requestJson<AdminUser[]>('GET', apiUrl('/admin/users'))
   }
 
-  // shortcut: Form aus Vertrag #77 von Hand, bis er gemergt ist; danach aus schema.gen.
   async libraries() {
     return requestJson<AdminLibrary[]>('GET', apiUrl('/admin/libraries'))
   }

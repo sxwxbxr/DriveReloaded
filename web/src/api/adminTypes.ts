@@ -94,27 +94,10 @@ export interface NewInvite {
   validHours: number
 }
 
-/** Recht in einer Bibliothek, wie bei Tokens und Freigaben. */
-export type LibraryPermission = 'read' | 'write'
-
-export interface LibraryMember {
-  /** Nutzername */
-  user: string
-  permission: LibraryPermission
-}
-
-export interface AdminLibrary {
-  id: string
-  name: string
-  /** `@<name>` */
-  path: string
-  members: LibraryMember[]
-}
-
-export interface AdminUser {
-  id: string
-  name: string
-}
+export type LibraryPermission = Wire['Scope']
+export type AdminLibrary = Wire['AdminLibrary']
+export type LibraryMember = AdminLibrary['members'][number]
+export type AdminUser = paths['/admin/users']['get']['responses'][200]['content']['application/json'][number]
 
 export interface Session {
   id: string

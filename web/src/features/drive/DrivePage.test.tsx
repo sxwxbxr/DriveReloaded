@@ -51,7 +51,7 @@ describe('Nutzerseite', () => {
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Rechte' }), 'Lesen und schreiben')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Teilen' }))
     expect(await screen.findByRole('status')).toHaveTextContent('Mit Mia geteilt')
-    expect(api.shares).toEqual([expect.objectContaining({ path: 'Notizen.txt', user: 'Mia', permission: 'write' })])
+    expect(api.shares).toEqual([expect.objectContaining({ path: 'Notizen.txt', userName: 'Mia', permission: 'write' })])
   })
 
   it('moves an entry to the trash and brings it back with undo', async () => {
