@@ -1,0 +1,355 @@
+//! Passkey-Anmeldung (WebAuthn) und Einladung annehmen. Alle Routen hier gehen ohne Anmeldung.
+//! Laufende Zeremonien liegen nur im Speicher, gefunden über die Challenge, die der Browser in
+//! `clientDataJSON` zurückschickt; so braucht der Ablauf weder Cookie noch zusätzliches Feld.
+
+use std::collections::HashMap;
+use std::io;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use axum::extract::rejection::JsonRejection;
+use axum::extract::{Path, State};
+use axum::http::header;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use webauthn_rs::prelude::*;
+
+use drivereloaded_core::accounts::{SESSION_SECS, User};
+
+use crate::auth::{me_body, session_cookie, unauthorized};
+use crate::{ApiError, ApiResult, AppState, Shared};
+
+const CEREMONY_TTL: Duration = Duration::from_secs(300);
+/// Obergrenze gegen Speicherfluten durch anonyme start-Aufrufe.
+const MAX_CEREMONIES: usize = 1000;
+
+pub enum Ceremony {
+    Login(DiscoverableAuthentication),
+    Register {
+        reg: PasskeyRegistration,
+        invite: String,
+        user_id: Uuid,
+        name: String,
+    },
+}
+
+#[derive(Default)]
+pub struct Ceremonies(Mutex<HashMap<Vec<u8>, (Instant, Ceremony)>>);
+
+impl Ceremonies {
+    fn put(&self, challenge: Vec<u8>, c: Ceremony) -> io::Result<()> {
+        let mut map = self.0.lock().map_err(|_| io::Error::other("Sperre"))?;
+        map.retain(|_, (t, _)| t.elapsed() < CEREMONY_TTL);
+        if map.len() >= MAX_CEREMONIES {
+            return Err(io::Error::other("zu viele offene Anmeldungen"));
+        }
+        map.insert(challenge, (Instant::now(), c));
+        Ok(())
+    }
+
+    /// Einmal verwendbar: wird beim Abholen entfernt, auch wenn die Prüfung danach scheitert.
+    fn take(&self, client_data_json: &[u8]) -> Option<Ceremony> {
+        let challenge = serde_json::from_slice::<Value>(client_data_json).ok()?["challenge"]
+            .as_str()
+            .and_then(|c| URL_SAFE_NO_PAD.decode(c).ok())?;
+        let (t, c) = self.0.lock().ok()?.remove(&challenge)?;
+        (t.elapsed() < CEREMONY_TTL).then_some(c)
+    }
+}
+
+/// RP-ID ist der Host von `origin`, z. B. `https://drive.sweber.dev`.
+pub fn webauthn(origin: &str) -> io::Result<Webauthn> {
+    let url = Url::parse(origin).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+    let rp_id = url
+        .host_str()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "DR_ORIGIN ohne Host"))?;
+    WebauthnBuilder::new(rp_id, &url)
+        .and_then(|b| b.rp_name("DriveReloaded").build())
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))
+}
+
+pub fn routes() -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/api/auth/login/start", post(login_start))
+        .route("/api/auth/login/finish", post(login_finish))
+        .route("/api/invites/{token}", get(invite))
+        .route("/api/invites/{token}/register/start", post(register_start))
+        .route(
+            "/api/invites/{token}/register/finish",
+            post(register_finish),
+        )
+}
+
+/// Erster Start ohne Konto: Admin-Einladung (24 h), die `main` ins Log schreibt; nur wer den Pi bedient, sieht sie.
+pub fn bootstrap_admin(s: &AppState) -> io::Result<Option<String>> {
+    if s.accounts.user_count()? > 0 {
+        return Ok(None);
+    }
+    let (_, secret) = s.accounts.create_invite(None, None, true, 24 * 3600)?;
+    Ok(Some(format!("{}/einladung/{secret}", s.origin)))
+}
+
+fn webauthn_failed(e: WebauthnError) -> ApiError {
+    tracing::info!("Passkey abgelehnt: {e}");
+    unauthorized()
+}
+
+fn signed_in(s: &AppState, user: &User) -> ApiResult<Response> {
+    let secret = s.accounts.create_session(&user.id, "web", None)?;
+    Ok((
+        [(header::SET_COOKIE, session_cookie(&secret, SESSION_SECS))],
+        Json(me_body(user)),
+    )
+        .into_response())
+}
+
+async fn login_start(State(s): Shared) -> ApiResult<Json<Value>> {
+    let (rcr, state) = s
+        .webauthn
+        .start_discoverable_authentication()
+        .map_err(|e| io::Error::other(e.to_string()))?;
+    s.ceremonies
+        .put(rcr.public_key.challenge.to_vec(), Ceremony::Login(state))?;
+    Ok(Json(json!({ "options": rcr.public_key })))
+}
+
+#[derive(Deserialize)]
+struct LoginFinish {
+    credential: PublicKeyCredential,
+}
+
+async fn login_finish(
+    State(s): Shared,
+    body: Result<Json<LoginFinish>, JsonRejection>,
+) -> ApiResult<Response> {
+    let Json(b) = body?;
+    let Some(Ceremony::Login(state)) = s.ceremonies.take(&b.credential.response.client_data_json)
+    else {
+        return Err(unauthorized());
+    };
+    let (user_handle, cred_id) = s
+        .webauthn
+        .identify_discoverable_authentication(&b.credential)
+        .map_err(webauthn_failed)?;
+    let cred_id = URL_SAFE_NO_PAD.encode(cred_id);
+    let (user, data) = s.accounts.passkey(&cred_id)?.ok_or_else(unauthorized)?;
+    // Der Passkey muss zu dem Nutzer gehören, den der Browser nennt.
+    if user.id != user_handle.to_string() {
+        return Err(unauthorized());
+    }
+    let mut passkey: Passkey = serde_json::from_str(&data).map_err(io::Error::other)?;
+    let result = s
+        .webauthn
+        .finish_discoverable_authentication_v2(&b.credential, state, &passkey)
+        .map_err(webauthn_failed)?;
+    if passkey.update_credential(&result) == Some(true) {
+        let data = serde_json::to_string(&passkey).map_err(io::Error::other)?;
+        s.accounts.update_passkey(&cred_id, &data)?;
+    }
+    signed_in(&s, &user)
+}
+
+async fn invite(State(s): Shared, Path(token): Path<String>) -> ApiResult<Json<Value>> {
+    let invite = s.accounts.invite(&token)?;
+    Ok(Json(
+        json!({ "name": invite.name, "expires_at": invite.expires_at }),
+    ))
+}
+
+#[derive(Deserialize)]
+struct RegisterStart {
+    name: String,
+}
+
+async fn register_start(
+    State(s): Shared,
+    Path(token): Path<String>,
+    body: Result<Json<RegisterStart>, JsonRejection>,
+) -> ApiResult<Json<Value>> {
+    let Json(b) = body?;
+    s.accounts.invite(&token)?;
+    drivereloaded_core::accounts::check_user_name(&b.name)?;
+    if s.accounts.name_taken(&b.name)? {
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Name ist schon vergeben").into());
+    }
+    let user_id = Uuid::new_v4();
+    let (ccr, reg) = s
+        .webauthn
+        .start_passkey_registration(user_id, &b.name, &b.name, None)
+        .map_err(|e| io::Error::other(e.to_string()))?;
+    let mut options = serde_json::to_value(&ccr.public_key).map_err(io::Error::other)?;
+    // Anmeldung ohne Nutzername geht nur mit Passkeys, die das Gerät selbst findet (discoverable).
+    options["authenticatorSelection"]["residentKey"] = "required".into();
+    options["authenticatorSelection"]["requireResidentKey"] = true.into();
+    s.ceremonies.put(
+        ccr.public_key.challenge.to_vec(),
+        Ceremony::Register {
+            reg,
+            invite: token,
+            user_id,
+            name: b.name,
+        },
+    )?;
+    Ok(Json(json!({ "options": options })))
+}
+
+#[derive(Deserialize)]
+struct RegisterFinish {
+    credential: RegisterPublicKeyCredential,
+}
+
+async fn register_finish(
+    State(s): Shared,
+    Path(token): Path<String>,
+    body: Result<Json<RegisterFinish>, JsonRejection>,
+) -> ApiResult<Response> {
+    let Json(b) = body?;
+    let Some(Ceremony::Register {
+        reg,
+        invite,
+        user_id,
+        name,
+    }) = s.ceremonies.take(&b.credential.response.client_data_json)
+    else {
+        return Err(unauthorized());
+    };
+    // Challenge aus einer anderen Einladung zählt nicht.
+    if invite != token {
+        return Err(unauthorized());
+    }
+    let passkey = s
+        .webauthn
+        .finish_passkey_registration(&b.credential, &reg)
+        .map_err(webauthn_failed)?;
+    let cred_id = URL_SAFE_NO_PAD.encode(passkey.cred_id());
+    let data = serde_json::to_string(&passkey).map_err(io::Error::other)?;
+    let user = s
+        .accounts
+        .accept_invite(&token, &user_id.to_string(), &name, &cred_id, &data)?;
+    signed_in(&s, &user)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::{call, state};
+    use axum::body::Body;
+    use axum::http::Request;
+    use axum::http::StatusCode;
+
+    fn post_json(uri: &str, body: &str) -> Request<Body> {
+        Request::post(uri)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_owned()))
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn login_and_invite_routes_work_without_session() {
+        let s = state("passkey-offen");
+        let (status, body) = call(&s, post_json("/api/auth/login/start", "")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body["options"]["challenge"].is_string());
+        assert_eq!(body["options"]["rpId"], "localhost");
+
+        let (_, secret) = s
+            .accounts
+            .create_invite(Some("anna"), None, false, 3600)
+            .unwrap();
+        let req = Request::get(format!("/api/invites/{secret}"))
+            .body(Body::empty())
+            .unwrap();
+        let (status, body) = call(&s, req).await;
+        assert_eq!(
+            (status, body["name"].as_str()),
+            (StatusCode::OK, Some("anna"))
+        );
+
+        let uri = format!("/api/invites/{secret}/register/start");
+        let (status, body) = call(&s, post_json(&uri, r#"{"name":"anna"}"#)).await;
+        assert_eq!(status, StatusCode::OK);
+        let sel = &body["options"]["authenticatorSelection"];
+        assert_eq!(sel["residentKey"], "required");
+        assert_eq!(body["options"]["user"]["name"], "anna");
+    }
+
+    #[tokio::test]
+    async fn invite_errors_have_stable_codes() {
+        let s = state("passkey-fehler");
+        let req = Request::get("/api/invites/unbekannt")
+            .body(Body::empty())
+            .unwrap();
+        let (status, body) = call(&s, req).await;
+        assert_eq!(
+            (status, body["error"]["code"].as_str()),
+            (StatusCode::NOT_FOUND, Some("not_found"))
+        );
+
+        let (_, old) = s.accounts.create_invite(None, None, false, 0).unwrap();
+        let req = Request::get(format!("/api/invites/{old}"))
+            .body(Body::empty())
+            .unwrap();
+        let (status, body) = call(&s, req).await;
+        assert_eq!(
+            (status, body["error"]["code"].as_str()),
+            (StatusCode::GONE, Some("gone"))
+        );
+
+        s.accounts.create_user("anna", false, None).unwrap();
+        let (_, secret) = s.accounts.create_invite(None, None, false, 3600).unwrap();
+        let uri = format!("/api/invites/{secret}/register/start");
+        let (status, body) = call(&s, post_json(&uri, r#"{"name":"Anna"}"#)).await;
+        assert_eq!(
+            (status, body["error"]["code"].as_str()),
+            (StatusCode::CONFLICT, Some("conflict"))
+        );
+        let (status, _) = call(&s, post_json(&uri, r#"{"name":"a/b"}"#)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn finish_without_matching_start_is_401_and_bad_json_400() {
+        let s = state("passkey-finish");
+        let (status, body) = call(&s, post_json("/api/auth/login/finish", "{}")).await;
+        assert_eq!(
+            (status, body["error"]["code"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("invalid_input"))
+        );
+
+        // clientDataJSON = {"type":"webauthn.get","challenge":"AAAA"}, zu dieser Challenge gibt es keinen Start
+        let cred = r#"{"credential":{"id":"AQ","rawId":"AQ","type":"public-key","response":{
+            "authenticatorData":"AQ","signature":"AQ","userHandle":null,
+            "clientDataJSON":"eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiQUFBQSJ9"},
+            "clientExtensionResults":{},"authenticatorAttachment":"platform"}}"#;
+        let (status, body) = call(&s, post_json("/api/auth/login/finish", cred)).await;
+        assert_eq!(
+            (status, body["error"]["code"].as_str()),
+            (StatusCode::UNAUTHORIZED, Some("unauthorized"))
+        );
+    }
+
+    #[test]
+    fn unknown_challenge_finds_no_ceremony() {
+        let c = Ceremonies::default();
+        let client_data = br#"{"type":"webauthn.get","challenge":"AAAA"}"#;
+        assert!(c.take(client_data).is_none());
+        assert!(c.take(b"kein json").is_none());
+    }
+
+    #[test]
+    fn first_start_gives_admin_invite_only_without_accounts() {
+        let s = state("bootstrap");
+        let url = bootstrap_admin(&s).unwrap().unwrap();
+        let secret = url
+            .strip_prefix("http://localhost:8080/einladung/")
+            .unwrap();
+        assert!(s.accounts.invite(secret).is_ok());
+        s.accounts.create_user("seya", true, None).unwrap();
+        assert!(bootstrap_admin(&s).unwrap().is_none());
+    }
+}

@@ -1,4 +1,5 @@
 mod auth;
+mod passkey;
 
 use std::io;
 use std::path::PathBuf;
@@ -6,7 +7,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use axum::body::Bytes;
-use axum::extract::rejection::BytesRejection;
+use axum::extract::rejection::{BytesRejection, JsonRejection};
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
 use axum::middleware;
@@ -16,7 +17,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use drivereloaded_core::accounts::Accounts;
+use drivereloaded_core::accounts::{self, Accounts};
 use drivereloaded_core::fs;
 use drivereloaded_core::store::{self, Store};
 use drivereloaded_protocol::ErrorBody;
@@ -24,6 +25,10 @@ use drivereloaded_protocol::ErrorBody;
 struct AppState {
     store: Store,
     accounts: Accounts,
+    webauthn: webauthn_rs::Webauthn,
+    ceremonies: passkey::Ceremonies,
+    /// Öffentliche Adresse ohne `/` am Ende, z. B. `https://drive.sweber.dev`; daraus RP-ID und Einladungslinks.
+    origin: String,
     started: Instant,
 }
 
@@ -36,12 +41,19 @@ async fn main() -> io::Result<()> {
 
     let data_dir = PathBuf::from(std::env::var("DR_DATA_DIR").unwrap_or_else(|_| "data".into()));
     let bind = std::env::var("DR_BIND").unwrap_or_else(|_| "127.0.0.1:8080".into());
+    let origin = std::env::var("DR_ORIGIN").unwrap_or_else(|_| "http://localhost:8080".into());
 
     let state = Arc::new(AppState {
         store: Store::open(&data_dir)?,
         accounts: Accounts::open(&data_dir)?,
+        webauthn: passkey::webauthn(&origin)?,
+        ceremonies: passkey::Ceremonies::default(),
+        origin,
         started: Instant::now(),
     });
+    if let Some(url) = passkey::bootstrap_admin(&state)? {
+        tracing::warn!("Noch kein Konto. Admin-Einladung, 24 h gültig: {url}");
+    }
     let app = router(state, 100 * 1024 * 1024);
 
     let listener = tokio::net::TcpListener::bind(&bind).await?;
@@ -66,6 +78,7 @@ fn router(state: Arc<AppState>, body_limit: usize) -> Router {
         // Alles oberhalb braucht eine Anmeldung, alles darunter nicht.
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::require))
         .route("/api/health", get(health))
+        .merge(passkey::routes())
         // shortcut: ganze Datei im Speicher, bis 100 MB (Cloudflare-Grenze); große Dateien kommen mit tus in Stücken
         .layer(DefaultBodyLimit::max(body_limit))
         .with_state(state)
@@ -147,6 +160,13 @@ struct ApiError {
 
 impl From<io::Error> for ApiError {
     fn from(e: io::Error) -> Self {
+        if accounts::is_gone(&e) {
+            return Self {
+                status: StatusCode::GONE,
+                code: "gone",
+                message: e.to_string(),
+            };
+        }
         if store::is_precondition_failed(&e) {
             let message = e.to_string();
             return Self {
@@ -197,6 +217,17 @@ impl From<BytesRejection> for ApiError {
     }
 }
 
+/// Kaputtes oder unpassendes JSON bekommt ebenfalls unser Fehlerformat statt axums Klartext.
+impl From<JsonRejection> for ApiError {
+    fn from(r: JsonRejection) -> Self {
+        Self {
+            status: StatusCode::BAD_REQUEST,
+            code: "invalid_input",
+            message: r.body_text(),
+        }
+    }
+}
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         (self.status, Json(ErrorBody::new(self.code, self.message))).into_response()
@@ -213,6 +244,9 @@ mod tests {
         Arc::new(AppState {
             store: Store::open(&dir).unwrap(),
             accounts: Accounts::open(&dir).unwrap(),
+            webauthn: passkey::webauthn("http://localhost:8080").unwrap(),
+            ceremonies: passkey::Ceremonies::default(),
+            origin: "http://localhost:8080".into(),
             started: Instant::now(),
         })
     }
