@@ -631,8 +631,9 @@ paths:
         sonst 400 `invalid_grant`.
         `authorization_code`: Code ist einmalig und 60 s gültig, `code_verifier` muss zur
         `code_challenge` passen (S256), `redirect_uri` und `resource` wie bei /oauth/authorize.
-        `refresh_token`: rotiert, jedes Refresh-Token gilt genau einmal; wird ein schon benutztes
-        erneut vorgelegt, sind Access- und Refresh-Token dieser Freigabe widerrufen.
+        `refresh_token`: rotiert, jedes Refresh-Token gilt genau einmal. Kommt das direkt vorherige
+        (eben ersetzte) Refresh-Token erneut, sind Access- und Refresh-Token dieser Freigabe widerrufen;
+        ältere verbrauchte Refresh-Tokens geben nur 400 `invalid_grant`.
         Abgelaufene Access-Tokens und verbrauchte oder widerrufene Refresh-Tokens räumt der Server auf.
       security: []
       requestBody:
