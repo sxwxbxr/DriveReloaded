@@ -22,6 +22,7 @@ info:
     - Zeiten sind Unix-Sekunden (UTC), Grössen Bytes.
     - Rechte prüft immer der Server, nie nur die Oberfläche: jede Anfrage auf `/admin/*` ohne
       `is_admin` → 403 `forbidden`, ebenso jeder Zugriff auf fremde Sitzungen, Tokens oder Einträge.
+      /admin/* geht nur mit Web-Sitzung, nie mit API-Token.
     - Fehler sind immer `Error`; Clients entscheiden nach `error.code`.
 servers:
   - url: /api
@@ -349,6 +350,124 @@ paths:
               schema: { type: array, items: { $ref: "#/components/schemas/Vault" } }
         default: { $ref: "#/components/responses/Error" }
 
+  # ---------- Anmeldung (Passkey) und Einladung annehmen ----------
+  /auth/login/start:
+    post:
+      x-status: planned
+      summary: Passkey-Anmeldung beginnen (discoverable, ohne Nutzername)
+      security: []
+      responses:
+        "200":
+          description: Optionen für `PublicKeyCredential.parseRequestOptionsFromJSON`
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [options]
+                properties:
+                  options: { type: object, description: "PublicKeyCredentialRequestOptionsJSON (WebAuthn Level 3)" }
+        default: { $ref: "#/components/responses/Error" }
+  /auth/login/finish:
+    post:
+      x-status: planned
+      summary: Passkey-Anmeldung abschliessen; setzt den Sitzungs-Cookie
+      description: |
+        Setzt `dr_session` (HttpOnly, Secure, SameSite=Strict, Path=/, 30 Tage).
+        Unbekannter oder ungültiger Passkey, abgelaufene Anmeldung → 401 `unauthorized`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [credential]
+              properties:
+                credential: { type: object, description: "`credential.toJSON()` aus `navigator.credentials.get`" }
+      responses:
+        "200":
+          description: Angemeldet
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Me" } }
+        default: { $ref: "#/components/responses/Error" }
+  /auth/logout:
+    post:
+      x-status: planned
+      summary: Eigene Sitzung beenden und Cookie löschen
+      responses:
+        "204": { description: Abgemeldet }
+        default: { $ref: "#/components/responses/Error" }
+  /invites/{token}:
+    get:
+      x-status: planned
+      summary: Einladung ansehen, ohne Anmeldung
+      description: Unbekannt → 404 `not_found`; abgelaufen, zurückgezogen oder schon eingelöst → 410 `gone`.
+      security: []
+      parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: Einladung
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [name, expires_at]
+                properties:
+                  name: { type: [string, "null"], description: "Vorschlag für den Nutzernamen" }
+                  expires_at: { type: integer }
+        default: { $ref: "#/components/responses/Error" }
+  /invites/{token}/register/start:
+    post:
+      x-status: planned
+      summary: Konto aus Einladung anlegen, Schritt 1 (Passkey erzeugen)
+      description: |
+        Name: 1 bis 32 Zeichen, Buchstaben, Ziffern, `.`, `_`, `-`, nicht mit `.` beginnend (sonst 400 `invalid_input`).
+        Vergeben (ohne Gross/Klein) → 409 `conflict`. Einladung wie bei GET 404/410.
+      security: []
+      parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+      responses:
+        "200":
+          description: Optionen für `PublicKeyCredential.parseCreationOptionsFromJSON`
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [options]
+                properties:
+                  options: { type: object, description: "PublicKeyCredentialCreationOptionsJSON (WebAuthn Level 3)" }
+        default: { $ref: "#/components/responses/Error" }
+  /invites/{token}/register/finish:
+    post:
+      x-status: planned
+      summary: Konto aus Einladung anlegen, Schritt 2; meldet an wie /auth/login/finish
+      description: Name inzwischen vergeben → 409 `conflict`; Passkey ungültig → 401 `unauthorized`.
+      security: []
+      parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [credential]
+              properties:
+                credential: { type: object, description: "`credential.toJSON()` aus `navigator.credentials.create`" }
+      responses:
+        "200":
+          description: Konto angelegt und angemeldet
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Me" } }
+        default: { $ref: "#/components/responses/Error" }
+
   # ---------- Konto, Tokens, Sitzungen ----------
   /me:
     get:
@@ -359,15 +478,7 @@ paths:
           description: Nutzer
           content:
             application/json:
-              schema:
-                type: object
-                required: [id, name, is_admin, used_bytes]
-                properties:
-                  id: { type: string }
-                  name: { type: string }
-                  is_admin: { type: boolean }
-                  used_bytes: { type: integer }
-                  quota_bytes: { type: [integer, "null"] }
+              schema: { $ref: "#/components/schemas/Me" }
         default: { $ref: "#/components/responses/Error" }
 
   /tokens:
@@ -558,7 +669,9 @@ components:
       type: http
       scheme: bearer
       description: |
-        Web-Sitzung (nach Passkey-Login) oder API-Token aus /tokens.
+        Web-Sitzung (Cookie `dr_session` nach Passkey-Login) oder API-Token aus /tokens als
+        `Authorization: Bearer <secret>`. Fehlt beides oder ist es ungültig → 401 `unauthorized`.
+        Endpunkte mit `security: []` gehen ohne Anmeldung.
         Tokens mit `kind: mcp` sehen keine Tresor-Bereiche (`vault: true`): solche Pfade antworten
         mit 403 `vault_locked`, und sie erscheinen nicht in Listen, Suche und /recent.
         Scope `read` → schreibende Aufrufe 403 `forbidden`.
@@ -604,10 +717,21 @@ components:
         - not_found            # 404
         - conflict             # 409, Ziel existiert schon
         - cursor_expired       # 410
+        - gone                 # 410, Einladung abgelaufen oder eingelöst
         - precondition_failed  # 412, rev passt nicht
         - payload_too_large    # 413
         - internal             # 500
         - maintenance          # 503
+
+    Me:
+      type: object
+      required: [id, name, is_admin, used_bytes]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        is_admin: { type: boolean }
+        used_bytes: { type: integer }
+        quota_bytes: { type: [integer, "null"] }
 
     Entry:
       type: object

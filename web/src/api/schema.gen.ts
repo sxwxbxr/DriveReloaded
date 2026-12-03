@@ -831,6 +831,276 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/login/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Passkey-Anmeldung beginnen (discoverable, ohne Nutzername) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Optionen für `PublicKeyCredential.parseRequestOptionsFromJSON` */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description PublicKeyCredentialRequestOptionsJSON (WebAuthn Level 3) */
+                            options: Record<string, never>;
+                        };
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/login/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Passkey-Anmeldung abschliessen; setzt den Sitzungs-Cookie
+         * @description Setzt `dr_session` (HttpOnly, Secure, SameSite=Strict, Path=/, 30 Tage).
+         *     Unbekannter oder ungültiger Passkey, abgelaufene Anmeldung → 401 `unauthorized`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description `credential.toJSON()` aus `navigator.credentials.get` */
+                        credential: Record<string, never>;
+                    };
+                };
+            };
+            responses: {
+                /** @description Angemeldet */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Me"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Eigene Sitzung beenden und Cookie löschen */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Abgemeldet */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invites/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Einladung ansehen, ohne Anmeldung
+         * @description Unbekannt → 404 `not_found`; abgelaufen, zurückgezogen oder schon eingelöst → 410 `gone`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    token: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Einladung */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Vorschlag für den Nutzernamen */
+                            name: string | null;
+                            expires_at: number;
+                        };
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invites/{token}/register/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Konto aus Einladung anlegen, Schritt 1 (Passkey erzeugen)
+         * @description Name: 1 bis 32 Zeichen, Buchstaben, Ziffern, `.`, `_`, `-`, nicht mit `.` beginnend (sonst 400 `invalid_input`).
+         *     Vergeben (ohne Gross/Klein) → 409 `conflict`. Einladung wie bei GET 404/410.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    token: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        name: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Optionen für `PublicKeyCredential.parseCreationOptionsFromJSON` */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description PublicKeyCredentialCreationOptionsJSON (WebAuthn Level 3) */
+                            options: Record<string, never>;
+                        };
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invites/{token}/register/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Konto aus Einladung anlegen, Schritt 2; meldet an wie /auth/login/finish
+         * @description Name inzwischen vergeben → 409 `conflict`; Passkey ungültig → 401 `unauthorized`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    token: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description `credential.toJSON()` aus `navigator.credentials.create` */
+                        credential: Record<string, never>;
+                    };
+                };
+            };
+            responses: {
+                /** @description Konto angelegt und angemeldet */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Me"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me": {
         parameters: {
             query?: never;
@@ -854,13 +1124,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            id: string;
-                            name: string;
-                            is_admin: boolean;
-                            used_bytes: number;
-                            quota_bytes?: number | null;
-                        };
+                        "application/json": components["schemas"]["Me"];
                     };
                 };
                 default: components["responses"]["Error"];
@@ -1346,7 +1610,14 @@ export interface components {
          * @description Neue Codes können dazukommen; unbekannte wie `internal` behandeln.
          * @enum {string}
          */
-        ErrorCode: "invalid_input" | "unauthorized" | "forbidden" | "vault_locked" | "not_found" | "conflict" | "cursor_expired" | "precondition_failed" | "payload_too_large" | "internal" | "maintenance";
+        ErrorCode: "invalid_input" | "unauthorized" | "forbidden" | "vault_locked" | "not_found" | "conflict" | "cursor_expired" | "gone" | "precondition_failed" | "payload_too_large" | "internal" | "maintenance";
+        Me: {
+            id: string;
+            name: string;
+            is_admin: boolean;
+            used_bytes: number;
+            quota_bytes?: number | null;
+        };
         Entry: {
             /** @description Stabil über Überschreiben, Umbenennen und Verschieben. Nach Papierkorb und Wiederherstellen neu. */
             id: string;
