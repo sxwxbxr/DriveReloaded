@@ -36,8 +36,9 @@ export function InvitesCard() {
   }
 
   return (
-    <Card title="Einladungen" wide aside={<Button onClick={() => setStep({ kind: 'form' })}>Einladen</Button>}>
+    <Card title="Einladungen" wide busy={loaded.status === 'loading'} aside={<Button onClick={() => setStep({ kind: 'form' })}>Einladen</Button>}>
       {loaded.status === 'error' && <p role="alert">Einladungen nicht verfügbar</p>}
+      {loaded.status === 'ready' && loaded.data.length === 0 && <p className={styles.muted}>Keine offenen Einladungen</p>}
       {failed && <p role="alert">Einladung konnte nicht zurückgezogen werden</p>}
       {loaded.status === 'ready' && loaded.data.length > 0 && (
         <div className={styles.scroller}>
