@@ -89,7 +89,7 @@ pub async fn require(State(s): Shared, mut req: Request, next: Next) -> ApiResul
     let path = req.uri().path();
     let is_session = matches!(auth.via, Via::Session { .. });
     // Ein entwendetes Token soll sich weder neue Tokens ausstellen noch Sitzungen verwalten können.
-    let session_only = ["/api/tokens", "/api/sessions", "/api/auth/"]
+    let session_only = ["/api/tokens", "/api/sessions", "/api/auth/", "/api/oauth/"]
         .iter()
         .any(|p| path.starts_with(p));
     if session_only && !is_session {

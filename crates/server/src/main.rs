@@ -1,5 +1,6 @@
 mod admin;
 mod auth;
+mod oauth;
 mod passkey;
 mod stats;
 mod sysinfo;
@@ -122,12 +123,14 @@ fn router(state: Arc<AppState>, body_limit: usize) -> Router {
         .route("/api/versions", get(versions))
         .merge(auth::routes())
         .merge(admin::routes())
+        .merge(oauth::protected_routes())
         // Alles oberhalb braucht eine Anmeldung, alles darunter nicht.
         // Innen zählt `stats` (sieht schon die Anmeldung), aussen prüft `auth::require`.
         .route_layer(middleware::from_fn_with_state(state.clone(), stats::record))
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::require))
         .route("/api/health", get(health))
         .merge(passkey::routes())
+        .merge(oauth::routes())
         // shortcut: ganze Datei im Speicher, bis 100 MB (Cloudflare-Grenze); große Dateien kommen mit tus in Stücken
         .layer(DefaultBodyLimit::max(body_limit))
         .with_state(state)
