@@ -19,7 +19,7 @@ export function UsageCard() {
   const [loaded] = useLoad(() => api.usage(), 'usage')
 
   return (
-    <Card title="Belegung">
+    <Card title="Belegung" busy={loaded.status === 'loading'}>
       {loaded.status === 'error' && <p role="alert">Belegung nicht verfügbar</p>}
       {loaded.status === 'ready' && (
         <ul className={styles.usage}>

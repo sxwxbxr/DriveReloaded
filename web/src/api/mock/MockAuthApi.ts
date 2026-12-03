@@ -1,4 +1,4 @@
-import type { AuthApi } from '../AuthApi'
+import type { AuthApi, ConsentRequest } from '../AuthApi'
 import { ApiError, type ApiToken, type NewToken } from '../types'
 import type { MockDriveApi } from './MockDriveApi'
 
@@ -9,7 +9,7 @@ export const MOCK_INVITE_TOKEN = 'demo'
 export class MockAuthApi implements AuthApi {
   private readonly drive: MockDriveApi
   private tokenList: ApiToken[] = [
-    { id: 't1', name: 'Laptop', kind: 'device', scope: 'write', createdAt: 1_764_000_000, lastUsedAt: 1_764_700_000 },
+    { id: 't1', name: 'Laptop', kind: 'device', scope: 'write', createdAt: 1_764_000_000, lastUsedAt: 1_764_700_000, expiresAt: null },
   ]
   private nextTokenId = 2
 
@@ -24,6 +24,14 @@ export class MockAuthApi implements AuthApi {
 
   async logout() {
     this.drive.signedIn = false
+  }
+
+  async consent(request: ConsentRequest, approve: boolean) {
+    if (!this.drive.signedIn) throw new ApiError('unauthorized', 'Nicht angemeldet')
+    const url = new URL(request.redirect_uri)
+    url.searchParams.set(approve ? 'code' : 'error', approve ? `mock-${request.scope}` : 'access_denied')
+    if (request.state) url.searchParams.set('state', request.state)
+    return url.toString()
   }
 
   async invite(token: string) {
@@ -46,7 +54,7 @@ export class MockAuthApi implements AuthApi {
 
   async createToken(input: NewToken) {
     if (input.name.trim() === '') throw new ApiError('invalid_input', 'Name fehlt')
-    const token: ApiToken = { ...input, id: `t${this.nextTokenId++}`, createdAt: Math.floor(Date.now() / 1000), lastUsedAt: null }
+    const token: ApiToken = { ...input, id: `t${this.nextTokenId++}`, createdAt: Math.floor(Date.now() / 1000), lastUsedAt: null, expiresAt: null }
     this.tokenList.push(token)
     return { token, secret: `dr_mock_${token.id}` }
   }

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import type { ApiToken, NewToken, TokenKind, TokenScope } from '../../api/types'
 import { useAuthApi } from '../../app/AuthApiContext'
-import { formatModified } from '../../shared/lib/format'
+import { formatModified, formatTime } from '../../shared/lib/format'
 import { useLoad } from '../../shared/lib/useLoad'
 import { Button } from '../../shared/ui/Button'
 import { Card } from '../../shared/ui/Card'
@@ -41,8 +41,9 @@ export function AccessPage() {
   const close = () => setStep({ kind: 'idle' })
 
   return (
-    <Card title="Zugänge für KI und Geräte" wide aside={<Button onClick={() => setStep({ kind: 'form' })}>Neuer Zugang</Button>}>
+    <Card title="Zugänge für KI und Geräte" wide busy={loaded.status === 'loading'} aside={<Button onClick={() => setStep({ kind: 'form' })}>Neuer Zugang</Button>}>
       {loaded.status === 'error' && <p role="alert">Zugänge nicht verfügbar</p>}
+      {loaded.status === 'ready' && loaded.data.length === 0 && <p className={styles.muted}>Keine Zugänge</p>}
       {revokeFailed && <p role="alert">Zugang konnte nicht widerrufen werden</p>}
       {loaded.status === 'ready' && loaded.data.length > 0 && (
         <div className={styles.scroller}>
@@ -53,6 +54,7 @@ export function AccessPage() {
                 <th scope="col">Art</th>
                 <th scope="col">Rechte</th>
                 <th scope="col">Zuletzt benutzt</th>
+                <th scope="col">Läuft ab</th>
                 <th scope="col">
                   <span className="visually-hidden">Aktion</span>
                 </th>
@@ -65,6 +67,7 @@ export function AccessPage() {
                   <td>{KINDS[token.kind]}</td>
                   <td>{SCOPES[token.scope]}</td>
                   <td className={styles.muted}>{token.lastUsedAt === null ? 'Nie' : formatModified(token.lastUsedAt)}</td>
+                  <td className={styles.muted}>{token.expiresAt === null ? 'Nie' : `${formatModified(token.expiresAt)} ${formatTime(token.expiresAt)}`}</td>
                   <td className={styles.end}>
                     <Button aria-label={`Zugang ${token.name} widerrufen`} onClick={() => setStep({ kind: 'revoke', token })}>
                       Widerrufen

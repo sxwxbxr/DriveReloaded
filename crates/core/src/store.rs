@@ -65,6 +65,17 @@ pub fn is_precondition_failed(e: &io::Error) -> bool {
 }
 
 /// Prüft `if_match` gegen den aktuellen Stand von `abs`; fehlt die Datei, passt keine rev.
+/// Vertrauensgrenze: der Name ist ein einzelnes Segment, kein versteckter Pfad (Windows trennt auch mit \).
+pub fn check_entry_name(name: &str) -> io::Result<()> {
+    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', ':']) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "ungültiger Dateiname",
+        ));
+    }
+    Ok(())
+}
+
 fn check_rev(abs: &Path, if_match: Option<&str>) -> io::Result<()> {
     let Some(expected) = if_match else {
         return Ok(());
@@ -485,14 +496,14 @@ impl Store {
     fn new_target(&self, rel: &str) -> io::Result<PathBuf> {
         let rel = rel.trim_end_matches('/');
         let (parent_rel, name) = rel.rsplit_once('/').unwrap_or(("", rel));
-        let invalid = |msg: &str| Err(io::Error::new(io::ErrorKind::InvalidInput, msg.to_owned()));
-        // Vertrauensgrenze: der Name ist ein einzelnes Segment, kein versteckter Pfad (Windows trennt auch mit \)
-        if name.is_empty() || name == "." || name == ".." || name.contains(['\\', ':']) {
-            return invalid("ungültiger Name");
-        }
+        // Vertrauensgrenze: der Name ist ein einzelnes Segment, kein versteckter Pfad
+        check_entry_name(name)?;
         let parent = fs::resolve(&self.files, parent_rel)?;
         if self.rel_of(&parent).is_empty() && name.starts_with(['@', '~']) {
-            return invalid("Namen mit @ oder ~ sind auf oberster Ebene reserviert");
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Namen mit @ oder ~ sind auf oberster Ebene reserviert",
+            ));
         }
         Ok(parent.join(name))
     }
