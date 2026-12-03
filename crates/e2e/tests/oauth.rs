@@ -2,7 +2,7 @@
 //! vom 401 über Registrierung, Zustimmung und Token bis zum Werkzeugaufruf und Refresh.
 
 use std::net::TcpListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::Duration;
 
@@ -36,17 +36,18 @@ fn free_port() -> u16 {
         .port()
 }
 
-/// Baut den Server (im selben target, also meist schon aktuell) und startet ihn.
-async fn start_server(data: &PathBuf, port: u16, origin: &str) -> Server {
+/// Startet das Server-Binary aus `target/`; ein verschachteltes `cargo build` würde mit dem
+/// äusseren cargo um das Lock streiten, deshalb baut CI es vorher.
+async fn start_server(data: &Path, port: u16, origin: &str) -> Server {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let status = Command::new(env!("CARGO"))
-        .args(["build", "-q", "-p", "drivereloaded-server"])
-        .current_dir(&root)
-        .status()
-        .unwrap();
-    assert!(status.success(), "Server baut nicht");
     let target = std::env::var("CARGO_TARGET_DIR").map_or(root.join("target"), PathBuf::from);
-    let child = Command::new(target.join("debug/drivereloaded-server"))
+    let binary = target.join("debug/drivereloaded-server");
+    assert!(
+        binary.is_file(),
+        "{} fehlt: vorher `cargo build -p drivereloaded-server` ausführen",
+        binary.display()
+    );
+    let child = Command::new(binary)
         .env("DR_DATA_DIR", data)
         .env("DR_BIND", format!("127.0.0.1:{port}"))
         .env("DR_ORIGIN", origin)
