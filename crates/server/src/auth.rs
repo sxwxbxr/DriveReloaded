@@ -67,9 +67,21 @@ pub async fn require(State(s): Shared, mut req: Request, next: Next) -> ApiResul
             "Token darf nur lesen",
         ));
     }
+    let path = req.uri().path();
+    let is_session = matches!(auth.via, Via::Session { .. });
+    // Ein entwendetes Token soll sich weder neue Tokens ausstellen noch Sitzungen verwalten können.
+    let session_only = ["/api/tokens", "/api/sessions", "/api/auth/"]
+        .iter()
+        .any(|p| path.starts_with(p));
+    if session_only && !is_session {
+        return Err(error(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "nur mit Web-Sitzung",
+        ));
+    }
     // Admin-Bereich nur mit eigener Web-Sitzung, nie mit Token (Vertrag); gilt für jede künftige /admin-Route.
-    let admin_ok = auth.user.is_admin && matches!(auth.via, Via::Session { .. });
-    if req.uri().path().starts_with("/api/admin/") && !admin_ok {
+    if path.starts_with("/api/admin/") && !(auth.user.is_admin && is_session) {
         return Err(error(StatusCode::FORBIDDEN, "forbidden", "nur für Admins"));
     }
     req.extensions_mut().insert(auth);
@@ -214,6 +226,24 @@ mod tests {
         let (status, token) = call(&s, req).await;
         assert_eq!(status, StatusCode::CREATED);
         let bearer = format!("Bearer {}", token["secret"].as_str().unwrap());
+        let write = s
+            .accounts
+            .create_token(&me_id(&s, &cookie).await, "Sync", "write", "device")
+            .unwrap()
+            .1;
+        let write_bearer = format!("Bearer {write}");
+
+        // Tippfehler im scope wird abgelehnt, nicht zum Schreib-Token
+        let req = Request::post("/api/tokens")
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"name":"x","scope":"Read","kind":"mcp"}"#))
+            .unwrap();
+        let (status, body) = call(&s, req).await;
+        assert_eq!(
+            (status, body["error"]["code"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("invalid_input"))
+        );
 
         let req = Request::get("/api/me")
             .header(header::AUTHORIZATION, &bearer)
@@ -235,6 +265,28 @@ mod tests {
             (StatusCode::FORBIDDEN, Some("forbidden"))
         );
 
+        // Token verwaltet weder Tokens noch Sitzungen
+        for (method, uri) in [
+            ("GET", "/api/tokens"),
+            ("POST", "/api/tokens"),
+            ("DELETE", "/api/tokens/x"),
+            ("GET", "/api/sessions"),
+            ("DELETE", "/api/sessions/x"),
+            ("POST", "/api/auth/logout"),
+        ] {
+            let req = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header(header::AUTHORIZATION, &write_bearer)
+                .body(Body::empty())
+                .unwrap();
+            assert_eq!(
+                call(&s, req).await.0,
+                StatusCode::FORBIDDEN,
+                "{method} {uri}"
+            );
+        }
+
         // Liste zeigt das Geheimnis nie wieder
         let req = Request::get("/api/tokens")
             .header(header::COOKIE, &cookie)
@@ -243,6 +295,14 @@ mod tests {
         let (_, list) = call(&s, req).await;
         assert_eq!(list[0]["name"], "Gemini");
         assert!(list[0].get("secret").is_none());
+    }
+
+    async fn me_id(s: &Arc<AppState>, cookie: &str) -> String {
+        let req = Request::get("/api/me")
+            .header(header::COOKIE, cookie)
+            .body(Body::empty())
+            .unwrap();
+        call(s, req).await.1["id"].as_str().unwrap().to_owned()
     }
 
     #[tokio::test]
