@@ -36,8 +36,8 @@ pub enum Status {
     Syncing,
     /// Alles abgeglichen; enthält, was der letzte Abgleich getan hat.
     UpToDate(SyncReport),
-    /// Abgeglichen bis auf einzelne Dateien in `report.failed`; der nächste
-    /// Abgleich versucht sie erneut.
+    /// Abgeglichen bis auf einzelne Dateien in `report.failed` (der nächste
+    /// Abgleich versucht sie erneut) oder `report.too_large`.
     Incomplete(SyncReport),
     Paused,
     /// Server nicht erreichbar, nächster Versuch nach `retry_in`.
@@ -190,7 +190,9 @@ impl<R: Remote, F: FnMut(Status)> Agent<R, F> {
                 self.backoff.reset();
                 let status = match report.held_back_deletions {
                     Some(mass) => Status::NeedsConfirmation(mass),
-                    None if !report.failed.is_empty() => Status::Incomplete(report),
+                    None if !report.failed.is_empty() || !report.too_large.is_empty() => {
+                        Status::Incomplete(report)
+                    }
                     None => Status::UpToDate(report),
                 };
                 (status, self.options.poll_interval)

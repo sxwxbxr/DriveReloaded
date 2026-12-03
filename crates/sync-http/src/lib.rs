@@ -214,6 +214,8 @@ fn error_from_code(code: &str, server_error: bool) -> RemoteError {
         "not_found" => RemoteError::NotFound,
         "cursor_expired" => RemoteError::CursorExpired,
         "unauthorized" => RemoteError::Unauthorized,
+        // Ein Proxy davor (Cloudflare: 100 MB) antwortet ohne JSON-Fehler.
+        "payload_too_large" | "http_413" => RemoteError::TooLarge,
         "maintenance" | "internal" => RemoteError::Unavailable(code.to_owned()),
         _ if server_error => RemoteError::Unavailable(code.to_owned()),
         _ => RemoteError::Rejected(code.to_owned()),
@@ -283,6 +285,12 @@ mod tests {
             error_from_code("maintenance", false),
             RemoteError::Unavailable(_)
         ));
+        for code in ["payload_too_large", "http_413"] {
+            assert!(matches!(
+                error_from_code(code, false),
+                RemoteError::TooLarge
+            ));
+        }
         assert!(matches!(
             error_from_code("http_502", true),
             RemoteError::Unavailable(_)

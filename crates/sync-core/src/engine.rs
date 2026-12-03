@@ -1,6 +1,6 @@
 //! Führt einen Abgleich aus: Journal holen, scannen, planen, ausführen.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -53,6 +53,8 @@ pub struct SyncReport {
     pub conflict_copies: Vec<SyncPath>,
     /// Aktionen, die fehlschlugen und im nächsten Abgleich erneut versucht werden.
     pub failed: Vec<(SyncPath, String)>,
+    /// Zu gross für den Server; erst eine geänderte Grösse wird erneut hochgeladen.
+    pub too_large: Vec<SyncPath>,
     /// Gesetzt, wenn Löschungen wegen des Schutzes zurückgehalten wurden.
     pub held_back_deletions: Option<MassDeletion>,
 }
@@ -75,6 +77,8 @@ enum Outcome {
     Superseded,
     /// Beide Seiten waren schon gleich, nur der Stand wurde festgehalten.
     AlreadyEqual,
+    /// Der Server nimmt die Datei in dieser Grösse nicht an.
+    TooLarge,
 }
 
 pub struct SyncEngine<R> {
@@ -85,6 +89,10 @@ pub struct SyncEngine<R> {
     options: SyncOptions,
     /// Gesetzt: neue und geänderte Server-Dateien nur als Platzhalter anlegen.
     placeholders: Option<Box<dyn Placeholders>>,
+    /// Dateien, die der Server zu gross fand, mit ihrer damaligen Grösse.
+    /// Erst eine andere Grösse versucht es erneut, statt bei jedem Abgleich
+    /// gigabyteweise umsonst hochzuladen.
+    too_large: HashMap<SyncPath, u64>,
 }
 
 impl<R: Remote> SyncEngine<R> {
@@ -104,6 +112,7 @@ impl<R: Remote> SyncEngine<R> {
             remote,
             options,
             placeholders: None,
+            too_large: HashMap::new(),
         }
     }
 
@@ -177,6 +186,11 @@ impl<R: Remote> SyncEngine<R> {
             match self.execute(planned, &remote, &local) {
                 Ok(Outcome::Done) => record(report, planned),
                 Ok(Outcome::AlreadyEqual) => {}
+                Ok(Outcome::TooLarge) => {
+                    if !report.too_large.contains(&planned.path) {
+                        report.too_large.push(planned.path.clone());
+                    }
+                }
                 Ok(Outcome::Superseded) => {
                     tracing::debug!(path = %planned.path, "inzwischen geändert, wird neu geplant")
                 }
@@ -241,6 +255,9 @@ impl<R: Remote> SyncEngine<R> {
         scanned: &LocalFile,
         expected: Option<&Revision>,
     ) -> SyncResult<Outcome> {
+        if self.too_large.get(path) == Some(&scanned.size) {
+            return Ok(Outcome::TooLarge);
+        }
         let mut file = match File::open(path.to_local(&self.root)) {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Outcome::Superseded),
@@ -248,6 +265,10 @@ impl<R: Remote> SyncEngine<R> {
         };
         let uploaded = match self.remote.upload(path, &mut file, expected) {
             Err(RemoteError::Conflict) => return Ok(Outcome::Superseded),
+            Err(RemoteError::TooLarge) => {
+                self.too_large.insert(path.clone(), scanned.size);
+                return Ok(Outcome::TooLarge);
+            }
             result => result?,
         };
         // Größe und Zeit aus dem Scan festhalten, nicht neu lesen: Hat sich

@@ -306,3 +306,24 @@ fn placeholder_mode_creates_placeholders_instead_of_downloading() {
     let again = desktop.sync().unwrap();
     assert!(again.uploaded.is_empty() && again.downloaded.is_empty());
 }
+
+#[test]
+fn too_large_files_are_reported_and_not_retried_until_they_change() {
+    let (remote, mut laptop, _) = setup();
+    remote.max_upload(Some(4));
+    laptop.write("gross.bin", b"12345");
+
+    let report = laptop.sync().unwrap();
+    assert_eq!(report.too_large, vec![path("gross.bin")]);
+    assert!(report.failed.is_empty());
+
+    // Auch wenn der Server es jetzt annähme: unverändert wird nicht neu hochgeladen.
+    remote.max_upload(None);
+    assert_eq!(laptop.sync().unwrap().too_large, vec![path("gross.bin")]);
+    assert!(remote.contents().is_empty());
+
+    laptop.write("gross.bin", b"123456");
+    let report = laptop.sync().unwrap();
+    assert_eq!(report.uploaded, vec![path("gross.bin")]);
+    assert!(report.too_large.is_empty());
+}
