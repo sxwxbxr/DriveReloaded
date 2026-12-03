@@ -121,6 +121,23 @@ fn id_for(db: &Connection, path: &str) -> io::Result<String> {
     Ok(id.to_string())
 }
 
+/// Setzt `id` und, falls zur aktuellen rev gespeichert, `blake3`.
+fn fill(db: &Connection, e: &mut fs::Entry) -> io::Result<()> {
+    e.id = id_for(db, &e.path)?;
+    e.blake3 = db
+        .query_row(
+            "SELECT blake3 FROM hashes WHERE path = ?1 AND rev = ?2",
+            [&e.path, &e.rev],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(db_err)?;
+    Ok(())
+}
+
+/// Pfad und alles darunter (`?1` = Pfad), ohne LIKE-Platzhalter.
+const UNDER: &str = "(path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || '/')";
+
 fn join_rel(parent: &str, name: &str) -> String {
     if parent.is_empty() {
         name.to_owned()
@@ -150,7 +167,8 @@ impl Store {
              CREATE TABLE IF NOT EXISTS trash (id INTEGER PRIMARY KEY, path TEXT NOT NULL, is_dir INTEGER NOT NULL, deleted_at INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS versions (id INTEGER PRIMARY KEY, path TEXT NOT NULL, size INTEGER NOT NULL, created_at INTEGER NOT NULL);
              CREATE INDEX IF NOT EXISTS versions_path ON versions(path);
-             CREATE TABLE IF NOT EXISTS ids (id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL UNIQUE);",
+             CREATE TABLE IF NOT EXISTS ids (id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL UNIQUE);
+             CREATE TABLE IF NOT EXISTS hashes (path TEXT PRIMARY KEY, rev TEXT NOT NULL, blake3 TEXT NOT NULL);",
         )
         .map_err(db_err)?;
         Ok(Self {
@@ -189,7 +207,7 @@ impl Store {
         let tx = db.transaction().map_err(db_err)?;
         for e in &mut entries {
             e.path = join_rel(&base, &e.name);
-            e.id = id_for(&tx, &e.path)?;
+            fill(&tx, e)?;
         }
         tx.commit().map_err(db_err)?;
         Ok(entries)
@@ -201,8 +219,8 @@ impl Store {
         let path = self.rel_of(&abs);
         let name = path.rsplit('/').next().unwrap_or_default().to_owned();
         let mut e = fs::entry(&abs, name)?;
-        e.id = id_for(&*self.lock()?, &path)?;
         e.path = path;
+        fill(&*self.lock()?, &mut e)?;
         Ok(e)
     }
 
@@ -232,12 +250,10 @@ impl Store {
             return Err(e);
         }
         // shortcut: ids des Gelöschten verfallen, Wiederherstellen vergibt neue; mit move die ids mitwandern lassen
-        db.execute(
-            // substr statt LIKE: `_` und `%` in Namen wären sonst Platzhalter
-            "DELETE FROM ids WHERE path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || '/'",
-            [&path],
-        )
-        .map_err(db_err)?;
+        for table in ["ids", "hashes"] {
+            db.execute(&format!("DELETE FROM {table} WHERE {UNDER}"), [&path])
+                .map_err(db_err)?;
+        }
         Ok(TrashEntry {
             id,
             path,
@@ -287,13 +303,7 @@ impl Store {
     /// Schreibt eine Datei. Eine bestehende Fassung wandert vorher in die Versionen.
     /// Mit `if_match` nur, wenn die aktuelle Fassung diese rev hat. Gibt den neuen Stand zurück.
     pub fn write(&self, rel: &str, data: &[u8], if_match: Option<&str>) -> io::Result<fs::Entry> {
-        let (parent_rel, name) = rel
-            .trim_end_matches('/')
-            .rsplit_once('/')
-            .unwrap_or(("", rel));
-        check_entry_name(name)?;
-        let parent = fs::resolve(&self.files, parent_rel)?;
-        let target = parent.join(name);
+        let target = self.new_target(rel)?;
         if target.is_dir() {
             return Err(io::Error::new(
                 io::ErrorKind::IsADirectory,
@@ -309,6 +319,7 @@ impl Store {
             let _ = std::fs::remove_file(&tmp);
             return Err(e);
         }
+        let hash = blake3::hash(data).to_hex().to_string();
         // Sperre über die ganze Übernahme: Version ablegen und neue Fassung einsetzen geschieht für
         // gleichzeitige Schreiber nacheinander, jede überschriebene Fassung landet in den Versionen.
         // Das Schreiben der Daten oben läuft bewusst ohne Sperre, sonst blockiert ein grosser Upload alle.
@@ -319,10 +330,109 @@ impl Store {
             let _ = std::fs::remove_file(&tmp);
             return Err(e);
         }
-        let path = self.rel_of(&target);
-        let mut e = fs::entry(&target, name.to_owned())?;
-        e.id = id_for(&db, &path)?;
+        let mut e = self.entry_at(&target)?;
+        db.execute(
+            "INSERT OR REPLACE INTO hashes (path, rev, blake3) VALUES (?1, ?2, ?3)",
+            params![e.path, e.rev, hash],
+        )
+        .map_err(db_err)?;
+        fill(&db, &mut e)?;
+        Ok(e)
+    }
+
+    /// Eintrag zu einem schon aufgelösten Pfad, ohne id (Aufrufer hält meist schon die Sperre).
+    fn entry_at(&self, abs: &Path) -> io::Result<fs::Entry> {
+        let path = self.rel_of(abs);
+        let name = path.rsplit('/').next().unwrap_or_default().to_owned();
+        let mut e = fs::entry(abs, name)?;
         e.path = path;
+        Ok(e)
+    }
+
+    /// Ziel für einen neuen Eintrag: Elternordner muss existieren, der Name ist ein einzelnes
+    /// gültiges Segment und auf oberster Ebene nicht `@…`/`~…` (reserviert für Bibliotheken/Geteiltes).
+    fn new_target(&self, rel: &str) -> io::Result<PathBuf> {
+        let rel = rel.trim_end_matches('/');
+        let (parent_rel, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+        // Vertrauensgrenze: der Name ist ein einzelnes Segment, kein versteckter Pfad
+        check_entry_name(name)?;
+        let parent = fs::resolve(&self.files, parent_rel)?;
+        if self.rel_of(&parent).is_empty() && name.starts_with(['@', '~']) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Namen mit @ oder ~ sind auf oberster Ebene reserviert",
+            ));
+        }
+        Ok(parent.join(name))
+    }
+
+    /// Legt einen Ordner an; existiert der Pfad schon → `AlreadyExists`.
+    pub fn create_folder(&self, rel: &str) -> io::Result<fs::Entry> {
+        let target = self.new_target(rel)?;
+        // unter der Sperre: sonst könnte ein gleichzeitiges rename den neuen, leeren Ordner ersetzen
+        let db = self.lock()?;
+        std::fs::create_dir(&target)?;
+        let mut e = self.entry_at(&target)?;
+        fill(&db, &mut e)?;
+        Ok(e)
+    }
+
+    /// Verschiebt oder benennt um. id, Versionen und Hash wandern mit, auch für alles in einem Ordner.
+    pub fn rename(&self, from: &str, to: &str, if_match: Option<&str>) -> io::Result<fs::Entry> {
+        let src = fs::resolve(&self.files, from)?;
+        let from_path = self.rel_of(&src);
+        if from_path.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Wurzelordner kann nicht verschoben werden",
+            ));
+        }
+        let dst = self.new_target(to)?;
+        let mut db = self.lock()?;
+        check_rev(&src, if_match)?;
+        // unter der Sperre prüfen: rename würde unter Linux eine Zieldatei still ersetzen
+        if dst.exists() {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "Ziel existiert schon",
+            ));
+        }
+        if dst.starts_with(&src) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Ordner kann nicht in sich selbst verschoben werden",
+            ));
+        }
+        std::fs::rename(&src, &dst)?;
+        let to_path = self.rel_of(&dst);
+        let moved = (|| {
+            let tx = db.transaction()?;
+            // Reste unter dem Ziel (z. B. über Samba gelöscht) machen Platz, sonst bricht UNIQUE
+            for table in ["ids", "hashes"] {
+                tx.execute(&format!("DELETE FROM {table} WHERE {UNDER}"), [&to_path])?;
+            }
+            for table in ["ids", "hashes", "versions"] {
+                tx.execute(
+                    &format!(
+                        "UPDATE {table} SET path = ?2 || substr(path, length(?1) + 1) WHERE {UNDER}"
+                    ),
+                    [&from_path, &to_path],
+                )?;
+            }
+            tx.commit()
+        })();
+        if let Err(e) = moved {
+            // Platte und Datenbank sollen zusammenpassen: Verschiebung zurücknehmen
+            return Err(match std::fs::rename(&dst, &src) {
+                Ok(()) => db_err(e),
+                // beides im Fehler, damit der Server es protokolliert: Platte und DB passen jetzt nicht zusammen
+                Err(back) => io::Error::other(format!(
+                    "DB-Fehler beim Verschieben ({e}), Zurücknehmen gescheitert ({back}): {to_path} prüfen"
+                )),
+            });
+        }
+        let mut e = self.entry_at(&dst)?;
+        fill(&db, &mut e)?;
         Ok(e)
     }
 
@@ -543,5 +653,80 @@ mod tests {
         // ohne AUTOINCREMENT vergäbe SQLite die eben frei gewordene höchste id erneut
         let new = s.write("b.txt", b"y", None).unwrap();
         assert_ne!(new.id, old.id);
+    }
+
+    #[test]
+    fn write_stores_blake3_for_the_current_rev_only() {
+        let s = store("blake3");
+        let e = s.write("h.txt", b"hallo", None).unwrap();
+        assert_eq!(
+            e.blake3.as_deref(),
+            Some(blake3::hash(b"hallo").to_hex().as_str())
+        );
+        // Änderung an der Datei vorbei (z. B. Samba): alter Hash darf nicht mehr gelten
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::fs::write(s.files.join("h.txt"), b"anders").unwrap();
+        assert_eq!(s.entry("h.txt").unwrap().blake3, None);
+    }
+
+    #[test]
+    fn folders_and_reserved_names() {
+        let s = store("folders");
+        let f = s.create_folder("Fotos").unwrap();
+        assert!(f.is_dir && f.mime.is_none());
+        assert_eq!(
+            s.create_folder("Fotos").unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(
+            s.create_folder("fehlt/x").unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+        for reserved in ["@Bibliothek", "~jemand"] {
+            assert_eq!(
+                s.create_folder(reserved).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput
+            );
+            assert_eq!(
+                s.write(reserved, b"x", None).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput
+            );
+        }
+        // nur oberste Ebene ist reserviert
+        s.create_folder("Fotos/@ok").unwrap();
+    }
+
+    #[test]
+    fn rename_moves_ids_versions_and_hashes_with_folder() {
+        let s = store("rename");
+        s.create_folder("Alt").unwrap();
+        let v1 = s.write("Alt/a.txt", b"v1", None).unwrap();
+        let v2 = s.write("Alt/a.txt", b"v2", Some(&v1.rev)).unwrap();
+        let folder_id = s.entry("Alt").unwrap().id;
+
+        let moved = s.rename("Alt", "Neu", None).unwrap();
+        assert_eq!(moved.id, folder_id);
+        let a = s.entry("Neu/a.txt").unwrap();
+        assert_eq!(a.id, v2.id);
+        assert_eq!(a.blake3, v2.blake3);
+        assert_eq!(s.versions("Neu/a.txt").unwrap().len(), 1);
+        assert!(!s.files.join("Alt").exists());
+
+        s.create_folder("Ziel").unwrap();
+        assert_eq!(
+            s.rename("Neu", "Ziel", None).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(
+            s.rename("Neu", "Neu/innen", None).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        assert!(is_precondition_failed(
+            &s.rename("Neu/a.txt", "b.txt", Some("alt")).unwrap_err()
+        ));
+        assert_eq!(
+            s.rename("", "x", None).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
     }
 }

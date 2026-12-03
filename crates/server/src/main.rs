@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use axum::body::Bytes;
+use axum::extract::Request;
 use axum::extract::rejection::{BytesRejection, JsonRejection};
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
@@ -119,6 +120,9 @@ fn router(state: Arc<AppState>, body_limit: usize) -> Router {
             get(list_files).put(put_file).delete(delete_file),
         )
         .route("/api/files/meta", get(file_meta))
+        .route("/api/files/content", get(download))
+        .route("/api/files/move", post(move_entry))
+        .route("/api/folders", post(create_folder))
         .route("/api/trash", get(list_trash))
         .route("/api/trash/{id}/restore", post(restore))
         .route("/api/versions", get(versions))
@@ -176,6 +180,107 @@ async fn put_file(
         &body,
         q.if_match.as_deref(),
     )?))
+}
+
+/// Inhalt mit Range-Unterstützung (tower-http), dazu ETag = rev und, wenn bekannt, die BLAKE3-Summe.
+async fn download(
+    State(s): Shared,
+    Query(q): Query<PathQuery>,
+    req: Request,
+) -> ApiResult<Response> {
+    let entry = s.store.entry(&q.path)?;
+    if entry.is_dir {
+        return Err(io::Error::new(
+            io::ErrorKind::IsADirectory,
+            "Ordner lassen sich nicht herunterladen",
+        )
+        .into());
+    }
+    let abs = fs::resolve(&s.store.files, &q.path)?;
+    let mut res = ServeFile::new(abs)
+        .try_call(req)
+        .await?
+        .map(axum::body::Body::new);
+    let headers = res.headers_mut();
+    if let Ok(etag) = HeaderValue::from_str(&format!("\"{}\"", entry.rev)) {
+        headers.insert(header::ETAG, etag);
+    }
+    if let Some(hash) = entry.blake3.and_then(|h| HeaderValue::from_str(&h).ok()) {
+        headers.insert("x-content-blake3", hash);
+    }
+    // Sicherheit: hochgeladenes HTML/SVG darf im Ursprung der App kein Skript ausführen (Cookie!)
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    if !shows_inline(entry.mime.as_deref().unwrap_or_default()) {
+        let disposition = format!(
+            "attachment; filename*=UTF-8''{}",
+            percent_encode(&entry.name)
+        );
+        if let Ok(v) = HeaderValue::from_str(&disposition) {
+            headers.insert(header::CONTENT_DISPOSITION, v);
+        }
+        headers.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static("sandbox; default-src 'none'"),
+        );
+    }
+    Ok(res)
+}
+
+/// Nur Typen, die der Browser nie als Dokument mit Skript ausführt, dürfen inline angezeigt werden.
+fn shows_inline(mime: &str) -> bool {
+    let image = mime.starts_with("image/") && mime != "image/svg+xml";
+    image
+        || mime.starts_with("audio/")
+        || mime.starts_with("video/")
+        || mime == "application/pdf"
+        || mime == "text/plain"
+}
+
+/// RFC 5987: alles ausser unreservierten ASCII-Zeichen als %XX.
+fn percent_encode(name: &str) -> String {
+    name.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+#[derive(Deserialize)]
+struct MoveBody {
+    from: String,
+    to: String,
+    if_match: Option<String>,
+}
+
+async fn move_entry(
+    State(s): Shared,
+    body: Result<Json<MoveBody>, JsonRejection>,
+) -> ApiResult<Json<fs::Entry>> {
+    let Json(b) = body?;
+    Ok(Json(s.store.rename(
+        &b.from,
+        &b.to,
+        b.if_match.as_deref(),
+    )?))
+}
+
+#[derive(Deserialize)]
+struct FolderBody {
+    path: String,
+}
+
+async fn create_folder(
+    State(s): Shared,
+    body: Result<Json<FolderBody>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<fs::Entry>)> {
+    let Json(b) = body?;
+    Ok((StatusCode::CREATED, Json(s.store.create_folder(&b.path)?)))
 }
 
 async fn file_meta(State(s): Shared, Query(q): Query<PathQuery>) -> ApiResult<Json<fs::Entry>> {
@@ -351,6 +456,95 @@ mod tests {
         let bytes = axum::body::to_bytes(res.into_body(), 1024).await.unwrap();
         let body: ErrorBody = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(body.error.code, "payload_too_large");
+    }
+
+    #[tokio::test]
+    async fn download_supports_range_etag_and_blake3() {
+        use axum::body::Body;
+        use tower::ServiceExt;
+
+        let s = state("dl");
+        let cookie = auth::test_login(&s, "seya", false);
+        let store = &s.store;
+        let e = store.write("t.txt", b"0123456789", None).unwrap();
+        for name in ["seite.html", "Bild ä.svg", "foto.png"] {
+            store
+                .write(name, b"<script>alert(1)</script>", None)
+                .unwrap();
+        }
+        let app = router(s.clone(), 1024);
+
+        let req = Request::get("/api/files/content?path=t.txt")
+            .header(header::COOKIE, &cookie)
+            .header(header::RANGE, "bytes=2-4")
+            .body(Body::empty())
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(
+            res.headers()[header::ETAG],
+            format!("\"{}\"", e.rev).as_str()
+        );
+        assert_eq!(
+            res.headers()["x-content-blake3"],
+            e.blake3.unwrap().as_str()
+        );
+        assert_eq!(res.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert!(
+            res.headers().get(header::CONTENT_DISPOSITION).is_none(),
+            "Text inline"
+        );
+        let bytes = axum::body::to_bytes(res.into_body(), 1024).await.unwrap();
+        assert_eq!(&bytes[..], b"234");
+
+        // HTML und SVG nie inline: sonst liefe hochgeladenes Skript mit der Sitzung des Nutzers
+        for (path, inline) in [
+            ("seite.html", false),
+            ("Bild%20%C3%A4.svg", false),
+            ("foto.png", true),
+        ] {
+            let req = Request::get(format!("/api/files/content?path={path}"))
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap();
+            let res = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(res.status(), StatusCode::OK, "{path}");
+            assert_eq!(res.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+            let disposition = res.headers().get(header::CONTENT_DISPOSITION);
+            assert_eq!(disposition.is_none(), inline, "{path}");
+            if !inline {
+                assert_eq!(
+                    res.headers()[header::CONTENT_SECURITY_POLICY],
+                    "sandbox; default-src 'none'"
+                );
+            }
+        }
+        let req = Request::get("/api/files/content?path=Bild%20%C3%A4.svg")
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(
+            res.headers()[header::CONTENT_DISPOSITION],
+            "attachment; filename*=UTF-8''Bild%20%C3%A4.svg"
+        );
+
+        let req = Request::post("/api/folders")
+            .header(header::COOKIE, &cookie)
+            .header(header::ORIGIN, s.origin.as_str())
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from("{kaputt"))
+            .unwrap();
+        let res = app.oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        let bytes = axum::body::to_bytes(res.into_body(), 1024).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<ErrorBody>(&bytes)
+                .unwrap()
+                .error
+                .code,
+            "invalid_input"
+        );
     }
 
     #[tokio::test]

@@ -19,6 +19,8 @@ pub struct Entry {
     pub rev: String,
     /// Bei Ordnern `None`.
     pub mime: Option<String>,
+    /// BLAKE3 (Hex); setzt der Store, wenn bekannt und zur aktuellen rev passend.
+    pub blake3: Option<String>,
 }
 
 /// Eintrag aus den Metadaten der Datei; `id` und `path` bleiben leer.
@@ -44,6 +46,7 @@ pub fn entry(path: &Path, name: String) -> io::Result<Entry> {
         // shortcut: rev aus mtime (ns) und Grösse statt Inhalts-Hash; reicht, weil jedes Schreiben eine neue Datei per rename einsetzt
         rev: format!("{:x}-{size:x}", since_epoch.as_nanos()),
         mime,
+        blake3: None,
         name,
     })
 }
