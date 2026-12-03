@@ -9,6 +9,7 @@ export function errorMessage(error: unknown, fallback: string): string {
   // Der Browser meldet so ein abgebrochenes oder abgelaufenes Passkey-Fenster.
   if (error instanceof DOMException && error.name === 'NotAllowedError') return 'Passkey abgebrochen'
   if (isApiError(error, 'payload_too_large')) return 'Zu gross'
+  if (isApiError(error, 'insufficient_storage')) return 'Kein Speicherplatz mehr'
   if (isApiError(error, 'maintenance')) return 'Wartung, bitte später erneut versuchen'
   if (isApiError(error, 'conflict')) return 'Name bereits vorhanden'
   if (isApiError(error, 'invalid_input')) return 'Ungültiger Name'
