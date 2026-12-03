@@ -11,8 +11,13 @@ tar -C web/dist -czf /tmp/dr-web.tgz .
 scp "$BIN" /tmp/dr-web.tgz deploy/drivereloaded.service "$PI":/tmp/
 
 ssh "$PI" 'set -e
-  id drivereloaded >/dev/null 2>&1 || sudo useradd --system --no-create-home --shell /usr/sbin/nologin drivereloaded
-  sudo install -d -o drivereloaded -g drivereloaded -m 750 /mnt/media/drive
+  id drivereloaded >/dev/null 2>&1 || sudo useradd --system --no-create-home --shell /usr/sbin/nologin --groups media drivereloaded
+  # Nie in einen fremden, schon gefüllten Ordner schreiben
+  if [ -d /mnt/media/drive ] && [ "$(stat -c %U /mnt/media/drive)" != drivereloaded ] && [ -n "$(ls -A /mnt/media/drive)" ]; then
+    echo "/mnt/media/drive existiert schon mit fremdem Inhalt, Abbruch" >&2; exit 1
+  fi
+  # setgid: neue Dateien gehören der Gruppe media, egal ob über DriveReloaded oder Samba angelegt
+  sudo install -d -o drivereloaded -g media -m 2770 /mnt/media/drive
   sudo install -d /opt/drivereloaded/web
   sudo install -m 755 /tmp/drivereloaded-server /opt/drivereloaded/drivereloaded-server
   sudo rm -rf /opt/drivereloaded/web/* && sudo tar -C /opt/drivereloaded/web -xzf /tmp/dr-web.tgz

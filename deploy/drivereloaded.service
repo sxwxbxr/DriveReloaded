@@ -7,7 +7,9 @@ RequiresMountsFor=/mnt/media
 
 [Service]
 User=drivereloaded
-Group=drivereloaded
+# Gruppe media wie die übrigen Ordner auf der Platte: swbr sieht und ändert die Dateien auch über Samba
+Group=media
+UMask=0002
 Environment=DR_DATA_DIR=/mnt/media/drive
 # Nur im Tailnet erreichbar, bis der Passkey-Login steht
 Environment=DR_BIND=100.73.91.22:8080
