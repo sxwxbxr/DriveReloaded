@@ -1,3 +1,4 @@
+mod admin;
 mod auth;
 mod passkey;
 
@@ -43,7 +44,12 @@ async fn main() -> io::Result<()> {
 
     let data_dir = PathBuf::from(std::env::var("DR_DATA_DIR").unwrap_or_else(|_| "data".into()));
     let bind = std::env::var("DR_BIND").unwrap_or_else(|_| "127.0.0.1:8080".into());
-    let origin = std::env::var("DR_ORIGIN").unwrap_or_else(|_| "http://localhost:8080".into());
+    let origin = std::env::var("DR_ORIGIN").unwrap_or_else(|_| {
+        tracing::warn!(
+            "DR_ORIGIN fehlt: Passkeys gehen nur über http://localhost:8080, von anderen Geräten scheitert jede Anmeldung"
+        );
+        "http://localhost:8080".into()
+    });
 
     let state = Arc::new(AppState {
         store: Store::open(&data_dir)?,
@@ -107,6 +113,7 @@ fn router(state: Arc<AppState>, body_limit: usize) -> Router {
         .route("/api/trash/{id}/restore", post(restore))
         .route("/api/versions", get(versions))
         .merge(auth::routes())
+        .merge(admin::routes())
         // Alles oberhalb braucht eine Anmeldung, alles darunter nicht.
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::require))
         .route("/api/health", get(health))

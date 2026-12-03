@@ -338,6 +338,47 @@ impl Accounts {
         open_invite(&*self.lock()?, secret).map(|(invite, _)| invite)
     }
 
+    /// Offene Einladungen (nicht abgelaufen, nicht eingelöst), neueste zuerst.
+    pub fn invites(&self) -> io::Result<Vec<Invite>> {
+        let db = self.lock()?;
+        let mut stmt = db
+            .prepare(
+                "SELECT id, name, quota_bytes, created_at, expires_at FROM invites
+                 WHERE used_at IS NULL AND expires_at > ?1 ORDER BY created_at DESC",
+            )
+            .map_err(db_err)?;
+        stmt.query_map([now()], |r| {
+            Ok(Invite {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                quota_bytes: r.get(2)?,
+                created_at: r.get(3)?,
+                expires_at: r.get(4)?,
+            })
+        })
+        .map_err(db_err)?
+        .collect::<Result<_, _>>()
+        .map_err(db_err)
+    }
+
+    /// Einladung zurückziehen: gilt danach als eingelöst (410), die Zeile bleibt für die Nachvollziehbarkeit.
+    pub fn revoke_invite(&self, id: &str) -> io::Result<()> {
+        let n = self
+            .lock()?
+            .execute(
+                "UPDATE invites SET used_at = ?2 WHERE id = ?1 AND used_at IS NULL",
+                params![id, now()],
+            )
+            .map_err(db_err)?;
+        if n == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "Einladung nicht offen",
+            ));
+        }
+        Ok(())
+    }
+
     /// Einladung einlösen: Konto mit Passkey anlegen und Einladung entwerten, alles oder nichts.
     pub fn accept_invite(
         &self,
@@ -736,6 +777,20 @@ mod tests {
 
         let (_, old) = a.create_invite(None, None, true, 0).unwrap();
         assert!(is_gone(&a.invite(&old).unwrap_err()));
+    }
+
+    #[test]
+    fn revoked_invite_is_gone_and_not_listed() {
+        let a = accounts("invite-revoke");
+        let (invite, secret) = a.create_invite(None, None, false, 3600).unwrap();
+        assert_eq!(a.invites().unwrap().len(), 1);
+        a.revoke_invite(&invite.id).unwrap();
+        assert!(a.invites().unwrap().is_empty());
+        assert!(is_gone(&a.invite(&secret).unwrap_err()));
+        assert_eq!(
+            a.revoke_invite(&invite.id).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
     }
 
     #[test]
