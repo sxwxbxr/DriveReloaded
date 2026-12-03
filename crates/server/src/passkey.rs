@@ -26,6 +26,7 @@ use crate::{ApiError, ApiResult, AppState, Shared};
 
 const CEREMONY_TTL: Duration = Duration::from_secs(300);
 /// Obergrenze gegen Speicherfluten durch anonyme start-Aufrufe.
+// shortcut: wer 1000 Starts in 5 Minuten schickt, sperrt kurz alle Logins aus; mit Rate-Limit je IP (Cloudflare) ablösen, sobald online
 const MAX_CEREMONIES: usize = 1000;
 
 pub enum Ceremony {
