@@ -7,6 +7,9 @@ use super::*;
 #[derive(Debug, Serialize, PartialEq)]
 pub struct Share {
     pub id: String,
+    /// Für die Ablage des Besitzers; nach aussen zählt nur der Name.
+    #[serde(skip)]
+    pub owner_id: String,
     /// Nutzername des Besitzers
     pub owner: String,
     /// Nutzername des Empfängers
@@ -75,18 +78,19 @@ fn conflict(res: rusqlite::Result<usize>, msg: &str) -> io::Result<()> {
 }
 
 const SHARE_COLS: &str =
-    "shares.id, o.name, g.name, entry_id, shares.name, permission, shares.created_at
+    "shares.id, shares.owner_id, o.name, g.name, entry_id, shares.name, permission, shares.created_at
      FROM shares JOIN users o ON o.id = shares.owner_id JOIN users g ON g.id = shares.grantee_id";
 
 fn share_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Share> {
     Ok(Share {
         id: r.get(0)?,
-        owner: r.get(1)?,
-        user: r.get(2)?,
-        entry_id: r.get(3)?,
-        name: r.get(4)?,
-        permission: r.get(5)?,
-        created_at: r.get(6)?,
+        owner_id: r.get(1)?,
+        owner: r.get(2)?,
+        user: r.get(3)?,
+        entry_id: r.get(4)?,
+        name: r.get(5)?,
+        permission: r.get(6)?,
+        created_at: r.get(7)?,
     })
 }
 
