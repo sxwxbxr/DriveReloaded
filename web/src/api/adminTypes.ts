@@ -77,6 +77,23 @@ export interface AdminErrors {
   recent: RecentError[]
 }
 
+export interface Invite {
+  id: string
+  /** Vorschlag für den Nutzernamen */
+  name: string | null
+  /** `null`: ohne Kontingent */
+  quotaBytes: number | null
+  createdAt: number
+  expiresAt: number
+}
+
+export interface NewInvite {
+  name: string | null
+  quotaBytes: number | null
+  /** 1 bis 720 */
+  validHours: number
+}
+
 export interface Session {
   id: string
   user: string
