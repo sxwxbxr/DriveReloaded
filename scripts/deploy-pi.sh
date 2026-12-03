@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Spielt Server und Weboberfläche auf den Pi. Aufruf vom Repo-Wurzelordner:
-#   scripts/deploy-pi.sh <pfad/zur/aarch64/drivereloaded-server>
-# Die Binärdatei kommt aus dem CI-Artefakt "drivereloaded-server-aarch64".
+# Spielt Server, MCP-Dienst und Weboberfläche auf den Pi. Aufruf vom Repo-Wurzelordner:
+#   scripts/deploy-pi.sh <ordner mit drivereloaded-server und drivereloaded-mcp>
+# Beide Binärdateien kommen aus dem CI-Artefakt "drivereloaded-aarch64".
 set -euo pipefail
-BIN=${1:?Pfad zur aarch64-Binärdatei fehlt}
+BIN=${1:?Ordner mit den aarch64-Binärdateien fehlt}
 PI=${PI:-swbr@100.73.91.22}
 
 (cd web && VITE_API=http npm run build)
 tar -C web/dist -czf /tmp/dr-web.tgz .
-scp "$BIN" /tmp/dr-web.tgz deploy/drivereloaded.service "$PI":/tmp/
+scp "$BIN/drivereloaded-server" "$BIN/drivereloaded-mcp" /tmp/dr-web.tgz   deploy/drivereloaded.service deploy/drivereloaded-mcp.service "$PI":/tmp/
 
 ssh "$PI" 'set -e
   id drivereloaded >/dev/null 2>&1 || sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin drivereloaded
@@ -21,17 +21,18 @@ ssh "$PI" 'set -e
   # Prüfung: was Samba darf, darf swbr; swbr darf nicht hinein
   if sudo -u swbr test -r /mnt/media/drive; then echo "/mnt/media/drive für swbr lesbar, Abbruch" >&2; exit 1; fi
   sudo install -d /opt/drivereloaded/web
-  sudo install -m 755 /tmp/drivereloaded-server /opt/drivereloaded/drivereloaded-server
+  sudo install -m 755 /tmp/drivereloaded-server /tmp/drivereloaded-mcp /opt/drivereloaded/
   sudo rm -rf /opt/drivereloaded/web/* && sudo tar -C /opt/drivereloaded/web -xzf /tmp/dr-web.tgz
-  sudo install -m 644 /tmp/drivereloaded.service /etc/systemd/system/drivereloaded.service
+  sudo install -m 644 /tmp/drivereloaded.service /tmp/drivereloaded-mcp.service /etc/systemd/system/
   HOST=$(tailscale status --json | python3 -c "import json,sys; print(json.load(sys.stdin)[\"Self\"][\"DNSName\"].rstrip(\".\"))")
   echo "DR_ORIGIN=https://$HOST" | sudo tee /etc/drivereloaded.env >/dev/null
   sudo systemctl daemon-reload
-  sudo systemctl enable drivereloaded
-  sudo systemctl restart drivereloaded
-  # HTTPS mit dem Tailscale-Zertifikat, nur im Tailnet (nicht funnel).
+  sudo systemctl enable drivereloaded drivereloaded-mcp
+  sudo systemctl restart drivereloaded drivereloaded-mcp
+  # HTTPS mit dem Tailscale-Zertifikat, nur im Tailnet (nicht funnel); /mcp geht an den MCP-Dienst.
   # Voraussetzung: MagicDNS und HTTPS-Zertifikate sind im Tailnet aktiviert (Admin-Konsole, DNS).
   sudo tailscale serve --bg --https=443 http://127.0.0.1:8080 >/dev/null
+  sudo tailscale serve --bg --https=443 --set-path /mcp http://127.0.0.1:8090 >/dev/null
   sleep 2
-  systemctl is-active drivereloaded
+  systemctl is-active drivereloaded drivereloaded-mcp
   curl -fsS "https://$HOST/api/health"'
