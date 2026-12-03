@@ -180,9 +180,10 @@ impl<R: Remote> SyncEngine<R> {
                 Ok(Outcome::Superseded) => {
                     tracing::debug!(path = %planned.path, "inzwischen geändert, wird neu geplant")
                 }
-                Err(SyncError::Remote(RemoteError::Unavailable(reason))) => {
-                    return Err(SyncError::Remote(RemoteError::Unavailable(reason)));
-                }
+                // Betrifft jede weitere Aktion genauso, also den Durchlauf abbrechen.
+                Err(SyncError::Remote(
+                    error @ (RemoteError::Unavailable(_) | RemoteError::Unauthorized),
+                )) => return Err(SyncError::Remote(error)),
                 Err(error) => {
                     tracing::warn!(path = %planned.path, %error, "Aktion fehlgeschlagen");
                     report

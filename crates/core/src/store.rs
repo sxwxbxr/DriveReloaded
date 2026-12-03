@@ -310,6 +310,20 @@ impl Store {
         Ok(e)
     }
 
+    /// Aktueller Pfad zur stabilen id; `None`, wenn der Eintrag fehlt oder im Papierkorb liegt.
+    pub fn path_of(&self, id: &str) -> io::Result<Option<String>> {
+        let Ok(id) = id.parse::<i64>() else {
+            return Ok(None);
+        };
+        let path: Option<String> = self
+            .lock()?
+            .query_row("SELECT path FROM ids WHERE id = ?1", [id], |r| r.get(0))
+            .optional()
+            .map_err(db_err)?;
+        // Papierkorb-Schlüssel beginnen mit `:`; eine id kann auch auf eine an der API vorbei gelöschte Datei zeigen.
+        Ok(path.filter(|p| !p.starts_with(':') && fs::resolve(&self.files, p).is_ok()))
+    }
+
     /// Verschiebt eine Datei oder einen Ordner in den Papierkorb.
     pub fn trash(&self, rel: &str, if_match: Option<&str>) -> io::Result<TrashEntry> {
         let abs = fs::resolve(&self.files, rel)?;
@@ -810,6 +824,20 @@ fn free_name(p: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn path_of_follows_rename_and_hides_trash() {
+        let dir = std::env::temp_dir().join(format!("dr-store-path-of-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let s = Store::open(&dir).unwrap();
+        let id = s.write("a.txt", b"x", None).unwrap().id;
+        assert_eq!(s.path_of(&id).unwrap().as_deref(), Some("a.txt"));
+        s.rename("a.txt", "b.txt", None).unwrap();
+        assert_eq!(s.path_of(&id).unwrap().as_deref(), Some("b.txt"));
+        s.trash("b.txt", None).unwrap();
+        assert_eq!(s.path_of(&id).unwrap(), None);
+        assert_eq!(s.path_of("kein-id").unwrap(), None);
+    }
 
     fn store(name: &str) -> Store {
         let dir = std::env::temp_dir().join(format!("dr-store-{name}-{}", std::process::id()));

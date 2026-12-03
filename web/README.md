@@ -8,7 +8,12 @@ npm install
 npm run dev      # http://localhost:5173, /api geht an den Server auf :8080
 npm run check    # Typen, Lint, Tests (wie die CI)
 npm run build    # nach dist/, der Server liefert das unter / aus
+npm run e2e      # Ende-zu-Ende gegen den echten Server (vorher build und cargo build)
 ```
+
+`npm run e2e` startet `../target/debug/drivereloaded-server` (anders: `DR_SERVER_BIN`) mit
+leerer Ablage auf `localhost:8090`, nimmt die Admin-Einladung aus dem Log an und meldet sich
+mit Chromiums virtuellem Authenticator per Passkey an. Tests liegen in `e2e/*.e2e.ts`.
 
 ## Aufbau
 

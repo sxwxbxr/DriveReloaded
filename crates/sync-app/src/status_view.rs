@@ -20,6 +20,9 @@ pub fn status_line(status: &Status) -> String {
             "Server nicht erreichbar, neuer Versuch in {}",
             duration(*retry_in)
         ),
+        Status::Unauthorized => {
+            "Geräte-Token ungültig, bitte in den Einstellungen neu eintragen".into()
+        }
         Status::NeedsConfirmation(mass) => format!(
             "{} Löschungen zurückgehalten (von {} Dateien)",
             mass.deletions, mass.known_files
@@ -59,7 +62,7 @@ impl Badge {
             Status::Syncing => Self::Busy,
             Status::Paused => Self::Paused,
             Status::Incomplete(_) | Status::Offline { .. } => Self::Warning,
-            Status::NeedsConfirmation(_) | Status::Failed(_) => Self::Error,
+            Status::NeedsConfirmation(_) | Status::Unauthorized | Status::Failed(_) => Self::Error,
         }
     }
 
