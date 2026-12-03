@@ -128,7 +128,7 @@ impl Store {
              CREATE TABLE IF NOT EXISTS trash (id INTEGER PRIMARY KEY, path TEXT NOT NULL, is_dir INTEGER NOT NULL, deleted_at INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS versions (id INTEGER PRIMARY KEY, path TEXT NOT NULL, size INTEGER NOT NULL, created_at INTEGER NOT NULL);
              CREATE INDEX IF NOT EXISTS versions_path ON versions(path);
-             CREATE TABLE IF NOT EXISTS ids (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE);",
+             CREATE TABLE IF NOT EXISTS ids (id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL UNIQUE);",
         )
         .map_err(db_err)?;
         Ok(Self {
@@ -500,5 +500,15 @@ mod tests {
         s.trash("a_b", None).unwrap();
         assert_eq!(s.list("axb").unwrap()[0].id, before[0].id);
         assert_eq!(s.entry("axb/c.txt").unwrap().id, before[0].id);
+    }
+
+    #[test]
+    fn ids_are_never_reused_after_delete() {
+        let s = store("noreuse");
+        let old = s.write("a.txt", b"x", None).unwrap();
+        s.trash("a.txt", None).unwrap();
+        // ohne AUTOINCREMENT vergäbe SQLite die eben frei gewordene höchste id erneut
+        let new = s.write("b.txt", b"y", None).unwrap();
+        assert_ne!(new.id, old.id);
     }
 }
