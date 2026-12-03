@@ -44,6 +44,12 @@ describe('HttpDriveApi', () => {
     expect((await api.search('pdf')).map((e) => e.path)).toEqual(['X/b.pdf'])
   })
 
+  it('shows libraries as folders without a modification time', async () => {
+    const fetchMock = respond(200, [{ id: 'l1', name: 'Documents', path: '@Documents', permission: 'read' }])
+    expect(await api.listLibraries()).toEqual([{ id: 'l1', name: 'Documents', path: '@Documents', isDir: true, size: 0, modified: 0 }])
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/libraries')
+  })
+
   it('maps /me', async () => {
     respond(200, { id: 'u1', name: 'Seya', is_admin: true, used_bytes: 5, quota_bytes: null })
     expect(await api.me()).toEqual({ name: 'Seya', isAdmin: true, usedBytes: 5, quotaBytes: null })

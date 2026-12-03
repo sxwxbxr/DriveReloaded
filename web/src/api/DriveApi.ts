@@ -17,11 +17,11 @@ export interface DriveApi {
   /** GET /me */
   me(): Promise<Account>
 
-  /** Noch nicht im Vertrag (beim Server-Kern angefragt), bis dahin nur Mock. */
+  /** GET /libraries, je Bibliothek ein Ordner mit Pfad `@<Name>` */
   listLibraries(): Promise<DriveEntry[]>
-  /** Noch nicht im Vertrag, bis dahin nur Mock. */
+  /** GET /shared, Pfade im Namensraum `~<Besitzer>/<Name>` */
   listShared(): Promise<DriveEntry[]>
-  /** Noch nicht im Vertrag, bis dahin nur Mock. */
+  /** GET /vaults, je Tresor ein Ordner */
   listVault(): Promise<DriveEntry[]>
 
   /** POST /folders */

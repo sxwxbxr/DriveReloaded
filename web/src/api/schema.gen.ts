@@ -618,6 +618,213 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/libraries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bibliotheken, auf die der Nutzer Zugriff hat
+         * @description Inhalt über /files mit `path=@<name>`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Bibliotheken */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Library"][];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shared": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mit mir geteilte Einträge
+         * @description `path` jedes Eintrags liegt im Namensraum `~<Besitzer>/<Name>`, Inhalt über /files damit.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Geteilte Einträge */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SharedEntry"][];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Eigenen Ordner oder Datei mit einem anderen Nutzer teilen
+         * @description `user` ist der Nutzername. Einträge im Tresor sind nicht teilbar (403 `vault_locked`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        path: string;
+                        user: string;
+                        permission: components["schemas"]["Scope"];
+                    };
+                };
+            };
+            responses: {
+                /** @description Geteilt */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                        };
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shares/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Teilen beenden */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Beendet */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tresor-Bereiche des Nutzers
+         * @description Für Tokens mit `kind: mcp` immer leer. Inhalt über /files mit `path`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Tresore */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Vault"][];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me": {
         parameters: {
             query?: never;
@@ -815,7 +1022,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Sitzung beenden */
+        /**
+         * Sitzung beenden
+         * @description Eigene Sitzungen darf jeder beenden, fremde nur ein Admin (sonst 403 `forbidden`).
+         */
         delete: {
             parameters: {
                 query?: never;
@@ -918,6 +1128,156 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Plattenbelegung nach Bereichen, grösste zuerst */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Belegung */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            kind: "user" | "library" | "trash" | "versions" | "other";
+                            /** @description Nutzername, Bibliotheksname oder Bereich */
+                            name: string;
+                            bytes: number;
+                        }[];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Offene Einladungen */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Einladungen */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Invite"][];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        /** Nutzer einladen; der Link meldet per Passkey an und legt das Konto an */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description Vorschlag für den Nutzernamen */
+                        name?: string | null;
+                        /** @description null = ohne Kontingent */
+                        quota_bytes?: number | null;
+                        valid_hours: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Angelegt; `url` wird nur hier einmal geliefert */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Invite"] & {
+                            url: string;
+                        };
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/invites/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Einladung zurückziehen */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Zurückgezogen */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/actions/{action}": {
         parameters: {
             query?: never;
@@ -933,13 +1293,17 @@ export interface paths {
          *       bekommen 503 `maintenance`; /health meldet `maintenance`.
          *     - `smart_short_test`: SMART-Kurztest starten.
          *     - `empty_trash_older`: Papierkorb-Einträge älter als die Aufbewahrungsfrist endgültig löschen.
+         *     Alle Aktionen nur für Admin-Sitzungen, nie für API-Tokens (403 `forbidden`).
+         *     - `backup_start`: Backup sofort starten; Fortschritt in /admin/status `backup.result = running`.
+         *     - `restart_service`: DriveReloaded neu starten (systemd). Die Antwort kommt vor dem Neustart;
+         *       danach /health abfragen, bis es wieder `ok` meldet.
          */
         post: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    action: "maintenance_on" | "maintenance_off" | "smart_short_test" | "empty_trash_older";
+                    action: "maintenance_on" | "maintenance_off" | "smart_short_test" | "empty_trash_older" | "backup_start" | "restart_service";
                 };
                 cookie?: never;
             };
@@ -1021,6 +1385,29 @@ export interface components {
                 modified: number;
             }[];
         };
+        Library: {
+            id: string;
+            name: string;
+            /** @description `@<name>` */
+            path: string;
+            permission: components["schemas"]["Scope"];
+        };
+        SharedEntry: components["schemas"]["Entry"] & {
+            owner: string;
+            permission: components["schemas"]["Scope"];
+        };
+        Vault: {
+            id: string;
+            name: string;
+            path: string;
+        };
+        Invite: {
+            id: string;
+            name?: string | null;
+            quota_bytes?: number | null;
+            created_at: number;
+            expires_at: number;
+        };
         /** @enum {string} */
         Scope: "read" | "write";
         Token: {
@@ -1045,7 +1432,24 @@ export interface components {
             uptime_secs: number;
             /** @description Anteil 0..1, aus Health-Proben */
             availability_7d?: number;
+            /** @description Letzte 30 Tage, ältester zuerst */
+            availability_daily?: {
+                /** Format: date */
+                day: string;
+                /** @description 0..1, null = keine Messung */
+                ratio: number | null;
+            }[];
             maintenance: boolean;
+            backup?: {
+                /** @enum {string} */
+                result: "ok" | "failed" | "running" | "never";
+                last_run_at?: number | null;
+                duration_secs?: number | null;
+                /** @description Lesbar, z. B. „Offsite (restic)“, keine Zugangsdaten */
+                target?: string | null;
+                /** @description Bei failed die Ursache */
+                message?: string | null;
+            };
             disk: {
                 total_bytes: number;
                 used_bytes: number;
