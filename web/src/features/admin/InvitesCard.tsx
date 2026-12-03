@@ -47,6 +47,7 @@ export function InvitesCard() {
               <tr>
                 <th scope="col">Name</th>
                 <th scope="col">Kontingent</th>
+                <th scope="col">Erstellt</th>
                 <th scope="col">Gültig bis</th>
                 <th scope="col">
                   <span className="visually-hidden">Aktion</span>
@@ -56,8 +57,12 @@ export function InvitesCard() {
             <tbody>
               {loaded.data.map((invite) => (
                 <tr key={invite.id}>
-                  <th scope="row">{invite.name ?? '–'}</th>
-                  <td>{invite.quotaBytes === null ? 'ohne' : formatBytes(invite.quotaBytes)}</td>
+                  {/* Ohne Vorschlag wählt die eingeladene Person ihren Namen selbst. */}
+                  <th scope="row">{invite.name ?? 'Wählt die Person selbst'}</th>
+                  <td>{invite.quotaBytes === null ? 'Unbegrenzt' : formatBytes(invite.quotaBytes)}</td>
+                  <td className={styles.muted}>
+                    {formatModified(invite.createdAt)} {formatTime(invite.createdAt)}
+                  </td>
                   <td className={styles.muted}>
                     {formatModified(invite.expiresAt)} {formatTime(invite.expiresAt)}
                   </td>

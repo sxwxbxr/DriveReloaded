@@ -18,12 +18,16 @@ const SECONDS_PER_DAY = 24 * 60 * 60
 const dayMonth = new Intl.DateTimeFormat('de-CH', { day: 'numeric', month: 'short' })
 const dayMonthYear = new Intl.DateTimeFormat('de-CH', { day: 'numeric', month: 'short', year: 'numeric' })
 
-/** `Heute`, `Gestern`, `28. Nov.` oder mit Jahr, wenn es nicht das laufende ist. */
+/** `Heute`, `Gestern`, `Morgen` (Ablaufzeiten), `28. Nov.` oder mit Jahr, wenn es nicht das laufende ist. */
 export function formatModified(unixSeconds: number, now: Date = new Date()): string {
   const date = new Date(unixSeconds * 1000)
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000
-  if (unixSeconds >= startOfToday) return 'Heute'
-  if (unixSeconds >= startOfToday - SECONDS_PER_DAY) return 'Gestern'
+  // Über Mitternacht von Tageswechseln mit Zeitumstellung gerechnet, nicht mit festen 24 h.
+  const startOfTomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() / 1000
+  const startOfDayAfter = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2).getTime() / 1000
+  if (unixSeconds >= startOfTomorrow && unixSeconds < startOfDayAfter) return 'Morgen'
+  if (unixSeconds >= startOfToday && unixSeconds < startOfTomorrow) return 'Heute'
+  if (unixSeconds >= startOfToday - SECONDS_PER_DAY && unixSeconds < startOfToday) return 'Gestern'
   return date.getFullYear() === now.getFullYear() ? dayMonth.format(date) : dayMonthYear.format(date)
 }
 
