@@ -1,0 +1,248 @@
+//! Einstellungen des Sync-Clients und der Ordner für seine Programmdaten
+//! (Einstellungen, Abgleichsstand, lokaler Papierkorb).
+
+use std::path::{Path, PathBuf};
+use std::{fs, io};
+
+use serde::{Deserialize, Serialize};
+
+const CONFIG_FILE: &str = "einstellungen.json";
+const STATE_FILE: &str = "stand.sqlite";
+const TRASH_DIR: &str = "Papierkorb";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Config {
+    /// Ohne `/api`, z. B. `https://drive.sweber.dev`.
+    pub server_url: String,
+    pub sync_root: PathBuf,
+    /// Erscheint im Namen von Konfliktkopien.
+    pub device_name: String,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    #[error("Die Server-Adresse muss mit https:// beginnen (http:// nur für localhost).")]
+    InsecureUrl,
+    #[error("Der Sync-Ordner muss ein vorhandener Ordner mit vollständigem Pfad sein.")]
+    InvalidRoot,
+    #[error("Sync-Ordner und Programmdaten dürfen nicht ineinander liegen.")]
+    Overlap,
+    #[error("Der Gerätename darf nicht leer sein.")]
+    EmptyDeviceName,
+    #[error("Die Einstellungsdatei ist beschädigt: {0}")]
+    Format(#[from] serde_json::Error),
+    #[error(transparent)]
+    Io(#[from] io::Error),
+}
+
+/// Ordner mit den Programmdaten des Clients.
+pub struct AppDir(PathBuf);
+
+impl AppDir {
+    pub fn new(dir: PathBuf) -> Self {
+        Self(dir)
+    }
+
+    /// Der übliche Ort des Systems: `%APPDATA%\DriveReloaded` unter Windows,
+    /// `~/Library/Application Support/DriveReloaded` unter macOS.
+    pub fn locate() -> io::Result<Self> {
+        let base = platform_data_dir().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::NotFound, "Benutzerordner nicht gefunden")
+        })?;
+        Ok(Self::new(base.join("DriveReloaded")))
+    }
+
+    pub fn state_file(&self) -> PathBuf {
+        self.0.join(STATE_FILE)
+    }
+
+    pub fn trash_dir(&self) -> PathBuf {
+        self.0.join(TRASH_DIR)
+    }
+
+    /// `None`, solange der Client nicht eingerichtet ist.
+    pub fn load(&self) -> Result<Option<Config>, ConfigError> {
+        match fs::read(self.0.join(CONFIG_FILE)) {
+            Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Prüft und speichert die Einstellungen. Wechseln Server oder Ordner,
+    /// wird der alte Abgleichsstand verworfen: sonst hielte der Abgleich alle
+    /// Dateien, die im neuen Ordner fehlen, für gelöscht und löschte sie auch
+    /// auf dem Server.
+    pub fn save(&self, config: &Config) -> Result<(), ConfigError> {
+        // Zuerst anlegen, damit die Prüfung auf Verschachtelung echte Pfade vergleicht.
+        fs::create_dir_all(&self.0)?;
+        self.validate(config)?;
+        let previous = self.load()?;
+        let target_changed = previous.is_none_or(|old| {
+            old.server_url != config.server_url || old.sync_root != config.sync_root
+        });
+        if target_changed {
+            match fs::remove_file(self.state_file()) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+                _ => {}
+            }
+        }
+        let temp = self.0.join(format!("{CONFIG_FILE}.neu"));
+        fs::write(&temp, serde_json::to_vec_pretty(config)?)?;
+        fs::rename(&temp, self.0.join(CONFIG_FILE))?;
+        Ok(())
+    }
+
+    fn validate(&self, config: &Config) -> Result<(), ConfigError> {
+        if !is_secure_url(&config.server_url) {
+            return Err(ConfigError::InsecureUrl);
+        }
+        if config.device_name.trim().is_empty() {
+            return Err(ConfigError::EmptyDeviceName);
+        }
+        if !config.sync_root.is_absolute() || !config.sync_root.is_dir() {
+            return Err(ConfigError::InvalidRoot);
+        }
+        let root = config.sync_root.canonicalize()?;
+        let app = self.0.canonicalize()?;
+        if root.starts_with(&app) || app.starts_with(&root) {
+            return Err(ConfigError::Overlap);
+        }
+        Ok(())
+    }
+}
+
+/// Das Geräte-Token geht in jeder Anfrage mit, also nur verschlüsselt.
+fn is_secure_url(url: &str) -> bool {
+    let Some(rest) = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    let host = rest.split(['/', ':']).next().unwrap_or_default();
+    if host.is_empty() {
+        return false;
+    }
+    url.starts_with("https://") || host == "localhost" || host == "127.0.0.1"
+}
+
+#[cfg(windows)]
+fn platform_data_dir() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(PathBuf::from)
+}
+
+#[cfg(target_os = "macos")]
+fn platform_data_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(|home| Path::new(&home).join("Library/Application Support"))
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn platform_data_dir() -> Option<PathBuf> {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| Path::new(&home).join(".config")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn setup() -> (tempfile::TempDir, AppDir, Config) {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("Drive");
+        fs::create_dir(&root).unwrap();
+        let app = AppDir::new(temp.path().join("app"));
+        let config = Config {
+            server_url: "https://drive.example".into(),
+            sync_root: root,
+            device_name: "PC".into(),
+        };
+        (temp, app, config)
+    }
+
+    #[test]
+    fn saves_and_loads() {
+        let (_temp, app, config) = setup();
+        assert_eq!(app.load().unwrap(), None);
+        app.save(&config).unwrap();
+        assert_eq!(app.load().unwrap(), Some(config));
+    }
+
+    #[test]
+    fn keeps_state_when_only_device_name_changes() {
+        let (_temp, app, mut config) = setup();
+        app.save(&config).unwrap();
+        fs::write(app.state_file(), b"stand").unwrap();
+        config.device_name = "Laptop".into();
+        app.save(&config).unwrap();
+        assert!(app.state_file().exists());
+    }
+
+    #[test]
+    fn drops_state_when_folder_or_server_changes() {
+        let (temp, app, mut config) = setup();
+        app.save(&config).unwrap();
+
+        fs::write(app.state_file(), b"stand").unwrap();
+        config.sync_root = temp.path().join("Anderer");
+        fs::create_dir(&config.sync_root).unwrap();
+        app.save(&config).unwrap();
+        assert!(!app.state_file().exists());
+
+        fs::write(app.state_file(), b"stand").unwrap();
+        config.server_url = "https://anderer.example".into();
+        app.save(&config).unwrap();
+        assert!(!app.state_file().exists());
+    }
+
+    #[test]
+    fn rejects_unencrypted_server() {
+        let (_temp, app, mut config) = setup();
+        for url in [
+            "http://drive.example",
+            "ftp://x",
+            "https://",
+            "drive.example",
+        ] {
+            config.server_url = url.into();
+            assert!(
+                matches!(app.save(&config), Err(ConfigError::InsecureUrl)),
+                "{url}"
+            );
+        }
+        for url in [
+            "http://localhost:8080",
+            "http://127.0.0.1",
+            "https://drive.example:8443",
+        ] {
+            config.server_url = url.into();
+            app.save(&config).unwrap();
+        }
+    }
+
+    #[test]
+    fn rejects_missing_or_relative_folder() {
+        let (temp, app, mut config) = setup();
+        config.sync_root = temp.path().join("fehlt");
+        assert!(matches!(app.save(&config), Err(ConfigError::InvalidRoot)));
+        config.sync_root = PathBuf::from("Drive");
+        assert!(matches!(app.save(&config), Err(ConfigError::InvalidRoot)));
+    }
+
+    #[test]
+    fn rejects_nested_folders() {
+        let (temp, _app, mut config) = setup();
+        // Programmdaten im Sync-Ordner würden mit hochgeladen.
+        let inside = AppDir::new(config.sync_root.join("app"));
+        assert!(matches!(inside.save(&config), Err(ConfigError::Overlap)));
+        // Sync-Ordner im Programmordner.
+        let app = AppDir::new(temp.path().to_path_buf());
+        assert!(matches!(app.save(&config), Err(ConfigError::Overlap)));
+        config.device_name = " ".into();
+        assert!(matches!(
+            AppDir::new(temp.path().join("app")).save(&config),
+            Err(ConfigError::EmptyDeviceName)
+        ));
+    }
+}
