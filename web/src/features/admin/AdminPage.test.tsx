@@ -94,6 +94,7 @@ describe('Admin-Seite', () => {
     await userEvent.click(within(link).getByRole('button', { name: 'Fertig' }))
     expect(await within(card('Einladungen')).findByText('512 MB')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Einladung Mia zurückziehen' }))
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Einladung zurückziehen?' })).getByRole('button', { name: 'Zurückziehen' }))
     await waitFor(() => expect(within(card('Einladungen')).queryByRole('table')).not.toBeInTheDocument())
   })
 
