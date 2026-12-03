@@ -14,7 +14,8 @@ export interface Section {
   capabilities: { browse: boolean; edit: boolean; restore: boolean }
 }
 
-const READ_ONLY = { browse: false, edit: false, restore: false }
+/** Bereiche, deren Einträge Ordner zum Öffnen sind; geändert wird erst darin. */
+const OPEN_ONLY = { browse: true, edit: false, restore: false }
 
 export const SECTIONS: readonly Section[] = [
   {
@@ -24,11 +25,11 @@ export const SECTIONS: readonly Section[] = [
   },
   {
     id: 'libraries', title: 'Bibliotheken', icon: 'libraries', route: ROUTES.libraries,
-    load: (api) => api.listLibraries(), capabilities: READ_ONLY,
+    load: (api) => api.listLibraries(), capabilities: OPEN_ONLY,
   },
   {
     id: 'shared', title: 'Geteilt', icon: 'shared', route: ROUTES.shared,
-    load: (api) => api.listShared(), capabilities: READ_ONLY,
+    load: (api) => api.listShared(), capabilities: OPEN_ONLY,
   },
   {
     id: 'recent', title: 'Zuletzt', icon: 'recent', route: ROUTES.recent,
@@ -37,7 +38,7 @@ export const SECTIONS: readonly Section[] = [
   },
   {
     id: 'vault', title: 'Tresor', icon: 'vault', route: ROUTES.vault,
-    load: (api) => api.listVault(), capabilities: READ_ONLY,
+    load: (api) => api.listVault(), capabilities: OPEN_ONLY,
   },
   {
     id: 'trash', title: 'Papierkorb', icon: 'trash', route: ROUTES.trash,
