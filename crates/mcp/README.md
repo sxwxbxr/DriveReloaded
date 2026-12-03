@@ -26,7 +26,7 @@ Nur bei Scope `write`:
 | `move_to_trash` | `DELETE /files` (nie endgültig) |
 | `restore_from_trash` | `POST /trash/{id}/restore` |
 
-Endgültiges Löschen gibt es über MCP bewusst nicht.
+Endgültiges Löschen gibt es über MCP bewusst nicht. Bibliotheken (`@…`) und mit mir Geteiltes (`~…`) sind fremde Bereiche: lesbar, aber nie Ziel oder Quelle eines Schreibwerkzeugs.
 
 ## Einstellungen
 
