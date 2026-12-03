@@ -54,6 +54,10 @@ async fn start() -> String {
 }
 
 async fn start_with(allowed_hosts: Vec<String>) -> String {
+    start_full(allowed_hosts, None).await
+}
+
+async fn start_full(allowed_hosts: Vec<String>, origin: Option<String>) -> String {
     let rest = spawn(
         Router::new()
             .route("/api/me", get(me))
@@ -64,6 +68,7 @@ async fn start_with(allowed_hosts: Vec<String>) -> String {
         api: HttpDriveApi::new(rest, None).unwrap(),
         policy: Policy::new(Scope::Read, ["Tresor".to_owned()]),
         allowed_hosts,
+        origin,
     };
     format!("{}/mcp", spawn(remote::router(remote)).await)
 }
@@ -152,4 +157,62 @@ async fn missing_wrong_or_device_token_is_401() {
         assert_eq!(response.status(), 401, "{auth:?}");
         assert_eq!(response.headers()["www-authenticate"], "Bearer");
     }
+}
+
+#[tokio::test]
+async fn oauth_client_finds_metadata_from_401() {
+    let url = start_full(
+        vec!["127.0.0.1".into()],
+        Some("https://drive.sweber.dev".into()),
+    )
+    .await;
+    let http = reqwest::Client::new();
+    let response = http
+        .post(&url)
+        .header("Accept", "application/json, text/event-stream")
+        .json(&initialize())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 401);
+    assert_eq!(
+        response.headers()["www-authenticate"],
+        r#"Bearer resource_metadata="https://drive.sweber.dev/.well-known/oauth-protected-resource/mcp""#
+    );
+
+    let base = url.trim_end_matches("/mcp");
+    let root = http
+        .get(format!("{base}/.well-known/oauth-protected-resource"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(root.status(), 404, "nur mit Ressourcenpfad (RFC 9728 §3.3)");
+    for path in ["/.well-known/oauth-protected-resource/mcp"] {
+        let metadata: Value = http
+            .get(format!("{base}{path}"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(
+            metadata["resource"], "https://drive.sweber.dev/mcp",
+            "{path}"
+        );
+        assert_eq!(
+            metadata["authorization_servers"][0],
+            "https://drive.sweber.dev"
+        );
+    }
+}
+
+#[tokio::test]
+async fn without_origin_there_is_no_metadata() {
+    let url = start().await;
+    let base = url.trim_end_matches("/mcp");
+    let response = reqwest::get(format!("{base}/.well-known/oauth-protected-resource/mcp"))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 404);
 }

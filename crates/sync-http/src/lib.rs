@@ -213,6 +213,7 @@ fn error_from_code(code: &str, server_error: bool) -> RemoteError {
         "precondition_failed" | "conflict" => RemoteError::Conflict,
         "not_found" => RemoteError::NotFound,
         "cursor_expired" => RemoteError::CursorExpired,
+        "unauthorized" => RemoteError::Unauthorized,
         "maintenance" | "internal" => RemoteError::Unavailable(code.to_owned()),
         _ if server_error => RemoteError::Unavailable(code.to_owned()),
         _ => RemoteError::Rejected(code.to_owned()),
@@ -285,6 +286,10 @@ mod tests {
         assert!(matches!(
             error_from_code("http_502", true),
             RemoteError::Unavailable(_)
+        ));
+        assert!(matches!(
+            error_from_code("unauthorized", false),
+            RemoteError::Unauthorized
         ));
         assert!(matches!(
             error_from_code("forbidden", false),

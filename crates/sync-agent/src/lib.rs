@@ -44,6 +44,8 @@ pub enum Status {
     Offline {
         retry_in: Duration,
     },
+    /// Der Server kennt das Geräte-Token nicht (mehr); hilft nur ein neues.
+    Unauthorized,
     /// Viele Löschungen zurückgehalten, wartet auf [`AgentHandle::allow_mass_deletion`].
     NeedsConfirmation(MassDeletion),
     Failed(String),
@@ -193,11 +195,19 @@ impl<R: Remote, F: FnMut(Status)> Agent<R, F> {
                 };
                 (status, self.options.poll_interval)
             }
-            Err(SyncError::Remote(RemoteError::Unavailable(_))) => {
+            Err(SyncError::Remote(RemoteError::Unavailable(reason))) => {
                 let retry_in = self.backoff.next_delay();
+                tracing::warn!(%reason, ?retry_in, "Server nicht erreichbar");
                 (Status::Offline { retry_in }, retry_in)
             }
-            Err(error) => (Status::Failed(error.to_string()), self.backoff.next_delay()),
+            Err(SyncError::Remote(RemoteError::Unauthorized)) => {
+                tracing::warn!("Server lehnt das Geräte-Token ab");
+                (Status::Unauthorized, self.backoff.next_delay())
+            }
+            Err(error) => {
+                tracing::error!(%error, "Abgleich fehlgeschlagen");
+                (Status::Failed(error.to_string()), self.backoff.next_delay())
+            }
         };
         (self.on_status)(status);
         wait
