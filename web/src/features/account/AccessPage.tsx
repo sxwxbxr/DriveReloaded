@@ -8,7 +8,7 @@ import { Card } from '../../shared/ui/Card'
 import { Dialog, DialogActions } from '../../shared/ui/Dialog'
 import formStyles from '../../shared/ui/NameDialog.module.css'
 import styles from './AccessPage.module.css'
-import { SetupSteps, TokenHelp } from './TokenGuide'
+import { ConnectorGuide, SetupSteps, TokenHelp } from './TokenGuide'
 
 const KINDS: Record<TokenKind, string> = { mcp: 'KI (MCP)', device: 'Gerät (Sync)' }
 const SCOPES: Record<TokenScope, string> = { read: 'Nur lesen', write: 'Lesen und schreiben' }
@@ -92,6 +92,7 @@ export function AccessPage() {
           </DialogActions>
         </Dialog>
       )}
+      <ConnectorGuide origin={window.location.origin} />
     </Card>
   )
 }

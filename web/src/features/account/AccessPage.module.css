@@ -73,3 +73,17 @@
   font-size: 13px;
   user-select: all;
 }
+
+.notice {
+  padding: 8px 12px;
+  border-radius: var(--radius-m);
+  background: var(--color-warn-bg);
+  color: var(--color-warn-text);
+}
+
+.guideTitle {
+  margin: 14px 0 6px;
+  color: var(--color-text);
+  font-size: 14px;
+  font-weight: 600;
+}

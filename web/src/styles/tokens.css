@@ -3,8 +3,9 @@
  * dazu unten je als light-dark(hell, dunkel). Standard folgt dem System; `data-theme` auf <html>
  * legt es fest. Browser ohne light-dark() (vor Safari 17.5, Chrome 123) bleiben hell.
  */
+/* color-scheme hell, solange es keine dunklen Farben gibt; sonst zeichnen alte Browser Bedienelemente dunkel. */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --font-sans: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 
   --color-text: #1a1d21;
@@ -58,6 +59,7 @@
 
 @supports (color: light-dark(#000, #fff)) {
   :root {
+    color-scheme: light dark;
     --color-text: light-dark(#1a1d21, #e6e8eb);
     --color-text-muted: light-dark(#5b6470, #a3abb5);
     --color-text-nav: light-dark(#3a4048, #c9ced4);
@@ -95,6 +97,8 @@
   color-scheme: light;
 }
 
-:root[data-theme='dark'] {
-  color-scheme: dark;
+@supports (color: light-dark(#000, #fff)) {
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+  }
 }

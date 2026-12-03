@@ -1,5 +1,6 @@
 import type { TokenKind } from '../../api/types'
 import styles from './AccessPage.module.css'
+import { isPrivateHost } from './privateHost'
 
 /** Aufklappbare Hilfe im Dialog „Neuer Zugang“: wofür die Arten und Rechte da sind. */
 export function TokenHelp() {
@@ -11,8 +12,8 @@ export function TokenHelp() {
         <dd>Für die DriveReloaded-App auf Windows oder Mac. Sie hält einen Ordner auf dem Computer mit deiner Ablage gleich.</dd>
         <dt>KI (MCP)</dt>
         <dd>
-          Für KI-Programme wie Claude Code oder Claude Desktop, die deine Dateien lesen oder ablegen sollen. Den Tresor sehen sie nie. Für
-          claude.ai im Browser brauchst du keinen Zugang: Dort meldest du dich beim Verbinden mit deinem Passkey an.
+          Für KI-Programme wie Claude Code, die deine Dateien lesen oder ablegen sollen. Den Tresor sehen sie nie. Für Claude oder ChatGPT als
+          Konnektor brauchst du keinen Zugang, siehe „In Claude oder ChatGPT verbinden“ auf dieser Seite.
         </dd>
         <dt>Nur lesen</dt>
         <dd>Kann Dateien ansehen und herunterladen, aber nichts ändern.</dd>
@@ -48,5 +49,47 @@ export function SetupSteps({ kind, secret, origin }: { kind: TokenKind; secret: 
       )}
       <li>Geht das Gerät verloren oder brauchst du den Zugang nicht mehr: hier unter „Widerrufen“ sperren.</li>
     </ol>
+  )
+}
+
+/** Anleitung: DriveReloaded als Konnektor in Claude (Web, Desktop, App) und ChatGPT hinterlegen. */
+export function ConnectorGuide({ origin }: { origin: string }) {
+  const url = `${origin}/mcp`
+  // shortcut: Menünamen von Claude und ChatGPT Stand Dezember 2026, bei Änderungen der Dienste nachziehen
+  return (
+    <details className={styles.help}>
+      <summary>In Claude oder ChatGPT verbinden</summary>
+      {isPrivateHost(new URL(origin).hostname) && (
+        <p role="note" className={styles.notice}>
+          Geht noch nicht: Claude und ChatGPT verbinden sich aus ihrer Cloud, DriveReloaded ist aber nur in deinem eigenen Netz erreichbar. Das
+          klappt, sobald es öffentlich erreichbar ist. Bis dahin: Claude Code mit einem Zugang „KI (MCP)“ verbinden („Neuer Zugang“).
+        </p>
+      )}
+      <h3 className={styles.guideTitle}>Claude (Browser, Desktop-App und Handy)</h3>
+      <ol className={styles.steps}>
+        <li>
+          Auf claude.ai unter Anpassen → Konnektoren (
+          <a href="https://claude.ai/customize/connectors" target="_blank" rel="noreferrer">
+            direkt öffnen
+          </a>
+          ) „Hinzufügen“ und dann „Benutzerdefinierten Konnektor hinzufügen“ wählen.
+        </li>
+        <li>
+          Name „DriveReloaded“, als URL <code className={styles.code}>{url}</code> eintragen und weiter.
+        </li>
+        <li>Die Anmeldung so lassen wie vorgeschlagen (OAuth) und „Hinzufügen“. Danach mit deinem Passkey anmelden und zustimmen.</li>
+        <li>Im Chat über „+“ → Konnektoren DriveReloaded einschalten. Das gilt dann auch in der Desktop-App und auf dem Handy.</li>
+      </ol>
+      <h3 className={styles.guideTitle}>ChatGPT (nur im Browser, Plus, Pro oder Business)</h3>
+      <ol className={styles.steps}>
+        <li>Auf chatgpt.com unter Einstellungen → Apps → Erweitert den Entwicklermodus einschalten.</li>
+        <li>
+          „App erstellen“, Name „DriveReloaded“, als URL <code className={styles.code}>{url}</code> und als Anmeldung OAuth wählen, speichern.
+          Danach mit deinem Passkey anmelden und zustimmen.
+        </li>
+        <li>Im Chat über „+“ → Entwicklermodus DriveReloaded auswählen.</li>
+      </ol>
+      <p>Heisst ein Menü anders, in den Einstellungen nach „Konnektor“ bzw. „Entwicklermodus“ suchen. Trennen kannst du jederzeit hier oben mit „Widerrufen“.</p>
+    </details>
   )
 }

@@ -67,4 +67,12 @@ describe('Zugänge', () => {
     expect(within(secret).getByText(/DriveReloaded-App/)).toBeInTheDocument()
     expect(within(secret).getByText(window.location.origin)).toBeInTheDocument()
   })
+
+  it('explains Claude and ChatGPT connectors and warns while only reachable privately', async () => {
+    renderApp('/zugaenge')
+    await userEvent.click(await screen.findByText('In Claude oder ChatGPT verbinden'))
+    expect(screen.getByRole('note')).toHaveTextContent('Geht noch nicht')
+    expect(screen.getAllByText(`${window.location.origin}/mcp`)).toHaveLength(2)
+    expect(screen.getByRole('link', { name: 'direkt öffnen' })).toHaveAttribute('href', 'https://claude.ai/customize/connectors')
+  })
 })

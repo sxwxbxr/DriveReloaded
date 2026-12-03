@@ -10,7 +10,7 @@ describe('Profil', () => {
     await userEvent.click(screen.getByRole('menuitem', { name: 'Profil' }))
 
     const profile = await screen.findByRole('region', { name: 'Profil' })
-    expect(within(profile).getByText('Grösste Datei')).toBeInTheDocument()
+    expect(within(profile).getByText('Max. Grösse pro Upload')).toBeInTheDocument()
     expect(within(profile).getByRole('link', { name: 'Für KI und Geräte verwalten' })).toHaveAttribute('href', '/zugaenge')
 
     const sessions = await screen.findByRole('region', { name: 'Verbunden' })
