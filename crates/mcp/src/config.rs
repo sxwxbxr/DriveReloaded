@@ -15,6 +15,8 @@ pub struct Config {
     pub bind: Option<String>,
     /// Hostname aus `DR_ORIGIN`, unter dem der Fernzugriff öffentlich erreichbar ist.
     pub public_host: Option<String>,
+    /// `DR_ORIGIN` ohne `/` am Ende, Basis für die OAuth-Metadaten.
+    pub origin: Option<String>,
 }
 
 impl Config {
@@ -34,6 +36,9 @@ impl Config {
                 .collect(),
             bind: get("DR_MCP_BIND").filter(|b| !b.is_empty()),
             public_host: get("DR_ORIGIN").as_deref().and_then(host_of),
+            origin: get("DR_ORIGIN")
+                .map(|o| o.trim_end_matches('/').to_owned())
+                .filter(|o| !o.is_empty()),
         })
     }
 }
@@ -80,6 +85,7 @@ mod tests {
         .unwrap();
         assert_eq!(config.bind.as_deref(), Some("127.0.0.1:8090"));
         assert_eq!(config.public_host.as_deref(), Some("drive.sweber.dev"));
+        assert_eq!(config.origin.as_deref(), Some("https://drive.sweber.dev"));
         assert_eq!(
             host_of("http://localhost:8080"),
             Some("localhost:8080".into())
