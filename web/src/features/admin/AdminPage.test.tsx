@@ -63,6 +63,14 @@ describe('Admin-Seite', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Gestartet')
   })
 
+  it('lists disk usage by area, largest first', async () => {
+    renderApp('/verwaltung')
+    const items = within(await screen.findByRole('region', { name: 'Belegung' })).getAllByRole('listitem')
+    expect(items.map((li) => li.firstChild?.textContent)).toEqual([
+      'SeyaNutzer', 'DocumentsBibliothek', 'Andere DatenSonstiges', 'DownloadsBibliothek', 'Versionen', 'Papierkorb',
+    ])
+  })
+
   it('shows error rates per window and highlights high rates', async () => {
     renderApp('/verwaltung')
     const webdav = (await screen.findByRole('rowheader', { name: 'WebDAV' })).closest('tr')!

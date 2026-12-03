@@ -1,7 +1,7 @@
 import type { AdminApi } from '../AdminApi'
 import type { AdminAction, AdminStatus, ErrorWindow, Session } from '../adminTypes'
 import { ApiError } from '../types'
-import { STATUS_FIXTURE, errorsFixture, sessionsFixture } from './adminFixtures'
+import { STATUS_FIXTURE, USAGE_FIXTURE, errorsFixture, sessionsFixture } from './adminFixtures'
 
 /** Admin-Daten im Speicher. Aktionen verändern den Zustand so, wie der Server es tun würde. */
 export class MockAdminApi implements AdminApi {
@@ -20,6 +20,10 @@ export class MockAdminApi implements AdminApi {
 
   async errors(window: ErrorWindow) {
     return errorsFixture(window, this.now())
+  }
+
+  async usage() {
+    return structuredClone(USAGE_FIXTURE)
   }
 
   async sessions() {

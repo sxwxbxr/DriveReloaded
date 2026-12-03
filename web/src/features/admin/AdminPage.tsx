@@ -9,6 +9,7 @@ import { ActionsCard } from './ActionsCard'
 import styles from './AdminPage.module.css'
 import { ErrorCards } from './ErrorCards'
 import { SessionsCard } from './SessionsCard'
+import { UsageCard } from './UsageCard'
 import { BackupCard, DiskCard, SpaceCard, SystemCard, UptimeCard } from './StatusCards'
 
 /** Verwaltung: Zustand von Pi und Platte, Fehler, Sitzungen und Admin-Aktionen. */
@@ -48,6 +49,7 @@ export function AdminPage() {
             <ActionsCard maintenance={status.data.maintenance} onRun={run} />
           </>
         )}
+        <UsageCard />
         <ErrorCards />
         <SessionsCard />
       </main>
