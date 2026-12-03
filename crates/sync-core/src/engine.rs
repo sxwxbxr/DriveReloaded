@@ -447,13 +447,14 @@ fn is_placeholder(path: &Path) -> io::Result<bool> {
     Ok(scan::is_online_only(&std::fs::symlink_metadata(path)?))
 }
 
-/// Prüfsumme der lokalen Datei, `None` wenn es sie nicht gibt. Ein
+/// Prüfsumme der lokalen Datei, `None` wenn es sie nicht gibt. Ein bekannter
 /// Platzhalter wird nicht gelesen (das lüde ihn herunter); für ihn gilt
-/// `assumed`, der zuletzt abgeglichene Stand.
+/// `assumed`, der zuletzt abgeglichene Stand. Ein unbekannter (etwa eines
+/// anderen Anbieters) wird gelesen, damit er nie als „nichts da“ überschrieben wird.
 fn local_hash(path: &Path, assumed: Option<ContentHash>) -> io::Result<Option<ContentHash>> {
     match is_placeholder(path) {
-        Ok(true) => return Ok(assumed),
-        Ok(false) => {}
+        Ok(true) if assumed.is_some() => return Ok(assumed),
+        Ok(_) => {}
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e),
     }
