@@ -45,4 +45,18 @@ describe('HttpAuthApi', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ options: {} })))
     await expect(new HttpAuthApi().acceptInvite('t', 'Mia')).rejects.toMatchObject({ code: 'unauthorized' })
   })
+
+  it('creates a token and keeps the secret apart from the token', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      json({ id: 't1', name: 'Claude', scope: 'read', kind: 'mcp', created_at: 10, last_used_at: null, secret: 's3cret' }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const created = await new HttpAuthApi().createToken({ name: 'Claude', kind: 'mcp', scope: 'read' })
+    expect(created).toEqual({
+      token: { id: 't1', name: 'Claude', kind: 'mcp', scope: 'read', createdAt: 10, lastUsedAt: null },
+      secret: 's3cret',
+    })
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/tokens')
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({ name: 'Claude', kind: 'mcp', scope: 'read' })
+  })
 })
