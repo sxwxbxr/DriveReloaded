@@ -1619,8 +1619,9 @@ export interface paths {
          * @description Offen ohne Anmeldung und zustandslos: die `client_id` ist die kodierte Registrierung
          *     (Name und redirect_uris), der Server speichert nichts. Darum gibt es weder eine Höchstzahl
          *     noch einen Verfall von Clients.
-         *     Erlaubte `redirect_uris`: genau `https://claude.ai/api/mcp/auth_callback` sowie
-         *     `http://localhost:<port>/callback` und `http://127.0.0.1:<port>/callback` mit beliebigem Port;
+         *     Erlaubte `redirect_uris`: genau `https://claude.ai/api/mcp/auth_callback`,
+         *     `https://chatgpt.com/connector_platform_oauth_redirect`, `https://chatgpt.com/connector/oauth/<kennung>`
+         *     (Kennung nur aus Buchstaben, Ziffern, `-`, `_`) sowie `http://localhost:<port>/callback` und `http://127.0.0.1:<port>/callback` mit beliebigem Port;
          *     alles andere 400 `invalid_redirect_uri`.
          */
         post: {

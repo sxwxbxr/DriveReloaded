@@ -94,7 +94,7 @@ async fn register(
     if !req.redirect_uris.iter().all(|u| oauth::allowed_redirect(u)) {
         return Err(bad(
             "invalid_redirect_uri",
-            "nur https://claude.ai/api/mcp/auth_callback oder http://localhost/callback",
+            "nur Rückrufe von claude.ai, chatgpt.com oder http://localhost/callback",
         ));
     }
     let name = req.client_name.unwrap_or_else(|| "MCP-Client".into());
