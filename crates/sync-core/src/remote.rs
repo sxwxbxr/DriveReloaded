@@ -67,6 +67,10 @@ pub enum RemoteError {
     /// Netz weg, Server nicht erreichbar oder überlastet. Später erneut versuchen.
     #[error("Server nicht erreichbar: {0}")]
     Unavailable(String),
+    /// Der Server lehnt die Anfrage ab (Fehlercode aus dem API-Vertrag, z. B.
+    /// `forbidden`). Erneutes Versuchen hilft erst nach einer Änderung.
+    #[error("Server lehnt ab: {0}")]
+    Rejected(String),
 }
 
 pub trait Remote {

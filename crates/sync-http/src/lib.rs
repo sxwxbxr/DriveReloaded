@@ -1,0 +1,287 @@
+//! [`Remote`] über die REST-API aus `docs/api/openapi.yaml`.
+//!
+//! Blockierend: Der Sync-Kern läuft in einem eigenen Thread des Clients.
+
+use std::io::{Read, Write};
+use std::time::Duration;
+
+use drivereloaded_protocol::{Change, ChangeKind, ChangesPage, ErrorBody};
+use drivereloaded_sync_core::{
+    ContentHash, Remote, RemoteChange, RemoteChanges, RemoteError, RemoteFile, Revision, SyncPath,
+};
+use reqwest::Method;
+use reqwest::blocking::{Client, RequestBuilder, Response};
+use serde::Deserialize;
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// 100 MB über eine langsame Leitung; grössere Dateien kommen später über tus.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+const PAGE_SIZE: &str = "1000";
+const HASH_HEADER: &str = "x-content-blake3";
+
+pub struct HttpRemote {
+    client: Client,
+    base_url: String,
+    token: String,
+}
+
+impl HttpRemote {
+    /// `base_url` ohne `/api`, z. B. `https://drive.sweber.dev`. `token` ist ein Geräte-Token.
+    pub fn new(base_url: &str, token: impl Into<String>) -> Result<Self, RemoteError> {
+        let client = Client::builder()
+            .connect_timeout(CONNECT_TIMEOUT)
+            .timeout(REQUEST_TIMEOUT)
+            .build()
+            .map_err(unavailable)?;
+        Ok(Self {
+            client,
+            base_url: base_url.trim_end_matches('/').to_owned(),
+            token: token.into(),
+        })
+    }
+
+    fn request(&self, method: Method, endpoint: &str) -> RequestBuilder {
+        self.client
+            .request(method, format!("{}/api{endpoint}", self.base_url))
+            .bearer_auth(&self.token)
+    }
+
+    fn send(&self, builder: RequestBuilder) -> Result<Response, RemoteError> {
+        let response = builder.send().map_err(unavailable)?;
+        if response.status().is_success() {
+            return Ok(response);
+        }
+        let status = response.status();
+        let code = response
+            .json::<ErrorBody>()
+            .map(|body| body.error.code)
+            .unwrap_or_else(|_| format!("http_{}", status.as_u16()));
+        Err(error_from_code(&code, status.is_server_error()))
+    }
+
+    fn changes_page(&self, since: i64) -> Result<ChangesPage, RemoteError> {
+        let since = since.to_string();
+        let builder = self
+            .request(Method::GET, "/sync/changes")
+            .query(&[("since", since.as_str()), ("limit", PAGE_SIZE)]);
+        self.send(builder)?.json().map_err(unavailable)
+    }
+}
+
+impl Remote for HttpRemote {
+    fn changes_since(&self, cursor: Option<u64>) -> Result<RemoteChanges, RemoteError> {
+        let mut since = cursor.map_or(0, |c| i64::try_from(c).unwrap_or(i64::MAX));
+        let mut result = RemoteChanges {
+            is_full_listing: since == 0,
+            ..RemoteChanges::default()
+        };
+        loop {
+            let page = self.changes_page(since)?;
+            result
+                .changes
+                .extend(page.changes.into_iter().filter_map(to_remote_change));
+            since = page.cursor;
+            if !page.more {
+                break;
+            }
+        }
+        result.cursor = u64::try_from(since).unwrap_or_default();
+        Ok(result)
+    }
+
+    fn download(&self, path: &SyncPath, out: &mut dyn Write) -> Result<RemoteFile, RemoteError> {
+        let builder = self
+            .request(Method::GET, "/files/content")
+            .query(&[("path", path.as_str())]);
+        let mut response = self.send(builder)?;
+        let rev = header(&response, "etag")
+            .map(|etag| Revision(etag.trim_matches('"').to_owned()))
+            .ok_or_else(|| RemoteError::Rejected("ETag fehlt".into()))?;
+        // Ohne Prüfsumme des Servers liesse sich ein kaputter Download nicht erkennen.
+        let hash = header(&response, HASH_HEADER)
+            .and_then(|hex| ContentHash::from_hex(&hex))
+            .ok_or_else(|| RemoteError::Rejected("X-Content-Blake3 fehlt".into()))?;
+        let size = response.copy_to(out).map_err(unavailable)?;
+        out.flush()
+            .map_err(|e| RemoteError::Unavailable(e.to_string()))?;
+        Ok(RemoteFile {
+            path: path.clone(),
+            rev,
+            size,
+            hash,
+        })
+    }
+
+    fn upload(
+        &self,
+        path: &SyncPath,
+        content: &mut dyn Read,
+        expected: Option<&Revision>,
+    ) -> Result<RemoteFile, RemoteError> {
+        // shortcut: ganze Datei im Speicher und eine Anfrage (Cloudflare: 100 MB), tus-Upload in Stücken folgt mit /uploads.
+        let mut bytes = Vec::new();
+        content
+            .read_to_end(&mut bytes)
+            .map_err(|e| RemoteError::Rejected(format!("Datei nicht lesbar: {e}")))?;
+        let hash = ContentHash::of_bytes(&bytes);
+        let size = bytes.len() as u64;
+        let builder = with_if_match(
+            self.request(Method::PUT, "/files")
+                .query(&[("path", path.as_str())]),
+            expected,
+        )
+        .body(bytes);
+        let written: Written = self.send(builder)?.json().map_err(unavailable)?;
+        Ok(RemoteFile {
+            path: path.clone(),
+            rev: Revision(written.rev),
+            size,
+            hash,
+        })
+    }
+
+    fn delete(&self, path: &SyncPath, expected: &Revision) -> Result<(), RemoteError> {
+        let builder = with_if_match(
+            self.request(Method::DELETE, "/files")
+                .query(&[("path", path.as_str())]),
+            Some(expected),
+        );
+        self.send(builder).map(drop)
+    }
+}
+
+/// Das Nötige aus `Entry` in der Antwort auf PUT /files.
+#[derive(Deserialize)]
+struct Written {
+    rev: String,
+}
+
+fn with_if_match(builder: RequestBuilder, expected: Option<&Revision>) -> RequestBuilder {
+    match expected {
+        Some(rev) => builder.query(&[("if_match", rev.0.as_str())]),
+        None => builder,
+    }
+}
+
+fn header(response: &Response, name: &str) -> Option<String> {
+    response
+        .headers()
+        .get(name)?
+        .to_str()
+        .ok()
+        .map(str::to_owned)
+}
+
+fn unavailable(error: impl ToString) -> RemoteError {
+    RemoteError::Unavailable(error.to_string())
+}
+
+/// Übersetzt einen Fehlercode aus dem API-Vertrag.
+fn error_from_code(code: &str, server_error: bool) -> RemoteError {
+    match code {
+        "precondition_failed" | "conflict" => RemoteError::Conflict,
+        "not_found" => RemoteError::NotFound,
+        "cursor_expired" => RemoteError::CursorExpired,
+        "maintenance" | "internal" => RemoteError::Unavailable(code.to_owned()),
+        _ if server_error => RemoteError::Unavailable(code.to_owned()),
+        _ => RemoteError::Rejected(code.to_owned()),
+    }
+}
+
+/// Journal-Eintrag in die geprüften Typen des Kerns. Ungültige Pfade vom
+/// Server werden übersprungen statt den ganzen Abgleich zu stoppen.
+fn to_remote_change(change: Change) -> Option<RemoteChange> {
+    let path = match SyncPath::new(change.path) {
+        Ok(path) => path,
+        Err(error) => {
+            tracing::warn!(%error, "Journal-Eintrag übersprungen");
+            return None;
+        }
+    };
+    match change.kind {
+        ChangeKind::Delete => Some(RemoteChange::Delete(path)),
+        // shortcut: ohne blake3 (Ordner oder per Samba gekommen, noch ungehasht) wird
+        // nichts abgeglichen; mit `is_dir` im Journal können ungehashte Dateien mit.
+        ChangeKind::Upsert => change
+            .blake3
+            .as_deref()
+            .and_then(ContentHash::from_hex)
+            .map(|hash| {
+                RemoteChange::Upsert(RemoteFile {
+                    path,
+                    rev: Revision(change.rev),
+                    size: u64::try_from(change.size).unwrap_or_default(),
+                    hash,
+                })
+            }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn change(path: &str, kind: ChangeKind, blake3: Option<String>) -> Change {
+        Change {
+            seq: 1,
+            id: "id".into(),
+            path: path.into(),
+            kind,
+            rev: "r1".into(),
+            size: 5,
+            blake3,
+            modified: 0,
+        }
+    }
+
+    #[test]
+    fn maps_error_codes_from_the_contract() {
+        assert!(matches!(
+            error_from_code("precondition_failed", false),
+            RemoteError::Conflict
+        ));
+        assert!(matches!(
+            error_from_code("conflict", false),
+            RemoteError::Conflict
+        ));
+        assert!(matches!(
+            error_from_code("not_found", false),
+            RemoteError::NotFound
+        ));
+        assert!(matches!(
+            error_from_code("cursor_expired", false),
+            RemoteError::CursorExpired
+        ));
+        assert!(matches!(
+            error_from_code("maintenance", false),
+            RemoteError::Unavailable(_)
+        ));
+        assert!(matches!(
+            error_from_code("http_502", true),
+            RemoteError::Unavailable(_)
+        ));
+        assert!(matches!(
+            error_from_code("forbidden", false),
+            RemoteError::Rejected(_)
+        ));
+    }
+
+    #[test]
+    fn converts_journal_entries() {
+        let hash = ContentHash::of_bytes(b"hallo");
+        let upsert = to_remote_change(change("a.txt", ChangeKind::Upsert, Some(hash.to_hex())));
+        assert!(
+            matches!(upsert, Some(RemoteChange::Upsert(ref f)) if f.hash == hash && f.rev == Revision("r1".into()))
+        );
+        assert!(matches!(
+            to_remote_change(change("Ordner", ChangeKind::Delete, None)),
+            Some(RemoteChange::Delete(_))
+        ));
+    }
+
+    #[test]
+    fn skips_folders_and_invalid_paths() {
+        assert!(to_remote_change(change("Ordner", ChangeKind::Upsert, None)).is_none());
+        assert!(to_remote_change(change("../x", ChangeKind::Delete, None)).is_none());
+    }
+}
