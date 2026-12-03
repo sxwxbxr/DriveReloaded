@@ -91,19 +91,14 @@ async fn put_file(
     State(s): Shared,
     Query(q): Query<PathQuery>,
     body: Result<Bytes, BytesRejection>,
-) -> ApiResult<Response> {
+) -> ApiResult<Json<fs::Entry>> {
     // Ablehnungen von axum (z. B. zu gross) bekämen sonst nicht unser Fehlerformat
     let body = body?;
-    // Übergang: Überschreiben ohne if_match geht noch, wird aber angekündigt abgeschaltet (dann 409)
-    let blind_overwrite =
-        q.if_match.is_none() && fs::resolve(&s.store.files, &q.path).is_ok_and(|p| p.is_file());
-    let entry = s.store.write(&q.path, &body, q.if_match.as_deref())?;
-    let mut res = Json(entry).into_response();
-    if blind_overwrite {
-        res.headers_mut()
-            .insert("deprecation", axum::http::HeaderValue::from_static("true"));
-    }
-    Ok(res)
+    Ok(Json(s.store.write(
+        &q.path,
+        &body,
+        q.if_match.as_deref(),
+    )?))
 }
 
 async fn file_meta(State(s): Shared, Query(q): Query<PathQuery>) -> ApiResult<Json<fs::Entry>> {
