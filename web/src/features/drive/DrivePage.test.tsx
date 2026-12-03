@@ -1,0 +1,96 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
+import { renderApp } from '../../test/renderApp'
+
+const rowOf = async (name: string) => (await screen.findByRole('button', { name })).closest('tr')!
+
+describe('Nutzerseite', () => {
+  it('lists the drive root with folders first', async () => {
+    renderApp()
+    expect(await screen.findByRole('heading', { name: 'Meine Ablage' })).toBeInTheDocument()
+    const names = (await screen.findAllByRole('row')).slice(1).map((row) => within(row).getAllByRole('cell')[0]!.textContent)
+    expect(names.slice(0, 2)).toEqual(['Belege', 'Fotos'])
+  })
+
+  it('opens a folder on double click and shows the path', async () => {
+    const { router } = renderApp()
+    await userEvent.dblClick(await screen.findByRole('button', { name: 'Belege' }))
+    expect(await screen.findByRole('heading', { name: 'Belege' })).toBeInTheDocument()
+    const trail = screen.getByRole('navigation', { name: 'Pfad' })
+    expect(within(trail).getByRole('link', { name: 'Meine Ablage' })).toHaveAttribute('href', '/ablage')
+    expect(router.state.location.pathname).toBe('/ablage/Belege')
+  })
+
+  it('opens the context menu at the pointer on right click', async () => {
+    renderApp()
+    fireEvent.contextMenu(await rowOf('Notizen.txt'), { clientX: 300, clientY: 200 })
+    const menu = screen.getByRole('menu', { name: 'Aktionen für Notizen.txt' })
+    expect(menu).toHaveStyle({ left: '300px', top: '200px' })
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Herunterladen',
+      'Umbenennen',
+      'In den Papierkorb',
+    ])
+  })
+
+  it('moves an entry to the trash and brings it back with undo', async () => {
+    renderApp()
+    fireEvent.contextMenu(await rowOf('Notizen.txt'), { clientX: 10, clientY: 10 })
+    await userEvent.click(screen.getByRole('menuitem', { name: 'In den Papierkorb' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Notizen.txt' })).not.toBeInTheDocument())
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Rückgängig' }))
+    expect(await screen.findByRole('button', { name: 'Notizen.txt' })).toBeInTheDocument()
+  })
+
+  it('renames through the dialog and reports a taken name', async () => {
+    renderApp()
+    fireEvent.contextMenu(await rowOf('Notizen.txt'), { clientX: 10, clientY: 10 })
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Umbenennen' }))
+    const input = screen.getByRole('textbox', { name: 'Name' })
+
+    await userEvent.clear(input)
+    await userEvent.type(input, 'Mietvertrag.pdf{Enter}')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Name bereits vorhanden')
+
+    await userEvent.clear(input)
+    await userEvent.type(input, 'Ideen.txt{Enter}')
+    expect(await screen.findByRole('button', { name: 'Ideen.txt' })).toBeInTheDocument()
+  })
+
+  it('restores from the trash', async () => {
+    const { api } = renderApp('/papierkorb')
+    const notes = (await api.listFolder('')).find((e) => e.name === 'Notizen.txt')!
+    await api.moveToTrash(notes)
+    await userEvent.click(screen.getByRole('link', { name: 'Meine Ablage' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Papierkorb' }))
+
+    fireEvent.contextMenu(await rowOf('Notizen.txt'), { clientX: 10, clientY: 10 })
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Wiederherstellen' }))
+    expect(await screen.findByLabelText('Leer')).toBeInTheDocument()
+  })
+
+  it('searches across folders', async () => {
+    renderApp()
+    await userEvent.type(await screen.findByRole('searchbox', { name: 'In Drive suchen' }), 'velo')
+    expect(await screen.findByRole('heading', { name: 'Suchergebnisse' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Quittung Velo.pdf' })).toBeInTheDocument()
+  })
+
+  it('creates a folder in the open folder', async () => {
+    renderApp('/ablage/Belege')
+    await userEvent.click(await screen.findByRole('button', { name: 'Neu' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Neuer Ordner' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), '{Control>}a{/Control}Archiv{Enter}')
+    expect(await screen.findByRole('button', { name: 'Archiv' })).toBeInTheDocument()
+  })
+
+  it('switches to the grid and remembers it', async () => {
+    renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Raster' }))
+    expect(await screen.findByRole('list', { name: 'Dateien' })).toBeInTheDocument()
+    expect(localStorage.getItem('drivereloaded.layout')).toBe('grid')
+    localStorage.clear()
+  })
+})

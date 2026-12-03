@@ -1,0 +1,68 @@
+import type { DriveEntry, EntryId } from '../../api/types'
+import { formatBytes, formatModified } from '../../shared/lib/format'
+import { IconButton } from '../../shared/ui/IconButton'
+import { EntryIcon } from './EntryIcon'
+import { belowElement, contextMenuPoint, entryKeyDown, type EntryHandlers } from './entryEvents'
+import styles from './FileList.module.css'
+
+interface FileListProps extends EntryHandlers {
+  entries: DriveEntry[]
+  selectedId: EntryId | null
+  hasActions: boolean
+}
+
+export function FileList({ entries, selectedId, hasActions, ...handlers }: FileListProps) {
+  return (
+    <div className={styles.scroller}>
+      <table className={styles.table} aria-label="Dateien">
+        <thead>
+          <tr>
+            <th scope="col">Name</th>
+            <th scope="col" className={styles.meta}>Geändert</th>
+            <th scope="col" className={styles.meta}>Grösse</th>
+            <th scope="col" className={styles.actions}>
+              <span className="visually-hidden">Aktionen</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {entries.map((entry) => (
+            <tr
+              key={entry.id}
+              aria-selected={entry.id === selectedId}
+              className={styles.row}
+              onContextMenu={(event) => {
+                event.preventDefault()
+                handlers.onMenu(entry, contextMenuPoint(event))
+              }}
+            >
+              <td>
+                <button
+                  type="button"
+                  className={styles.name}
+                  onClick={() => handlers.onSelect(entry)}
+                  onDoubleClick={() => handlers.onOpen(entry)}
+                  onKeyDown={(event) => entryKeyDown(event, entry, handlers)}
+                >
+                  <EntryIcon entry={entry} />
+                  <span className={styles.label}>{entry.name}</span>
+                </button>
+              </td>
+              <td className={styles.meta}>{formatModified(entry.modified)}</td>
+              <td className={styles.meta}>{entry.isDir ? '–' : formatBytes(entry.size)}</td>
+              <td className={styles.actions}>
+                {hasActions && (
+                  <IconButton
+                    icon="more"
+                    label={`Aktionen für ${entry.name}`}
+                    onClick={(event) => handlers.onMenu(entry, belowElement(event.currentTarget))}
+                  />
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}

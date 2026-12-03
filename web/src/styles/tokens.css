@@ -1,0 +1,48 @@
+/* Gestaltungsgrundlagen aus dem freigegebenen Prototyp. Farben nur hier definieren. */
+:root {
+  --font-sans: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  --color-text: #1a1d21;
+  --color-text-muted: #5b6470;
+  --color-text-nav: #3a4048;
+  --color-text-subtle: #9aa3ad;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f6f7f9;
+  --color-fill: #f0f2f4;
+  --color-hover: #eef1f4;
+  --color-hover-row: #f3f5f7;
+  --color-border: #e3e6ea;
+  --color-border-soft: #eef0f2;
+  --color-border-strong: #9aa3ad;
+
+  --color-accent: #1d4ed8;
+  --color-accent-hover: #1e40af;
+  --color-accent-soft: rgb(29 78 216 / 12%);
+  --color-on-accent: #ffffff;
+
+  --color-danger: #a4442e;
+  --color-warn: #b45309;
+  --color-warn-bg: #fde7c7;
+  --color-warn-text: #7a3e00;
+  --color-inverse: #1a1d21;
+  --color-inverse-link: #a5beff;
+
+  --kind-folder: #5b6470;
+  --kind-image: #0f766e;
+  --kind-pdf: #b42318;
+  --kind-video: #6d28d9;
+  --kind-document: #1d4ed8;
+
+  --radius-s: 6px;
+  --radius-m: 8px;
+  --radius-l: 12px;
+  --radius-xl: 16px;
+  --radius-pill: 999px;
+
+  --shadow-popover: 0 8px 24px rgb(26 29 33 / 16%);
+  --shadow-dialog: 0 16px 40px rgb(26 29 33 / 24%);
+
+  --z-menu: 45;
+  --z-toast: 40;
+  --z-overlay: 50;
+}
