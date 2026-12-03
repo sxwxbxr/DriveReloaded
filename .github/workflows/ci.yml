@@ -2,13 +2,19 @@ name: Rust
 
 on:
   pull_request:
-    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "docs/api/**", ".github/workflows/ci.yml"]
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "docs/api/**", ".github/workflows/ci.yml", "!**/*.md"]
   push:
     branches: [main]
-    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "docs/api/**", ".github/workflows/ci.yml"]
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "docs/api/**", ".github/workflows/ci.yml", "!**/*.md"]
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+# Neuer Push bricht den alten Lauf desselben PRs ab; auf main läuft jeder Merge zu Ende
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -16,6 +22,7 @@ env:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -30,7 +37,10 @@ jobs:
 
   pi-build:
     # Der Pi 5 läuft auf aarch64; SQLite (bundled) braucht dafür den C-Cross-Compiler.
+    # Nur für das Deploy-Artefakt: auf main und von Hand, nicht bei jedem PR-Push.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
