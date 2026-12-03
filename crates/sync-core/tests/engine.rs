@@ -132,12 +132,34 @@ fn mass_deletion_is_held_back_until_confirmed() {
     }
 
     let report = laptop.sync().unwrap();
-    assert_eq!(report.held_back_deletions.map(|m| m.deletions), Some(30));
+    let held_back = report.held_back_deletions.unwrap();
+    assert_eq!(held_back.deletions, 30);
     assert_eq!(remote.contents().len(), 40);
 
-    laptop.engine.options_mut().allow_mass_deletion = true;
+    laptop.engine.options_mut().allow_mass_deletion = Some(held_back);
     laptop.sync().unwrap();
     assert_eq!(remote.contents().len(), 10);
+}
+
+#[test]
+fn confirmation_covers_only_the_shown_number_of_deletions() {
+    let (remote, mut laptop, _) = setup();
+    for i in 0..40 {
+        laptop.write(&format!("{i}.txt"), b"x");
+    }
+    laptop.sync().unwrap();
+    for i in 0..30 {
+        laptop.remove(&format!("{i}.txt"));
+    }
+    let held_back = laptop.sync().unwrap().held_back_deletions.unwrap();
+
+    // Nach der Anzeige verschwinden weitere Dateien.
+    laptop.remove("30.txt");
+    laptop.engine.options_mut().allow_mass_deletion = Some(held_back);
+    let report = laptop.sync().unwrap();
+
+    assert_eq!(report.held_back_deletions.map(|m| m.deletions), Some(31));
+    assert_eq!(remote.contents().len(), 40);
 }
 
 #[test]

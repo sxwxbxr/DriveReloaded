@@ -5,6 +5,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
 use drivereloaded_sync_agent::{AgentHandle, AgentOptions, Status, start};
+use drivereloaded_sync_core::guard::MassDeletion;
 use drivereloaded_sync_core::testing::FakeRemote;
 use drivereloaded_sync_core::{StateDb, SyncEngine, SyncOptions, SyncPath};
 use tempfile::TempDir;
@@ -130,7 +131,10 @@ fn confirming_deletions_does_not_end_a_pause() {
     setup.agent.pause();
     setup.wait_for(|s| *s == Status::Paused);
 
-    setup.agent.allow_mass_deletion();
+    setup.agent.allow_mass_deletion(MassDeletion {
+        deletions: 30,
+        known_files: 40,
+    });
 
     assert!(
         setup
