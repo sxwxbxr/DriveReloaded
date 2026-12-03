@@ -4,6 +4,7 @@ import { isApiError } from '../../api/types'
 import { useApi } from '../../app/ApiContext'
 import { useAuthApi } from '../../app/AuthApiContext'
 import { folderFromPathname, folderHref, LOGIN_ROUTE, loginHref, sectionFromPathname } from '../../app/routes'
+import { errorMessage } from '../../shared/lib/errorMessage'
 import { useLoad } from '../../shared/lib/useLoad'
 import { NameDialog } from '../../shared/ui/NameDialog'
 import { Toast } from '../../shared/ui/Toast'
@@ -47,7 +48,7 @@ export function DriveLayout() {
       refresh()
       if (!inDrive) navigate(folderHref(targetFolder))
     } catch (error) {
-      setFolderDialog({ error: isApiError(error, 'conflict') ? 'Name bereits vorhanden' : 'Ordner konnte nicht angelegt werden' })
+      setFolderDialog({ error: errorMessage(error, 'Ordner konnte nicht angelegt werden') })
     }
   }
 

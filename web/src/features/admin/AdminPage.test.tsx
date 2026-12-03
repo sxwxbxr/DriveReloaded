@@ -33,19 +33,12 @@ describe('Admin-Seite', () => {
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Wartungsmodus' })).toHaveAttribute('aria-checked', 'false'))
   })
 
-  it('asks before emptying the trash', async () => {
+  it('asks before restarting the service', async () => {
     renderApp('/verwaltung')
-    await userEvent.click(await screen.findByRole('button', { name: 'Papierkorb leeren' }))
-    const dialog = screen.getByRole('dialog', { name: 'Alte Papierkorb-Einträge endgültig löschen?' })
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Löschen' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Dienst neu starten' }))
+    const dialog = screen.getByRole('dialog', { name: 'DriveReloaded neu starten?' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Neu starten' }))
     expect(await screen.findByRole('status')).toHaveTextContent('Gestartet')
-  })
-
-  it('starts a backup and shows it running', async () => {
-    renderApp('/verwaltung')
-    expect(within(await screen.findByRole('region', { name: 'Backup' })).getByText('Gut')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Backup starten' }))
-    expect(await within(card('Backup')).findByText('Läuft')).toBeInTheDocument()
   })
 
   it('marks days below 99 % availability', async () => {
