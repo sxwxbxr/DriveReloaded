@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
+import { MockAdminApi } from '../../api/mock/MockAdminApi'
 import { MockDriveApi } from '../../api/mock/MockDriveApi'
 import { ApiProvider } from '../../app/ApiProvider'
 import { useUploads } from './useUploads'
@@ -13,7 +14,7 @@ function folderFile(relativePath: string): File {
 
 function setup() {
   const drive = new MockDriveApi()
-  const wrapper = ({ children }: { children: ReactNode }) => <ApiProvider api={drive}>{children}</ApiProvider>
+  const wrapper = ({ children }: { children: ReactNode }) => <ApiProvider apis={{ drive, admin: new MockAdminApi() }}>{children}</ApiProvider>
   const { result } = renderHook(() => useUploads(vi.fn()), { wrapper })
   return { drive, result }
 }
