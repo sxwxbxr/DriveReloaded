@@ -10,9 +10,18 @@ use rmcp::{Json, ServerHandler, tool, tool_handler, tool_router};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::api::{DriveApi, Entry, TrashEntry, Version};
-use crate::policy::{DrivePath, Policy};
+use crate::api::{ApiError, ApiResult, DriveApi, Entry, ErrorKind, TrashEntry, Version};
+use crate::policy::{Denied, DrivePath, Policy, Scope};
 use crate::text::{self, TextPage};
+
+/// Werkzeuge, die nur ein Zugang mit Scope `write` angeboten bekommt.
+pub const WRITE_TOOLS: [&str; 5] = [
+    "write_text_file",
+    "create_folder",
+    "move_item",
+    "move_to_trash",
+    "restore_from_trash",
+];
 
 /// Grenzen aus dem API-Vertrag für `/search` und `/recent`.
 const DEFAULT_LIMIT: usize = 50;
@@ -20,7 +29,9 @@ const MAX_LIMIT: usize = 200;
 
 const INSTRUCTIONS: &str = "Zugriff auf die Dateien eines Nutzers in DriveReloaded. \
 Pfade sind relativ zur Ablage, mit / getrennt; leer oder / ist die Wurzel. \
-Lange Textdateien abschnittsweise mit read_text_file und offset = next_offset lesen.";
+Lange Textdateien abschnittsweise mit read_text_file und offset = next_offset lesen. \
+Löschen verschiebt immer in den Papierkorb und lässt sich mit restore_from_trash rückgängig machen. \
+Überschreiben behält die alte Fassung als Version.";
 
 /// Fehlertext, den der KI-Client als Werkzeugfehler (isError) sieht.
 type ToolResult<T> = Result<Json<T>, String>;
@@ -61,6 +72,36 @@ pub struct ReadArgs {
     pub max_chars: Option<usize>,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct WriteArgs {
+    /// Pfad der Datei. Der Ordner muss existieren.
+    pub path: String,
+    /// Inhalt als Text (UTF-8).
+    pub content: String,
+    /// Zum Überschreiben die `rev` aus file_info. Ohne `if_match` wird nur eine neue Datei angelegt.
+    pub if_match: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct MoveArgs {
+    /// Bisheriger Pfad.
+    pub from: String,
+    /// Neuer Pfad (anderer Ordner und/oder neuer Name). Darf nicht belegt sein.
+    pub to: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct RestoreArgs {
+    /// `id` aus list_trash.
+    pub id: i64,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Done {
+    /// Pfad nach dem Vorgang.
+    pub path: String,
+}
+
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct Entries {
     pub entries: Vec<Entry>,
@@ -85,10 +126,16 @@ pub struct DriveTools<A: DriveApi> {
 
 impl<A: DriveApi> DriveTools<A> {
     pub fn new(api: A, policy: Policy) -> Self {
+        let mut tool_router = Self::tool_router();
+        if policy.scope() == Scope::Read {
+            for name in WRITE_TOOLS {
+                tool_router.remove_route(name);
+            }
+        }
         Self {
             api: Arc::new(api),
             policy: Arc::new(policy),
-            tool_router: Self::tool_router(),
+            tool_router,
         }
     }
 
@@ -111,6 +158,25 @@ impl<A: DriveApi> DriveTools<A> {
                 Some(entry)
             })
             .collect()
+    }
+}
+
+/// Setzt den Schreibvertrag (Neuanlage ohne `if_match`, Überschreiben nur mit passender `rev`)
+/// auch dann durch, wenn der Server `if_match` noch nicht auswertet. Schlägt `meta` fehl,
+/// wird nicht geschrieben. `if_match` geht trotzdem mit, damit der Server das Rennen abfängt.
+fn check_write_precondition(current: ApiResult<Entry>, if_match: Option<&str>) -> ApiResult<()> {
+    match (current, if_match) {
+        (Err(e), None) if e.kind == ErrorKind::NotFound => Ok(()),
+        (Err(e), _) => Err(e),
+        (Ok(entry), None) => Err(ApiError::new(ErrorKind::Conflict, entry.name)),
+        (Ok(entry), Some(expected)) => match entry.rev {
+            Some(rev) if rev == expected => Ok(()),
+            Some(_) => Err(ApiError::new(ErrorKind::PreconditionFailed, entry.name)),
+            None => Err(ApiError::new(
+                ErrorKind::Internal,
+                "der Server liefert keine rev, Überschreiben ist noch nicht möglich",
+            )),
+        },
     }
 }
 
@@ -173,7 +239,7 @@ impl<A: DriveApi> DriveTools<A> {
         self.visible(parent.as_ref(), vec![entry])
             .pop()
             .map(Json)
-            .ok_or_else(|| fail(crate::policy::Denied::Vault))
+            .ok_or_else(|| fail(Denied::Vault))
     }
 
     #[tool(
@@ -213,6 +279,85 @@ impl<A: DriveApi> DriveTools<A> {
         entries.retain(|e| self.policy.readable(&e.path).is_ok());
         Ok(Json(TrashEntries { entries }))
     }
+
+    #[tool(
+        description = "Legt eine Textdatei an. Zum Überschreiben if_match = rev aus file_info angeben; die alte Fassung bleibt als Version.",
+        annotations(read_only_hint = false, destructive_hint = false)
+    )]
+    async fn write_text_file(&self, Parameters(args): Parameters<WriteArgs>) -> ToolResult<Done> {
+        let path = self.policy.writable(&args.path).map_err(fail)?;
+        let current = self.api.meta(path.as_str()).await;
+        check_write_precondition(current, args.if_match.as_deref()).map_err(fail)?;
+        let content = args.content.into_bytes();
+        self.api
+            .write(path.as_str(), content, args.if_match.as_deref())
+            .await
+            .map_err(fail)?;
+        Ok(Json(Done {
+            path: path.as_str().to_owned(),
+        }))
+    }
+
+    #[tool(
+        description = "Legt einen Ordner an. Der Elternordner muss existieren.",
+        annotations(read_only_hint = false, destructive_hint = false)
+    )]
+    async fn create_folder(&self, Parameters(args): Parameters<PathArgs>) -> ToolResult<Done> {
+        let path = self.policy.writable(&args.path).map_err(fail)?;
+        self.api.create_folder(path.as_str()).await.map_err(fail)?;
+        Ok(Json(Done {
+            path: path.as_str().to_owned(),
+        }))
+    }
+
+    #[tool(
+        description = "Verschiebt oder benennt eine Datei oder einen Ordner um.",
+        annotations(read_only_hint = false, destructive_hint = false)
+    )]
+    async fn move_item(&self, Parameters(args): Parameters<MoveArgs>) -> ToolResult<Done> {
+        let from = self.policy.writable(&args.from).map_err(fail)?;
+        let to = self.policy.writable(&args.to).map_err(fail)?;
+        self.api
+            .move_entry(from.as_str(), to.as_str())
+            .await
+            .map_err(fail)?;
+        Ok(Json(Done {
+            path: to.as_str().to_owned(),
+        }))
+    }
+
+    #[tool(
+        description = "Verschiebt eine Datei oder einen Ordner in den Papierkorb. Kein endgültiges Löschen.",
+        annotations(read_only_hint = false, destructive_hint = false)
+    )]
+    async fn move_to_trash(
+        &self,
+        Parameters(args): Parameters<PathArgs>,
+    ) -> ToolResult<TrashEntry> {
+        let path = self.policy.writable(&args.path).map_err(fail)?;
+        self.api.trash(path.as_str()).await.map(Json).map_err(fail)
+    }
+
+    #[tool(
+        description = "Holt einen Eintrag aus dem Papierkorb zurück. Ist der Name belegt, vergibt der Server einen neuen.",
+        annotations(read_only_hint = false, destructive_hint = false)
+    )]
+    async fn restore_from_trash(
+        &self,
+        Parameters(args): Parameters<RestoreArgs>,
+    ) -> ToolResult<Done> {
+        if self.policy.scope() == Scope::Read {
+            return Err(fail(Denied::ReadOnly));
+        }
+        let trash = self.api.list_trash().await.map_err(fail)?;
+        let entry = trash
+            .iter()
+            .find(|e| e.id == args.id)
+            .ok_or_else(|| format!("kein Papierkorb-Eintrag mit id {}", args.id))?;
+        self.policy.writable(&entry.path).map_err(fail)?;
+        let path = self.api.restore(args.id).await.map_err(fail)?;
+        Ok(Json(Done { path }))
+    }
 }
 
 #[tool_handler(router = self.tool_router)]
@@ -233,28 +378,20 @@ mod tests {
     use crate::policy::Scope;
     use crate::testing::MemoryDrive;
 
-    fn tools() -> DriveTools<MemoryDrive> {
-        let mut drive = MemoryDrive::with_files([
+    fn tools_with(scope: Scope) -> DriveTools<MemoryDrive> {
+        let drive = MemoryDrive::with_files([
             ("Notizen/einkauf.txt", "Milch\nBrot"),
             ("Notizen/Privat/pin.txt", "0000"),
             ("Tresor/pin.txt", "1234"),
             ("bild.png", "\u{0}PNG"),
         ]);
-        drive.trash = vec![
-            TrashEntry {
-                id: 1,
-                path: "alt.txt".into(),
-                is_dir: false,
-                deleted_at: 0,
-            },
-            TrashEntry {
-                id: 2,
-                path: "Tresor/alt.txt".into(),
-                is_dir: false,
-                deleted_at: 0,
-            },
-        ];
-        DriveTools::new(drive, Policy::new(Scope::Read, ["Tresor".to_owned()]))
+        drive.add_trash(1, "alt.txt");
+        drive.add_trash(2, "Tresor/alt.txt");
+        DriveTools::new(drive, Policy::new(scope, ["Tresor".to_owned()]))
+    }
+
+    fn tools() -> DriveTools<MemoryDrive> {
+        tools_with(Scope::Read)
     }
 
     fn path(p: &str) -> Parameters<PathArgs> {
@@ -277,8 +414,17 @@ mod tests {
             .collect()
     }
 
+    fn tool_names(tools: &DriveTools<MemoryDrive>) -> Vec<String> {
+        tools
+            .tool_router
+            .list_all()
+            .into_iter()
+            .map(|t| t.name.into_owned())
+            .collect()
+    }
+
     #[test]
-    fn offers_only_read_only_tools() {
+    fn read_scope_offers_only_read_only_tools() {
         let tools = tools().tool_router.list_all();
         assert_eq!(tools.len(), 7);
         assert!(
@@ -286,6 +432,13 @@ mod tests {
                 .iter()
                 .all(|t| t.annotations.as_ref().and_then(|a| a.read_only_hint) == Some(true))
         );
+    }
+
+    #[test]
+    fn write_scope_adds_write_tools() {
+        let names = tool_names(&tools_with(Scope::ReadWrite));
+        assert_eq!(names.len(), 7 + WRITE_TOOLS.len());
+        assert!(WRITE_TOOLS.iter().all(|w| names.iter().any(|n| n == w)));
     }
 
     #[tokio::test]
@@ -409,5 +562,188 @@ mod tests {
         assert_eq!(limit(None), 50);
         assert_eq!(limit(Some(0)), 1);
         assert_eq!(limit(Some(5000)), 200);
+    }
+
+    fn write(p: &str, content: &str, if_match: Option<&str>) -> Parameters<WriteArgs> {
+        Parameters(WriteArgs {
+            path: p.into(),
+            content: content.into(),
+            if_match: if_match.map(Into::into),
+        })
+    }
+
+    fn move_args(from: &str, to: &str) -> Parameters<MoveArgs> {
+        Parameters(MoveArgs {
+            from: from.into(),
+            to: to.into(),
+        })
+    }
+
+    #[tokio::test]
+    async fn write_creates_and_overwrites_only_with_matching_rev() {
+        let t = tools_with(Scope::ReadWrite);
+        t.write_text_file(write("Notizen/neu.txt", "a", None))
+            .await
+            .unwrap();
+        assert_eq!(t.api.content("Notizen/neu.txt").as_deref(), Some("a"));
+
+        assert!(
+            t.write_text_file(write("Notizen/neu.txt", "b", None))
+                .await
+                .err()
+                .unwrap()
+                .contains("existiert schon")
+        );
+        let rev = t
+            .file_info(path("Notizen/neu.txt"))
+            .await
+            .unwrap()
+            .0
+            .rev
+            .unwrap();
+        t.write_text_file(write("Notizen/neu.txt", "b", Some(&rev)))
+            .await
+            .unwrap();
+        assert_eq!(t.api.content("Notizen/neu.txt").as_deref(), Some("b"));
+        assert!(
+            t.write_text_file(write("Notizen/neu.txt", "c", Some(&rev)))
+                .await
+                .err()
+                .unwrap()
+                .contains("inzwischen geändert")
+        );
+    }
+
+    #[tokio::test]
+    async fn create_move_trash_restore_round_trip() {
+        let t = tools_with(Scope::ReadWrite);
+        t.create_folder(path("Archiv")).await.unwrap();
+        assert!(t.api.is_folder("Archiv"));
+
+        let Json(moved) = t
+            .move_item(move_args("Notizen/einkauf.txt", "Archiv/einkauf.txt"))
+            .await
+            .unwrap();
+        assert_eq!(moved.path, "Archiv/einkauf.txt");
+
+        let Json(trashed) = t.move_to_trash(path("Archiv/einkauf.txt")).await.unwrap();
+        assert_eq!(t.api.content("Archiv/einkauf.txt"), None);
+
+        let Json(restored) = t
+            .restore_from_trash(Parameters(RestoreArgs { id: trashed.id }))
+            .await
+            .unwrap();
+        assert_eq!(restored.path, "Archiv/einkauf.txt");
+        assert_eq!(
+            t.api.content("Archiv/einkauf.txt").as_deref(),
+            Some("Milch\nBrot")
+        );
+    }
+
+    #[tokio::test]
+    async fn writes_never_touch_vault_or_root() {
+        let t = tools_with(Scope::ReadWrite);
+        assert!(
+            t.write_text_file(write("Tresor/x.txt", "x", None))
+                .await
+                .err()
+                .unwrap()
+                .contains("gesperrt")
+        );
+        assert!(
+            t.move_item(move_args("Notizen/einkauf.txt", "Tresor/e.txt"))
+                .await
+                .err()
+                .unwrap()
+                .contains("gesperrt")
+        );
+        assert!(
+            t.move_item(move_args("Tresor/pin.txt", "pin.txt"))
+                .await
+                .err()
+                .unwrap()
+                .contains("gesperrt")
+        );
+        assert!(
+            t.restore_from_trash(Parameters(RestoreArgs { id: 2 }))
+                .await
+                .err()
+                .unwrap()
+                .contains("gesperrt")
+        );
+        assert!(
+            t.move_to_trash(path("/"))
+                .await
+                .err()
+                .unwrap()
+                .contains("Wurzel")
+        );
+        assert_eq!(t.api.content("Tresor/pin.txt").as_deref(), Some("1234"));
+    }
+
+    #[tokio::test]
+    async fn read_scope_refuses_writes_even_if_called_directly() {
+        let t = tools();
+        assert!(
+            t.move_to_trash(path("Notizen/einkauf.txt"))
+                .await
+                .err()
+                .unwrap()
+                .contains("nur lesen")
+        );
+        assert!(
+            t.restore_from_trash(Parameters(RestoreArgs { id: 1 }))
+                .await
+                .err()
+                .unwrap()
+                .contains("nur lesen")
+        );
+        assert_eq!(
+            t.api.content("Notizen/einkauf.txt").as_deref(),
+            Some("Milch\nBrot")
+        );
+    }
+
+    fn file(rev: Option<&str>) -> ApiResult<Entry> {
+        Ok(Entry {
+            id: None,
+            name: "a.txt".into(),
+            is_dir: false,
+            size: 1,
+            modified: 0,
+            path: None,
+            rev: rev.map(Into::into),
+            mime: None,
+            vault: false,
+        })
+    }
+
+    #[test]
+    fn write_precondition_follows_contract_even_without_server_support() {
+        let missing = || Err(ApiError::new(ErrorKind::NotFound, "a.txt"));
+        let kind = |r: ApiResult<()>| r.unwrap_err().kind;
+        assert!(check_write_precondition(missing(), None).is_ok());
+        assert_eq!(
+            kind(check_write_precondition(missing(), Some("1"))),
+            ErrorKind::NotFound
+        );
+        assert_eq!(
+            kind(check_write_precondition(file(Some("1")), None)),
+            ErrorKind::Conflict
+        );
+        assert!(check_write_precondition(file(Some("1")), Some("1")).is_ok());
+        assert_eq!(
+            kind(check_write_precondition(file(Some("2")), Some("1"))),
+            ErrorKind::PreconditionFailed
+        );
+        assert_eq!(
+            kind(check_write_precondition(file(None), Some("1"))),
+            ErrorKind::Internal
+        );
+        let unreachable = Err(ApiError::new(ErrorKind::Unreachable, ""));
+        assert_eq!(
+            kind(check_write_precondition(unreachable, None)),
+            ErrorKind::Unreachable
+        );
     }
 }

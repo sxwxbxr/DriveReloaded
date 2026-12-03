@@ -16,7 +16,17 @@ der Server durch. Dieser Crate blendet Tresor-Bereiche zusätzlich selbst aus.
 | `list_versions` | `GET /versions` |
 | `list_trash` | `GET /trash` |
 
-Schreibende Werkzeuge (anlegen, verschieben, Papierkorb) folgen in einem eigenen PR und erscheinen nur bei Scope `write`.
+Nur bei Scope `write`:
+
+| Werkzeug | Endpunkt |
+|---|---|
+| `write_text_file` | `PUT /files`; ohne `if_match` nur Neuanlage, mit `if_match` Überschreiben (alte Fassung wird Version) |
+| `create_folder` | `POST /folders` |
+| `move_item` | `POST /files/move` |
+| `move_to_trash` | `DELETE /files` (nie endgültig) |
+| `restore_from_trash` | `POST /trash/{id}/restore` |
+
+Endgültiges Löschen gibt es über MCP bewusst nicht.
 
 ## Einstellungen
 

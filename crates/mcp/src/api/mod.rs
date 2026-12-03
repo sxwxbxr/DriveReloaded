@@ -18,6 +18,9 @@ pub use http::HttpDriveApi;
 /// Datei oder Ordner, Schema `Entry` im Vertrag.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Entry {
+    /// Stabil über Umbenennen und Verschieben.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     pub name: String,
     pub is_dir: bool,
     /// Bytes, 0 bei Ordnern
@@ -26,6 +29,9 @@ pub struct Entry {
     pub modified: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// Stand des Eintrags; als `if_match` mitgeben, um nur diesen Stand zu überschreiben.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rev: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mime: Option<String>,
     /// Liegt im Tresor. Solche Einträge gibt der MCP-Server nie weiter.
@@ -75,4 +81,21 @@ pub trait DriveApi: Send + Sync + 'static {
     fn list_trash(&self) -> impl Future<Output = ApiResult<Vec<TrashEntry>>> + Send;
     /// `GET /versions`
     fn versions(&self, path: &str) -> impl Future<Output = ApiResult<Vec<Version>>> + Send;
+
+    /// `PUT /files`: ohne `if_match` nur Neuanlage, mit `if_match` Überschreiben dieses Stands.
+    /// Die alte Fassung wird zur Version.
+    fn write(
+        &self,
+        path: &str,
+        content: Vec<u8>,
+        if_match: Option<&str>,
+    ) -> impl Future<Output = ApiResult<()>> + Send;
+    /// `POST /folders`
+    fn create_folder(&self, path: &str) -> impl Future<Output = ApiResult<Entry>> + Send;
+    /// `POST /files/move`
+    fn move_entry(&self, from: &str, to: &str) -> impl Future<Output = ApiResult<Entry>> + Send;
+    /// `DELETE /files`: in den Papierkorb. Endgültiges Löschen bietet der MCP-Server bewusst nicht an.
+    fn trash(&self, path: &str) -> impl Future<Output = ApiResult<TrashEntry>> + Send;
+    /// `POST /trash/{id}/restore`, liefert den Pfad nach dem Wiederherstellen.
+    fn restore(&self, trash_id: i64) -> impl Future<Output = ApiResult<String>> + Send;
 }
