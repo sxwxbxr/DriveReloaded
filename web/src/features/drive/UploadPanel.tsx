@@ -16,7 +16,8 @@ export function UploadPanel({ items, onCancel, onRetry, onClose }: UploadPanelPr
   const [onlyFailed, setOnlyFailed] = useState(false)
   if (items.length === 0) return null
   const running = items.filter((item) => item.status === 'running').length
-  const done = items.filter((item) => item.status === 'done').length
+  const done = items.filter((item) => item.status === 'done' && !item.unchanged).length
+  const unchanged = items.filter((item) => item.unchanged).length
   const failed = items.filter((item) => item.status === 'failed').length
   const retriable = items.filter((item) => item.status === 'failed' && item.retriable).map((item) => item.id)
   const filtering = onlyFailed && failed > 0
@@ -25,7 +26,7 @@ export function UploadPanel({ items, onCancel, onRetry, onClose }: UploadPanelPr
   return (
     <section role="status" aria-label="Uploads" className={styles.panel}>
       <header className={styles.header}>
-        <span>{headline(running, done, failed)}</span>
+        <span>{headline(running, done, failed, unchanged)}</span>
         {running === 0 && (
           <IconButton
             icon="close"
@@ -62,8 +63,9 @@ export function UploadPanel({ items, onCancel, onRetry, onClose }: UploadPanelPr
               {item.status === 'failed' && <span className={styles.failed}>{item.error}</span>}
               {item.status === 'canceled' && <span className={styles.failed}>Abgebrochen</span>}
               {item.status === 'running' && item.retry ? <span className={styles.waiting}>Wird erneut versucht…</span> : null}
+              {item.unchanged && <span className={styles.waiting}>Unverändert, übersprungen</span>}
             </div>
-            {(item.status === 'running' || item.status === 'done') && !item.retry && (
+            {(item.status === 'running' || item.status === 'done') && !item.retry && !item.unchanged && (
               <progress className={styles.progress} max={item.total || 1} value={item.loaded} aria-label={item.name} />
             )}
             {item.status === 'running' && <IconButton icon="close" label={`Upload ${item.name} abbrechen`} onClick={() => onCancel(item.id)} />}
@@ -77,10 +79,10 @@ export function UploadPanel({ items, onCancel, onRetry, onClose }: UploadPanelPr
   )
 }
 
-function headline(running: number, done: number, failed: number): string {
+function headline(running: number, done: number, failed: number, unchanged: number): string {
   if (running) return `${fileCount(running)} ${running === 1 ? 'wird' : 'werden'} hochgeladen`
   if (failed) return `${fileCount(failed)} fehlgeschlagen`
-  return `${fileCount(done)} hochgeladen`
+  return unchanged ? `${fileCount(done)} hochgeladen, ${unchanged} unverändert` : `${fileCount(done)} hochgeladen`
 }
 
 function fileCount(count: number): string {

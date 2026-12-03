@@ -42,4 +42,10 @@ describe('UploadPanel', () => {
     expect(screen.queryByText('1.txt')).not.toBeInTheDocument()
     expect(screen.getByTitle('2.txt')).toBeInTheDocument()
   })
+
+  it('names files that were already there', () => {
+    show([item(1, { status: 'done', loaded: 10 }), item(2, { status: 'done', loaded: 10, unchanged: true })])
+    expect(screen.getByText('1 Datei hochgeladen, 1 unverändert')).toBeInTheDocument()
+    expect(screen.getByText('Unverändert, übersprungen')).toBeInTheDocument()
+  })
 })
