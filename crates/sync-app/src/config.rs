@@ -21,7 +21,9 @@ pub struct Config {
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
-    #[error("Die Server-Adresse muss mit https:// beginnen (http:// nur für localhost).")]
+    #[error(
+        "Die Server-Adresse muss mit https:// beginnen (http:// nur für localhost und Tailscale)."
+    )]
     InsecureUrl,
     #[error("Der Sync-Ordner muss ein vorhandener Ordner mit vollständigem Pfad sein.")]
     InvalidRoot,
@@ -112,19 +114,29 @@ impl AppDir {
     }
 }
 
-/// Das Geräte-Token geht in jeder Anfrage mit, also nur verschlüsselt.
+/// Das Geräte-Token geht in jeder Anfrage mit, also nur verschlüsselt:
+/// per https, oder per http über localhost bzw. Tailscale (WireGuard).
 fn is_secure_url(url: &str) -> bool {
-    let Some(rest) = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))
-    else {
+    if let Some(rest) = url.strip_prefix("https://") {
+        return !host(rest).is_empty();
+    }
+    let Some(rest) = url.strip_prefix("http://") else {
         return false;
     };
-    let host = rest.split(['/', ':']).next().unwrap_or_default();
-    if host.is_empty() {
-        return false;
+    let host = host(rest);
+    host == "localhost" || host.ends_with(".ts.net") || is_loopback_or_tailnet(host)
+}
+
+fn host(rest: &str) -> &str {
+    rest.split(['/', ':']).next().unwrap_or_default()
+}
+
+fn is_loopback_or_tailnet(host: &str) -> bool {
+    match host.parse::<std::net::Ipv4Addr>() {
+        // Tailscale vergibt Adressen aus 100.64.0.0/10.
+        Ok(ip) => ip.is_loopback() || (ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64),
+        Err(_) => false,
     }
-    url.starts_with("https://") || host == "localhost" || host == "127.0.0.1"
 }
 
 #[cfg(windows)]
