@@ -1,0 +1,131 @@
+import { joinPath, parentOf } from '../../shared/lib/paths'
+import type { DriveApi } from '../DriveApi'
+import type { components } from '../schema.gen'
+import { ApiError, type Account, type DriveEntry, type EntryId, type TrashedEntry, type UploadProgress } from '../types'
+import { apiUrl, errorFromBody, requestJson } from './request'
+
+type WireEntry = components['schemas']['Entry']
+type WireTrashEntry = components['schemas']['TrashEntry']
+interface WireMe {
+  name: string
+  is_admin: boolean
+  used_bytes: number
+  quota_bytes?: number | null
+}
+
+/** Spricht mit dem Rust-Server nach `docs/api/openapi.yaml`. */
+export class HttpDriveApi implements DriveApi {
+  async listFolder(path: string) {
+    const entries = await requestJson<WireEntry[]>('GET', apiUrl('/files', { path }))
+    return entries.map((e) => toEntry(e, path))
+  }
+
+  async listRecent() {
+    return (await requestJson<WireEntry[]>('GET', apiUrl('/recent'))).map((e) => toEntry(e))
+  }
+
+  async search(query: string) {
+    return (await requestJson<WireEntry[]>('GET', apiUrl('/search', { q: query }))).map((e) => toEntry(e))
+  }
+
+  async listTrash() {
+    return (await requestJson<WireTrashEntry[]>('GET', apiUrl('/trash'))).map(toTrashed)
+  }
+
+  async me(): Promise<Account> {
+    const me = await requestJson<WireMe>('GET', apiUrl('/me'))
+    return { name: me.name, isAdmin: me.is_admin, usedBytes: me.used_bytes, quotaBytes: me.quota_bytes ?? null }
+  }
+
+  // shortcut: Bibliotheken, Geteilt und Tresor sind erst mit dem Vertrag aus #10 beschrieben, bis dahin leer.
+  async listLibraries(): Promise<DriveEntry[]> {
+    return []
+  }
+
+  async listShared(): Promise<DriveEntry[]> {
+    return []
+  }
+
+  async listVault(): Promise<DriveEntry[]> {
+    return []
+  }
+
+  async createFolder(parentPath: string, name: string) {
+    const path = joinPath(parentPath, name)
+    return toEntry(await requestJson<WireEntry>('POST', apiUrl('/folders'), { path }), parentPath)
+  }
+
+  async move(entry: DriveEntry, toPath: string) {
+    const moved = await requestJson<WireEntry>('POST', apiUrl('/files/move'), { from: entry.path, to: toPath, if_match: entry.rev })
+    return toEntry(moved, parentOf(toPath))
+  }
+
+  async moveToTrash(entry: DriveEntry) {
+    return toTrashed(await requestJson<WireTrashEntry>('DELETE', apiUrl('/files', { path: entry.path, if_match: entry.rev })))
+  }
+
+  async restore(trashId: EntryId) {
+    return (await requestJson<{ path: string }>('POST', apiUrl(`/trash/${encodeURIComponent(trashId)}/restore`))).path
+  }
+
+  upload(parentPath: string, file: File, onProgress?: (progress: UploadProgress) => void): Promise<DriveEntry> {
+    const path = joinPath(parentPath, file.name)
+    // XMLHttpRequest statt fetch, weil nur er Upload-Fortschritt meldet.
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest()
+      xhr.open('PUT', apiUrl('/files', { path }))
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream')
+      xhr.upload.onprogress = (e) => onProgress?.({ loadedBytes: e.loaded, totalBytes: e.total || file.size })
+      xhr.onerror = () => reject(new ApiError('internal', 'Netzwerkfehler'))
+      xhr.onload = () => {
+        if (xhr.status >= 400) return reject(parseXhrError(xhr))
+        // Heute antwortet der Server mit 204 ohne Inhalt, geplant ist 200 mit dem neuen Stand.
+        const wire: WireEntry = xhr.status === 204
+          ? { name: file.name, path, is_dir: false, size: file.size, modified: Math.floor(Date.now() / 1000), mime: file.type || null }
+          : JSON.parse(xhr.responseText)
+        resolve(toEntry(wire, parentPath))
+      }
+      xhr.send(file)
+    })
+  }
+
+  contentUrl(entry: DriveEntry): string {
+    return apiUrl('/files/content', { path: entry.path })
+  }
+}
+
+/** Ältere Server liefern `id` und `path` noch nicht; dann dient der Pfad als id. */
+export function toEntry(wire: WireEntry, parentPath?: string): DriveEntry {
+  const path = wire.path ?? joinPath(parentPath ?? '', wire.name)
+  return {
+    id: wire.id ?? path,
+    name: wire.name,
+    path,
+    isDir: wire.is_dir,
+    size: wire.size,
+    modified: wire.modified,
+    rev: wire.rev,
+    mime: wire.mime ?? undefined,
+    vault: wire.vault,
+  }
+}
+
+export function toTrashed(wire: WireTrashEntry): TrashedEntry {
+  return {
+    id: String(wire.id),
+    name: wire.path.split('/').pop() ?? wire.path,
+    path: wire.path,
+    isDir: wire.is_dir,
+    deletedAt: wire.deleted_at,
+  }
+}
+
+function parseXhrError(xhr: XMLHttpRequest): ApiError {
+  let body: unknown = null
+  try {
+    body = JSON.parse(xhr.responseText)
+  } catch {
+    // Kein JSON, etwa eine Fehlerseite eines Proxys: bleibt `internal`.
+  }
+  return errorFromBody(body, xhr.statusText)
+}

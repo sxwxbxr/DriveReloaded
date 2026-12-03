@@ -1,0 +1,76 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { HttpDriveApi } from './HttpDriveApi'
+
+function respond(status: number, body?: unknown) {
+  const fetchMock = vi.fn().mockResolvedValue(
+    new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }),
+  )
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('HttpDriveApi', () => {
+  const api = new HttpDriveApi()
+
+  it('lists a folder and fills id and path for older servers', async () => {
+    const fetchMock = respond(200, [{ name: 'a b.pdf', is_dir: false, size: 3, modified: 10 }])
+    const [entry] = await api.listFolder('Belege 2026')
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/files?path=Belege+2026')
+    expect(entry).toMatchObject({ id: 'Belege 2026/a b.pdf', path: 'Belege 2026/a b.pdf', isDir: false, mime: undefined })
+  })
+
+  it('sends rev as if_match and maps the trash entry', async () => {
+    const fetchMock = respond(200, { id: 7, path: 'Belege/x.pdf', is_dir: false, deleted_at: 99 })
+    const trashed = await api.moveToTrash({ id: 'e1', name: 'x.pdf', path: 'Belege/x.pdf', isDir: false, size: 1, modified: 1, rev: 'r3' })
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/files?path=Belege%2Fx.pdf&if_match=r3')
+    expect(fetchMock.mock.calls[0]![1]).toMatchObject({ method: 'DELETE' })
+    expect(trashed).toEqual({ id: '7', name: 'x.pdf', path: 'Belege/x.pdf', isDir: false, deletedAt: 99 })
+  })
+
+  it('turns the error body into an ApiError by code', async () => {
+    respond(409, { error: { code: 'conflict', message: 'existiert' } })
+    await expect(api.createFolder('', 'Belege')).rejects.toMatchObject({ code: 'conflict' })
+  })
+
+  it('treats a body without error code as internal', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>502</html>', { status: 502 })))
+    await expect(api.listRecent()).rejects.toMatchObject({ code: 'internal' })
+  })
+
+  it('maps /me', async () => {
+    respond(200, { id: 'u1', name: 'Seya', is_admin: true, used_bytes: 5, quota_bytes: null })
+    expect(await api.me()).toEqual({ name: 'Seya', isAdmin: true, usedBytes: 5, quotaBytes: null })
+  })
+
+  it('uploads with progress and accepts the 204 of today', async () => {
+    class FakeXhr {
+      static last: FakeXhr
+      status = 204
+      responseText = ''
+      statusText = ''
+      url = ''
+      upload: { onprogress?: (e: { loaded: number; total: number }) => void } = {}
+      onload?: () => void
+      onerror?: () => void
+      constructor() {
+        FakeXhr.last = this
+      }
+      open(_method: string, url: string) {
+        this.url = url
+      }
+      setRequestHeader() {}
+      send() {
+        this.upload.onprogress?.({ loaded: 2, total: 4 })
+        this.onload?.()
+      }
+    }
+    vi.stubGlobal('XMLHttpRequest', FakeXhr)
+    const progress = vi.fn()
+    const entry = await api.upload('Belege', new File(['abcd'], 'Scan.pdf', { type: 'application/pdf' }), progress)
+    expect(FakeXhr.last.url).toBe('/api/files?path=Belege%2FScan.pdf')
+    expect(progress).toHaveBeenCalledWith({ loadedBytes: 2, totalBytes: 4 })
+    expect(entry).toMatchObject({ path: 'Belege/Scan.pdf', size: 4, mime: 'application/pdf' })
+  })
+})
