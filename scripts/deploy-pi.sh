@@ -22,9 +22,13 @@ ssh "$PI" 'set -e
   sudo install -m 755 /tmp/drivereloaded-server /opt/drivereloaded/drivereloaded-server
   sudo rm -rf /opt/drivereloaded/web/* && sudo tar -C /opt/drivereloaded/web -xzf /tmp/dr-web.tgz
   sudo install -m 644 /tmp/drivereloaded.service /etc/systemd/system/drivereloaded.service
+  HOST=$(tailscale status --json | python3 -c "import json,sys; print(json.load(sys.stdin)[\"Self\"][\"DNSName\"].rstrip(\".\"))")
+  echo "DR_ORIGIN=https://$HOST" | sudo tee /etc/drivereloaded.env >/dev/null
   sudo systemctl daemon-reload
   sudo systemctl enable drivereloaded
   sudo systemctl restart drivereloaded
+  # HTTPS mit dem Tailscale-Zertifikat, nur im Tailnet (nicht funnel)
+  sudo tailscale serve --bg --https=443 http://127.0.0.1:8080 >/dev/null
   sleep 2
   systemctl is-active drivereloaded
-  curl -fsS http://100.73.91.22:8080/api/health'
+  curl -fsS "https://$HOST/api/health"'
