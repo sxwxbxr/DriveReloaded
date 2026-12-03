@@ -1,5 +1,6 @@
 mod admin;
 mod auth;
+mod drive;
 mod oauth;
 mod passkey;
 mod sharing;
@@ -27,6 +28,7 @@ use serde_json::{Value, json};
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
 
+use drive::Drive;
 use drivereloaded_core::accounts::{self, Accounts, Auth};
 use drivereloaded_core::fs;
 use drivereloaded_core::store::{self, Store};
@@ -72,23 +74,29 @@ impl AppState {
 
     /// Ablage eines Nutzers unter `data_dir/users/<id>/`, beim ersten Zugriff geöffnet.
     fn store_for(&self, user_id: &str) -> io::Result<Arc<Store>> {
-        // ids sind base64url; alles andere würde aus `users/` hinausführen
-        let safe = !user_id.is_empty()
-            && user_id
+        self.store_at("users", user_id)
+    }
+
+    /// Ablage unter `data_dir/<area>/<id>/` (`users` oder `libraries`), jede genau einmal geöffnet.
+    fn store_at(&self, area: &'static str, id: &str) -> io::Result<Arc<Store>> {
+        // ids sind base64url; alles andere würde aus `<area>/` hinausführen
+        let safe = !id.is_empty()
+            && id
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
         if !safe {
-            return Err(io::Error::other("ungültige Nutzer-id"));
+            return Err(io::Error::other("ungültige Ablage-id"));
         }
+        let key = format!("{area}/{id}");
         let mut stores = self
             .stores
             .lock()
             .map_err(|_| io::Error::other("Ablagen-Sperre vergiftet"))?;
-        if let Some(store) = stores.get(user_id) {
+        if let Some(store) = stores.get(&key) {
             return Ok(store.clone());
         }
-        let store = Arc::new(Store::open(&self.data_dir.join("users").join(user_id))?);
-        stores.insert(user_id.to_owned(), store.clone());
+        let store = Arc::new(Store::open(&self.data_dir.join(&key))?);
+        stores.insert(key, store.clone());
         Ok(store)
     }
 }
@@ -221,30 +229,29 @@ struct PathQuery {
 
 // shortcut: blockierendes std::fs/SQLite in den Handlern, reicht für wenige Nutzer; bei Last auf spawn_blocking umstellen
 
-async fn list_files(
-    UserStore(store): UserStore,
-    Query(q): Query<PathQuery>,
-) -> ApiResult<Json<Vec<fs::Entry>>> {
-    Ok(Json(store.list(&q.path)?))
+async fn list_files(drive: Drive, Query(q): Query<PathQuery>) -> ApiResult<Json<Vec<fs::Entry>>> {
+    let t = drive.at(&q.path)?;
+    let list = t.store.list(&t.rel)?;
+    Ok(Json(list.into_iter().map(|e| t.entry(e)).collect()))
 }
 
 async fn put_file(
-    UserStore(store): UserStore,
+    drive: Drive,
     Query(q): Query<PathQuery>,
     body: Result<Bytes, BytesRejection>,
 ) -> ApiResult<Json<fs::Entry>> {
     // Ablehnungen von axum (z. B. zu gross) bekämen sonst nicht unser Fehlerformat
     let body = body?;
-    Ok(Json(store.write(&q.path, &body, q.if_match.as_deref())?))
+    let t = drive.at(&q.path)?.writable()?;
+    let e = t.store.write(&t.rel, &body, q.if_match.as_deref())?;
+    Ok(Json(t.entry(e)))
 }
 
 /// Inhalt mit Range-Unterstützung (tower-http), dazu ETag = rev und, wenn bekannt, die BLAKE3-Summe.
-async fn download(
-    UserStore(store): UserStore,
-    Query(q): Query<PathQuery>,
-    req: Request,
-) -> ApiResult<Response> {
-    let entry = store.entry(&q.path)?;
+async fn download(drive: Drive, Query(q): Query<PathQuery>, req: Request) -> ApiResult<Response> {
+    let t = drive.at(&q.path)?;
+    let store = &t.store;
+    let entry = store.entry(&t.rel)?;
     if entry.is_dir {
         return Err(io::Error::new(
             io::ErrorKind::IsADirectory,
@@ -252,7 +259,7 @@ async fn download(
         )
         .into());
     }
-    let abs = fs::resolve(&store.files, &q.path)?;
+    let abs = fs::resolve(&store.files, &t.rel)?;
     let mut res = ServeFile::new(abs)
         .try_call(req)
         .await?
@@ -315,11 +322,31 @@ struct MoveBody {
 }
 
 async fn move_entry(
-    UserStore(store): UserStore,
+    drive: Drive,
     body: Result<Json<MoveBody>, JsonRejection>,
 ) -> ApiResult<Json<fs::Entry>> {
     let Json(b) = body?;
-    Ok(Json(store.rename(&b.from, &b.to, b.if_match.as_deref())?))
+    let from = drive.at(&b.from)?.writable()?;
+    let to = drive.at(&b.to)?.writable()?;
+    if from.is_mount_root() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "nur der Besitzer kann das verschieben",
+        )
+        .into());
+    }
+    // shortcut: nur innerhalb einer Ablage; zwischen Ablagen bräuchte es Kopieren plus Papierkorb
+    if !Arc::ptr_eq(&from.store, &to.store) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Verschieben zwischen eigener Ablage, Bibliotheken und Geteiltem geht noch nicht",
+        )
+        .into());
+    }
+    let e = from
+        .store
+        .rename(&from.rel, &to.rel, b.if_match.as_deref())?;
+    Ok(Json(to.entry(e)))
 }
 
 #[derive(Deserialize)]
@@ -328,11 +355,13 @@ struct FolderBody {
 }
 
 async fn create_folder(
-    UserStore(store): UserStore,
+    drive: Drive,
     body: Result<Json<FolderBody>, JsonRejection>,
 ) -> ApiResult<(StatusCode, Json<fs::Entry>)> {
     let Json(b) = body?;
-    Ok((StatusCode::CREATED, Json(store.create_folder(&b.path)?)))
+    let t = drive.at(&b.path)?.writable()?;
+    let e = t.store.create_folder(&t.rel)?;
+    Ok((StatusCode::CREATED, Json(t.entry(e))))
 }
 
 #[derive(Deserialize)]
@@ -405,18 +434,28 @@ async fn restore_version(
     Ok(Json(store.restore_version(id)?))
 }
 
-async fn file_meta(
-    UserStore(store): UserStore,
-    Query(q): Query<PathQuery>,
-) -> ApiResult<Json<fs::Entry>> {
-    Ok(Json(store.entry(&q.path)?))
+async fn file_meta(drive: Drive, Query(q): Query<PathQuery>) -> ApiResult<Json<fs::Entry>> {
+    let t = drive.at(&q.path)?;
+    let e = t.store.entry(&t.rel)?;
+    Ok(Json(t.entry(e)))
 }
 
 async fn delete_file(
-    UserStore(store): UserStore,
+    drive: Drive,
     Query(q): Query<PathQuery>,
 ) -> ApiResult<Json<store::TrashEntry>> {
-    Ok(Json(store.trash(&q.path, q.if_match.as_deref())?))
+    let t = drive.at(&q.path)?.writable()?;
+    // Den geteilten Eintrag selbst löscht nur der Besitzer; Gelöschtes darin landet in seinem Papierkorb
+    if t.is_mount_root() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "nur der Besitzer kann das löschen",
+        )
+        .into());
+    }
+    let mut e = t.store.trash(&t.rel, q.if_match.as_deref())?;
+    e.path = t.client_path(&e.path);
+    Ok(Json(e))
 }
 
 async fn list_trash(UserStore(store): UserStore) -> ApiResult<Json<Vec<store::TrashEntry>>> {
