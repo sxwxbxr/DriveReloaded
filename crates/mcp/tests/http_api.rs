@@ -68,6 +68,7 @@ async fn start() -> String {
         .route("/api/files/move", post(move_entry))
         .route("/api/trash/{id}/restore", post(restore))
         .route("/api/files/content", get(|| async { "Inhalt" }))
+        .route("/api/files/meta", get(|| async { "kein JSON" }))
         .route("/api/search", get(search))
         .route(
             "/api/recent",
@@ -86,7 +87,7 @@ async fn start() -> String {
 
 #[tokio::test]
 async fn sends_token_and_parses_entries() {
-    let api = HttpDriveApi::new(start().await, Some("geheim".into()));
+    let api = HttpDriveApi::new(start().await, Some("geheim".into())).unwrap();
     let entries = api.list("Fotos").await.unwrap();
     assert_eq!(
         (
@@ -105,7 +106,7 @@ async fn sends_token_and_parses_entries() {
 #[tokio::test]
 async fn maps_error_codes() {
     let url = start().await;
-    let api = HttpDriveApi::new(&url, Some("geheim".into()));
+    let api = HttpDriveApi::new(&url, Some("geheim".into())).unwrap();
     assert_eq!(
         api.list("fehlt").await.unwrap_err().kind,
         ErrorKind::NotFound
@@ -120,12 +121,14 @@ async fn maps_error_codes() {
     );
     assert_eq!(
         HttpDriveApi::new(&url, None)
+            .unwrap()
             .list("Fotos")
             .await
             .unwrap_err()
             .kind,
         ErrorKind::Unauthorized
     );
+    assert_eq!(api.meta("a").await.unwrap_err().kind, ErrorKind::Internal);
     // Endpunkt fehlt (noch): kein Fehlerkörper nach Vertrag
     assert_eq!(
         api.versions("a").await.unwrap_err().kind,
@@ -135,7 +138,7 @@ async fn maps_error_codes() {
 
 #[tokio::test]
 async fn unreachable_server() {
-    let api = HttpDriveApi::new("http://127.0.0.1:1", None);
+    let api = HttpDriveApi::new("http://127.0.0.1:1", None).unwrap();
     assert_eq!(api.list("").await.unwrap_err().kind, ErrorKind::Unreachable);
 }
 

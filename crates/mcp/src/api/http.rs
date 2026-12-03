@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use drivereloaded_protocol::ErrorBody;
 use reqwest::{Method, RequestBuilder, Response};
 use serde::Deserialize;
@@ -5,6 +7,11 @@ use serde::de::DeserializeOwned;
 use serde_json::json;
 
 use super::{ApiError, ApiResult, DriveApi, Entry, ErrorKind, TrashEntry, Version};
+
+/// Ohne Grenzen hinge ein Werkzeugaufruf unbegrenzt, wenn der Server hängt.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// Reicht für eine Textdatei bis zur Lesegrenze auch über eine langsame Leitung.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Spricht die REST-API des DriveReloaded-Servers mit dem Token eines Nutzers.
 #[derive(Debug, Clone)]
@@ -16,12 +23,17 @@ pub struct HttpDriveApi {
 
 impl HttpDriveApi {
     /// `base_url` ohne `/api`, z. B. `http://127.0.0.1:8080`.
-    pub fn new(base_url: impl Into<String>, token: Option<String>) -> Self {
-        Self {
-            client: reqwest::Client::new(),
+    pub fn new(base_url: impl Into<String>, token: Option<String>) -> ApiResult<Self> {
+        let client = reqwest::Client::builder()
+            .connect_timeout(CONNECT_TIMEOUT)
+            .timeout(REQUEST_TIMEOUT)
+            .build()
+            .map_err(|e| ApiError::new(ErrorKind::Internal, format!("HTTP-Client: {e}")))?;
+        Ok(Self {
+            client,
             base_url: base_url.into().trim_end_matches('/').to_owned(),
             token,
-        }
+        })
     }
 
     fn get(&self, endpoint: &str) -> RequestBuilder {
@@ -54,7 +66,18 @@ impl HttpDriveApi {
     }
 
     async fn json<T: DeserializeOwned>(&self, builder: RequestBuilder) -> ApiResult<T> {
-        self.send(builder).await?.json().await.map_err(unreachable)
+        let body = self
+            .send(builder)
+            .await?
+            .bytes()
+            .await
+            .map_err(unreachable)?;
+        serde_json::from_slice(&body).map_err(|e| {
+            ApiError::new(
+                ErrorKind::Internal,
+                format!("Antwort passt nicht zum API-Vertrag: {e}"),
+            )
+        })
     }
 }
 
