@@ -221,9 +221,13 @@ impl Accounts {
         let meta = data_dir.join("meta");
         std::fs::create_dir_all(&meta)?;
         let conn = Connection::open(meta.join("accounts.db")).map_err(db_err)?;
+        // WAL mit NORMAL: ein fsync je Checkpoint statt je Commit (auf der USB-Platte je ~33 ms); nach Stromausfall
+        // fehlen höchstens die letzten Sitzungen oder Einladungen, die Datei bleibt heil. Schema in einer Transaktion.
         conn.execute_batch(
             "PRAGMA journal_mode=WAL;
+             PRAGMA synchronous=NORMAL;
              PRAGMA foreign_keys=ON;
+             BEGIN;
              CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, name TEXT NOT NULL,
                  name_key TEXT NOT NULL UNIQUE, is_admin INTEGER NOT NULL, quota_bytes INTEGER, created_at INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS passkeys (cred_id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
@@ -247,7 +251,8 @@ impl Accounts {
              CREATE TABLE IF NOT EXISTS libraries (id TEXT PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE,
                  created_at INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS library_members (library_id TEXT NOT NULL REFERENCES libraries(id),
-                 user_id TEXT NOT NULL REFERENCES users(id), permission TEXT NOT NULL, PRIMARY KEY (library_id, user_id));",
+                 user_id TEXT NOT NULL REFERENCES users(id), permission TEXT NOT NULL, PRIMARY KEY (library_id, user_id));
+             COMMIT;",
         )
         .map_err(db_err)?;
         // OAuth-Grants sind Tokens mit Ablauf, Client und Refresh-Geheimnis; ältere Datenbanken bekommen die Spalten nachgereicht, ganz oder gar nicht.
@@ -384,6 +389,19 @@ impl Accounts {
     /// Gültige Einladung zum Link-Geheimnis; unbekannt → NotFound, abgelaufen oder eingelöst → [`Gone`].
     pub fn invite(&self, secret: &str) -> io::Result<Invite> {
         open_invite(&*self.lock()?, secret).map(|(invite, _)| invite)
+    }
+
+    /// Gibt es eine offene Admin-Einladung (nicht abgelaufen, nicht eingelöst)?
+    pub fn has_open_admin_invite(&self) -> io::Result<bool> {
+        self.lock()?
+            .query_row(
+                "SELECT 1 FROM invites WHERE is_admin = 1 AND used_at IS NULL AND expires_at > ?1 LIMIT 1",
+                [now()],
+                |_| Ok(()),
+            )
+            .optional()
+            .map(|r| r.is_some())
+            .map_err(db_err)
     }
 
     /// Offene Einladungen (nicht abgelaufen, nicht eingelöst), neueste zuerst.
