@@ -21,7 +21,7 @@ export function UploadPanel({ items, onClose }: { items: UploadItem[]; onClose: 
             <EntryIcon entry={{ id: '', path: '', name: item.name, isDir: false, size: item.total, modified: 0 }} size={20} />
             <span className={styles.name}>{item.name}</span>
             {item.status === 'failed' ? (
-              <span className={styles.failed}>Fehlgeschlagen</span>
+              <span className={styles.failed}>{item.error}</span>
             ) : (
               <progress className={styles.progress} max={item.total || 1} value={item.loaded} aria-label={item.name} />
             )}

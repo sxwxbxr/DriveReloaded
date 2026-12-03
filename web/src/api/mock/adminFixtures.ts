@@ -1,4 +1,4 @@
-import type { AdminErrors, AdminStatus, ErrorWindow, Session, UsageItem } from '../adminTypes'
+import type { AdminLibrary, AdminUser, AdminErrors, AdminStatus, ErrorWindow, Session, UsageItem } from '../adminTypes'
 
 const GB = 1024 ** 3
 const TB = 1024 ** 4
@@ -66,3 +66,15 @@ export function sessionsFixture(now: number): Session[] {
     session('s4', 'mcp', 'Gemini CLI', 3600),
   ]
 }
+
+export const USERS_FIXTURE: AdminUser[] = [
+  { id: 'u1', name: 'Seya' },
+  { id: 'u2', name: 'Mia' },
+  { id: 'u3', name: 'Jonas' },
+]
+
+/** Wie `libraryFixture` in fixtures.ts. */
+export const LIBRARIES_FIXTURE: AdminLibrary[] = [
+  { id: 'l-documents', name: 'Documents', path: '@Documents', members: [{ user: 'Seya', permission: 'write' }] },
+  { id: 'l-downloads', name: 'Downloads', path: '@Downloads', members: [{ user: 'Seya', permission: 'write' }, { user: 'Mia', permission: 'read' }] },
+]

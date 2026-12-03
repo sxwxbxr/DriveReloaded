@@ -33,19 +33,12 @@ describe('Admin-Seite', () => {
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Wartungsmodus' })).toHaveAttribute('aria-checked', 'false'))
   })
 
-  it('asks before emptying the trash', async () => {
+  it('asks before restarting the service', async () => {
     renderApp('/verwaltung')
-    await userEvent.click(await screen.findByRole('button', { name: 'Papierkorb leeren' }))
-    const dialog = screen.getByRole('dialog', { name: 'Alte Papierkorb-Einträge endgültig löschen?' })
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Löschen' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Dienst neu starten' }))
+    const dialog = screen.getByRole('dialog', { name: 'DriveReloaded neu starten?' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Neu starten' }))
     expect(await screen.findByRole('status')).toHaveTextContent('Gestartet')
-  })
-
-  it('starts a backup and shows it running', async () => {
-    renderApp('/verwaltung')
-    expect(within(await screen.findByRole('region', { name: 'Backup' })).getByText('Gut')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Backup starten' }))
-    expect(await within(card('Backup')).findByText('Läuft')).toBeInTheDocument()
   })
 
   it('marks days below 99 % availability', async () => {
@@ -103,5 +96,32 @@ describe('Admin-Seite', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Sitzung Gemini CLI beenden' }))
     expect(await screen.findByRole('cell', { name: 'MacBook Air' })).toBeInTheDocument()
     expect(screen.queryByRole('cell', { name: 'Gemini CLI' })).not.toBeInTheDocument()
+  })
+
+  it('creates a library and rejects a taken name', async () => {
+    renderApp('/verwaltung')
+    await userEvent.click(await screen.findByRole('button', { name: 'Neue Bibliothek' }))
+    const dialog = () => screen.getByRole('dialog', { name: 'Neue Bibliothek' })
+    await userEvent.type(within(dialog()).getByRole('textbox', { name: 'Name' }), 'Documents')
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Anlegen' }))
+    expect(await within(dialog()).findByRole('alert')).toHaveTextContent('Name bereits vorhanden')
+    await userEvent.clear(within(dialog()).getByRole('textbox', { name: 'Name' }))
+    await userEvent.type(within(dialog()).getByRole('textbox', { name: 'Name' }), 'Fotos')
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Anlegen' }))
+    const row = await within(card('Bibliotheken')).findByRole('row', { name: /Fotos/ })
+    expect(row).toHaveTextContent('Seya (Schreiben)')
+  })
+
+  it('changes, removes and adds library members', async () => {
+    renderApp('/verwaltung')
+    await userEvent.click(await screen.findByRole('button', { name: 'Mitglieder von Downloads' }))
+    const dialog = screen.getByRole('dialog', { name: 'Mitglieder von Downloads' })
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Recht von Mia' }), 'write')
+    await waitFor(() => expect(within(card('Bibliotheken')).getByRole('row', { name: /Downloads/ })).toHaveTextContent('Mia (Schreiben)'))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Mia entfernen' }))
+    await waitFor(() => expect(within(dialog).queryByRole('row', { name: /Mia/ })).not.toBeInTheDocument())
+    await userEvent.selectOptions(await within(dialog).findByRole('combobox', { name: 'Nutzer' }), 'Jonas')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Aufnehmen' }))
+    await waitFor(() => expect(within(card('Bibliotheken')).getByRole('row', { name: /Downloads/ })).toHaveTextContent('Jonas (Lesen)'))
   })
 })

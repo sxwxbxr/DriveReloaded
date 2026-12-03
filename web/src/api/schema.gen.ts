@@ -703,7 +703,28 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Eigene ausgehende Freigaben */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Freigaben */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Share"][];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
         put?: never;
         /**
          * Eigenen Ordner oder Datei mit einem anderen Nutzer teilen
@@ -1314,6 +1335,301 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/.well-known/oauth-authorization-server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Metadaten des Autorisierungsservers (RFC 8414) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description issuer, authorization_endpoint, token_endpoint, registration_endpoint, response_types_supported [code], grant_types_supported [authorization_code, refresh_token], code_challenge_methods_supported [S256], token_endpoint_auth_methods_supported [none], scopes_supported [read, write] */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Client registrieren (Dynamic Client Registration, RFC 7591), nur öffentliche Clients
+         * @description Offen ohne Anmeldung und zustandslos: die `client_id` ist die kodierte Registrierung
+         *     (Name und redirect_uris), der Server speichert nichts. Darum gibt es weder eine Höchstzahl
+         *     noch einen Verfall von Clients.
+         *     Erlaubte `redirect_uris`: genau `https://claude.ai/api/mcp/auth_callback` sowie
+         *     `http://localhost:<port>/callback` und `http://127.0.0.1:<port>/callback` mit beliebigem Port;
+         *     alles andere 400 `invalid_redirect_uri`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        redirect_uris: string[];
+                        client_name?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Registriert */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            client_id: string;
+                            client_name?: string;
+                            redirect_uris: string[];
+                            /** @enum {string} */
+                            token_endpoint_auth_method?: "none";
+                        };
+                    };
+                };
+                /** @description `invalid_redirect_uri` oder `invalid_client_metadata` */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OAuthError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Autorisierung starten; leitet auf die Web-Seite /oauth/zustimmung weiter
+         * @description Prüft client_id und redirect_uri (exakter Vergleich mit der Registrierung). Sind beide gültig,
+         *     302 auf `/oauth/zustimmung?…` mit denselben Parametern; dort meldet sich der Nutzer an
+         *     und stimmt zu (POST /oauth/consent). Ungültige client_id oder redirect_uri → 400 ohne Weiterleitung.
+         */
+        get: {
+            parameters: {
+                query: {
+                    response_type: "code";
+                    client_id: string;
+                    redirect_uri: string;
+                    code_challenge: string;
+                    code_challenge_method: "S256";
+                    scope?: string;
+                    state?: string;
+                    resource?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Weiter zur Zustimmungsseite */
+                302: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Ungültiger Client oder redirect_uri */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Code oder Refresh-Token gegen Access-Token tauschen
+         * @description `client_id` muss zu dem Client gehören, für den Code bzw. Refresh-Token ausgestellt wurde,
+         *     sonst 400 `invalid_grant`.
+         *     `authorization_code`: Code ist einmalig und 60 s gültig, `code_verifier` muss zur
+         *     `code_challenge` passen (S256), `redirect_uri` und `resource` wie bei /oauth/authorize.
+         *     `refresh_token`: rotiert, jedes Refresh-Token gilt genau einmal. Kommt das direkt vorherige
+         *     (eben ersetzte) Refresh-Token erneut, sind Access- und Refresh-Token dieser Freigabe widerrufen;
+         *     ältere verbrauchte Refresh-Tokens geben nur 400 `invalid_grant`. Ein Refresh-Token verfällt
+         *     nach 30 Tagen ohne Erneuerung.
+         *     Abgelaufene Access-Tokens und verbrauchte oder widerrufene Refresh-Tokens räumt der Server auf.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/x-www-form-urlencoded": {
+                        /** @enum {string} */
+                        grant_type: "authorization_code" | "refresh_token";
+                        client_id: string;
+                        code?: string;
+                        code_verifier?: string;
+                        redirect_uri?: string;
+                        resource?: string;
+                        refresh_token?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Tokens */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            access_token: string;
+                            /** @enum {string} */
+                            token_type: "Bearer";
+                            expires_in: number;
+                            refresh_token: string;
+                            scope: components["schemas"]["Scope"];
+                        };
+                    };
+                };
+                /** @description `invalid_grant`, `invalid_request`, `unsupported_grant_type` … */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OAuthError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Zustimmung aus der Web-Seite; nur mit Web-Sitzung
+         * @description Die Web-Seite /oauth/zustimmung zeigt neben `client_name` immer den Host der `redirect_uri`
+         *     (der Name ist frei wählbar, der Host nicht) und den Scope.
+         *     Sie schickt die Parameter von /oauth/authorize weiter. Der Server
+         *     prüft sie erneut. `approve: false` leitet mit `error=access_denied` zurück. Mit Token statt
+         *     Web-Sitzung → 403 `forbidden`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        client_id: string;
+                        /** @description Der angezeigte Name; passt er nicht zum Namen in der client_id → 400 `invalid_input` */
+                        client_name?: string;
+                        redirect_uri: string;
+                        code_challenge: string;
+                        /** @enum {string} */
+                        code_challenge_method: "S256";
+                        scope?: components["schemas"]["Scope"];
+                        state?: string;
+                        resource?: string;
+                        approve: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description Dorthin navigiert die Web-Seite (redirect_uri mit `code` und `state` oder `error`) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            redirect: string;
+                        };
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/status": {
         parameters: {
             query?: never;
@@ -1540,6 +1856,186 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Alle Nutzer (für Auswahllisten) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Nutzer */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            name: string;
+                        }[];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/libraries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Alle Bibliotheken mit Mitgliedern */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Bibliotheken */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminLibrary"][];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        /**
+         * Bibliothek anlegen; der anlegende Admin wird Mitglied mit `write`
+         * @description Name: 1–32 Zeichen aus Buchstaben, Ziffern, `.`, `_` und `-` (keine Leerzeichen), sonst
+         *     400 `invalid_input`. Name schon vergeben → 409 `conflict`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        name: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Angelegt */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminLibrary"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/libraries/{id}/members/{user}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                /** @description Nutzername */
+                user: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Mitglied aufnehmen oder Recht ändern */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    /** @description Nutzername */
+                    user: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        permission: components["schemas"]["Scope"];
+                    };
+                };
+            };
+            responses: {
+                /** @description Gesetzt */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        /** Mitglied entfernen */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    /** @description Nutzername */
+                    user: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Entfernt */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/actions/{action}": {
         parameters: {
             query?: never;
@@ -1663,6 +2159,32 @@ export interface components {
             path: string;
             permission: components["schemas"]["Scope"];
         };
+        Share: {
+            id: string;
+            /** @description Nutzername des Besitzers (ich) */
+            owner: string;
+            /** @description Nutzername des Empfängers, wie bei POST /shares */
+            user: string;
+            /** @description Stabile id des geteilten Eintrags; übersteht Umbenennen und Verschieben */
+            entry_id: string;
+            /** @description Aktueller Pfad des Eintrags beim Besitzer */
+            path: string;
+            /** @description Name beim Empfänger unter `~<Besitzer>/` */
+            name: string;
+            permission: components["schemas"]["Scope"];
+            created_at: number;
+        };
+        AdminLibrary: {
+            id: string;
+            name: string;
+            /** @description `@<name>` */
+            path: string;
+            members: {
+                /** @description Nutzername */
+                user: string;
+                permission: components["schemas"]["Scope"];
+            }[];
+        };
         SharedEntry: components["schemas"]["Entry"] & {
             owner: string;
             permission: components["schemas"]["Scope"];
@@ -1689,6 +2211,12 @@ export interface components {
             kind: "mcp" | "device";
             created_at: number;
             last_used_at?: number | null;
+            /** @description Nur bei Tokens aus OAuth (1 h); null = unbegrenzt */
+            expires_at?: number | null;
+        };
+        OAuthError: {
+            error: string;
+            error_description?: string;
         };
         Session: {
             id: string;
