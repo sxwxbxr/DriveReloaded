@@ -81,10 +81,13 @@ pub fn scan(
                 ) {
                     HashSource::Known(hash) => hash,
                     HashSource::Read => ContentHash::of_file(&entry.path())?,
-                    HashSource::Skip => {
-                        tracing::debug!(%path, "nur online und unbekannt, wird übersprungen");
-                        continue;
-                    }
+                    HashSource::Hydrate => match ContentHash::of_file(&entry.path()) {
+                        Ok(hash) => hash,
+                        Err(error) => {
+                            tracing::warn!(%path, %error, "nur online und nicht abrufbar, übersprungen");
+                            continue;
+                        }
+                    },
                 };
                 files.insert(
                     path,
@@ -103,13 +106,15 @@ pub fn scan(
 enum HashSource {
     Known(ContentHash),
     Read,
-    Skip,
+    /// Lesen lädt den Inhalt herunter; scheitert das, wird die Datei übergangen.
+    Hydrate,
 }
 
 /// Woher die Prüfsumme kommt. Eine Datei, deren Inhalt nur online liegt
 /// (Platzhalter von „Dateien bei Bedarf“), wird nie gelesen, weil Lesen sie
-/// herunterladen würde: Ist sie bekannt, gilt sie als unverändert, sonst
-/// wird sie übergangen.
+/// herunterladen würde: Ist sie bekannt, gilt sie als unverändert. Eine
+/// unbekannte (etwa lokal umbenannte) wird abgerufen und gelesen, sonst
+/// fehlte sie beim Hochladen, während der alte Pfad als gelöscht gilt.
 fn hash_source(
     online_only: bool,
     known: Option<&SyncedFile>,
@@ -118,7 +123,7 @@ fn hash_source(
 ) -> HashSource {
     match known {
         Some(known) if online_only => HashSource::Known(known.hash),
-        None if online_only => HashSource::Skip,
+        None if online_only => HashSource::Hydrate,
         Some(known)
             if known.size == stat.size
                 && known.mtime_ns == stat.mtime_ns
@@ -263,7 +268,7 @@ mod tests {
         ));
         assert!(matches!(
             hash_source(true, None, changed, i64::MAX),
-            HashSource::Skip
+            HashSource::Hydrate
         ));
         assert!(matches!(
             hash_source(false, Some(&known), changed, i64::MAX),
