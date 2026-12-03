@@ -1,6 +1,8 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import { MockDriveApi } from '../../api/mock/MockDriveApi'
+import { ApiError } from '../../api/types'
 import { renderApp } from '../../test/renderApp'
 
 const rowOf = async (name: string) => (await screen.findByRole('button', { name })).closest('tr')!
@@ -149,6 +151,16 @@ describe('Nutzerseite', () => {
     fireEvent.dragOver(main, { dataTransfer })
     fireEvent.drop(main, { dataTransfer })
     expect(await screen.findByText('Quittung.pdf', { selector: 'td *' }, { timeout: 3000 })).toBeInTheDocument()
+  })
+
+  it('says so when the server is in maintenance', async () => {
+    const list = vi.spyOn(MockDriveApi.prototype, 'listFolder').mockRejectedValue(new ApiError('maintenance', 'Wartung'))
+    try {
+      renderApp()
+      expect(await screen.findByRole('alert')).toHaveTextContent('Wartung, bitte später erneut versuchen')
+    } finally {
+      list.mockRestore()
+    }
   })
 
   it('searches once after a typing pause, not per letter', async () => {
