@@ -914,7 +914,7 @@ paths:
           Aufrufe → 503 `maintenance`, Lesen bleibt erlaubt. Admins sind nicht eingeschränkt;
           /health meldet `maintenance`.
         - `smart_short_test`: SMART-Kurztest starten.
-        - `empty_trash_older`: Papierkorb-Einträge älter als die Aufbewahrungsfrist endgültig löschen.
+        - `empty_trash_older`: Papierkorb-Einträge älter als 30 Tage endgültig löschen, in allen Ablagen (Nutzer und Bibliotheken).
         Alle Aktionen nur für Admin-Sitzungen, nie für API-Tokens (403 `forbidden`).
         - `backup_start`: Backup sofort starten; Fortschritt in /admin/status `backup.result = running`.
         - `restart_service`: DriveReloaded neu starten (systemd). Die Antwort kommt vor dem Neustart;
