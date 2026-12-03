@@ -1,0 +1,63 @@
+/**
+ * Datenmodell der Weboberfläche. Abgeleitet aus dem API-Vertrag `docs/api/openapi.yaml`
+ * (generiert in `schema.gen.ts`), aber in camelCase und mit Pflichtfeldern, die der Vertrag
+ * als „planned“ zusagt. Die Übersetzung von der Leitung ins Modell macht nur die HTTP-Schicht.
+ * Zeiten sind Unix-Sekunden (UTC), Grössen Bytes.
+ */
+import type { components } from './schema.gen'
+
+export type EntryId = string
+
+export interface DriveEntry {
+  /** Stabil über Umbenennen und Verschieben. */
+  id: EntryId
+  name: string
+  /** Relativ zur Ablage, `/` als Trenner, ohne führenden `/`. */
+  path: string
+  isDir: boolean
+  size: number
+  modified: number
+  /** Ändert sich bei jeder Änderung; wird als `if_match` mitgeschickt. */
+  rev?: string
+  mime?: string
+  vault?: boolean
+}
+
+export interface TrashedEntry {
+  /** Eigene Nummer des Papierkorbs, nicht die id des früheren Eintrags. */
+  id: EntryId
+  name: string
+  /** Ort vor dem Löschen. */
+  path: string
+  isDir: boolean
+  deletedAt: number
+}
+
+export interface Account {
+  name: string
+  isAdmin: boolean
+  usedBytes: number
+  /** `null`: kein Kontingent gesetzt. */
+  quotaBytes: number | null
+}
+
+export interface UploadProgress {
+  loadedBytes: number
+  totalBytes: number
+}
+
+export type ApiErrorCode = components['schemas']['ErrorCode']
+
+export class ApiError extends Error {
+  readonly code: ApiErrorCode
+
+  constructor(code: ApiErrorCode, message: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.code = code
+  }
+}
+
+export function isApiError(error: unknown, code: ApiErrorCode): boolean {
+  return error instanceof ApiError && error.code === code
+}

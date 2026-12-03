@@ -1,0 +1,222 @@
+import { freeName, isValidName, joinPath, parentOf } from '../../shared/lib/paths'
+import type { DriveApi } from '../DriveApi'
+import { ApiError, type DriveEntry, type EntryId, type TrashedEntry, type UploadProgress } from '../types'
+import { ACCOUNT_FIXTURE, driveFixture, libraryFixture } from './fixtures'
+
+export interface MockOptions {
+  /** Künstliche Antwortzeit in ms, damit Ladezustände sichtbar werden. In Tests 0. */
+  latencyMs?: number
+  now?: () => number
+}
+
+interface TrashRecord {
+  entry: TrashedEntry
+  original: DriveEntry
+  /** Mit gelöschte Unterelemente eines Ordners, damit Wiederherstellen sie zurückbringt. */
+  descendants: DriveEntry[]
+}
+
+const LIST_LIMIT = 50
+const UPLOAD_STEPS = 8
+
+/** Hält Daten im Speicher und verhält sich wie im API-Vertrag beschrieben, inklusive Fehlercodes. */
+export class MockDriveApi implements DriveApi {
+  private readonly entries = new Map<EntryId, DriveEntry>()
+  private readonly trash = new Map<EntryId, TrashRecord>()
+  private readonly libraries: DriveEntry[]
+  private readonly latencyMs: number
+  private readonly now: () => number
+  private nextId = 1
+
+  constructor(options: MockOptions = {}) {
+    this.latencyMs = options.latencyMs ?? 0
+    this.now = options.now ?? (() => Math.floor(Date.now() / 1000))
+    for (const entry of driveFixture(this.now())) this.entries.set(entry.id, entry)
+    this.libraries = libraryFixture(this.now())
+  }
+
+  listFolder(path: string) {
+    return this.respond(() => {
+      if (path !== '' && !this.findByPath(path)?.isDir) throw new ApiError('not_found', `Ordner ${path} fehlt`)
+      return sortForDisplay(this.childrenOf(path))
+    })
+  }
+
+  listRecent() {
+    return this.respond(() =>
+      [...this.entries.values()]
+        .filter((e) => !e.isDir)
+        .sort((a, b) => b.modified - a.modified)
+        .slice(0, LIST_LIMIT),
+    )
+  }
+
+  search(query: string) {
+    return this.respond(() => {
+      const needle = query.trim().toLowerCase()
+      if (!needle) throw new ApiError('invalid_input', 'Suchbegriff fehlt')
+      return sortForDisplay([...this.entries.values()].filter((e) => e.name.toLowerCase().includes(needle))).slice(
+        0,
+        LIST_LIMIT,
+      )
+    })
+  }
+
+  listTrash() {
+    return this.respond(() => [...this.trash.values()].map((r) => r.entry).sort((a, b) => b.deletedAt - a.deletedAt))
+  }
+
+  me() {
+    return this.respond(() => ({ ...ACCOUNT_FIXTURE }))
+  }
+
+  listLibraries() {
+    return this.respond(() => [...this.libraries])
+  }
+
+  listShared() {
+    return this.respond((): DriveEntry[] => [])
+  }
+
+  listVault() {
+    return this.respond((): DriveEntry[] => [])
+  }
+
+  createFolder(parentPath: string, name: string) {
+    return this.respond(() => this.insert(parentPath, name.trim(), { isDir: true, size: 0 }))
+  }
+
+  move(entry: DriveEntry, toPath: string) {
+    return this.respond(() => {
+      const current = this.current(entry)
+      const parent = parentOf(toPath)
+      const name = toPath.slice(parent ? parent.length + 1 : 0)
+      if (parent !== '' && !this.findByPath(parent)?.isDir) throw new ApiError('not_found', 'Zielordner fehlt')
+      this.assertFreeName(parent, name, current.id)
+      const moved = { ...current, name, path: toPath, rev: this.newRev(), modified: this.now() }
+      this.entries.set(current.id, moved)
+      if (current.isDir) this.movePrefix(current.path, toPath)
+      return moved
+    })
+  }
+
+  moveToTrash(entry: DriveEntry) {
+    return this.respond(() => {
+      const current = this.current(entry)
+      const descendants = current.isDir ? this.descendantsOf(current.path) : []
+      for (const d of [current, ...descendants]) this.entries.delete(d.id)
+      const trashed: TrashedEntry = {
+        id: `t${this.nextId++}`,
+        name: current.name,
+        path: current.path,
+        isDir: current.isDir,
+        deletedAt: this.now(),
+      }
+      this.trash.set(trashed.id, { entry: trashed, original: current, descendants })
+      return trashed
+    })
+  }
+
+  restore(trashId: EntryId) {
+    return this.respond(() => {
+      const record = this.trash.get(trashId)
+      if (!record) throw new ApiError('not_found', 'Nicht im Papierkorb')
+      const { original, descendants } = record
+      const wanted = parentOf(original.path)
+      const parent = wanted === '' || this.findByPath(wanted)?.isDir ? wanted : ''
+      const name = freeName(original.name, (candidate) => this.nameTaken(parent, candidate))
+      const restored = { ...original, name, path: joinPath(parent, name), rev: this.newRev() }
+      this.trash.delete(trashId)
+      this.entries.set(restored.id, restored)
+      for (const d of descendants) this.entries.set(d.id, { ...d, path: restored.path + d.path.slice(original.path.length) })
+      return restored.path
+    })
+  }
+
+  async upload(parentPath: string, file: File, onProgress?: (progress: UploadProgress) => void) {
+    for (let step = 1; step <= UPLOAD_STEPS; step++) {
+      await this.delay(this.latencyMs)
+      onProgress?.({ loadedBytes: Math.round((file.size * step) / UPLOAD_STEPS), totalBytes: file.size })
+    }
+    const existing = this.childrenOf(parentPath).find((e) => e.name === file.name && !e.isDir)
+    if (existing) {
+      // Wie der Server: gleicher Name ersetzt den Inhalt, die alte Fassung wird zur Version.
+      const replaced = { ...existing, size: file.size, modified: this.now(), rev: this.newRev(), mime: file.type || existing.mime }
+      this.entries.set(existing.id, replaced)
+      return replaced
+    }
+    return this.insert(parentPath, file.name, { isDir: false, size: file.size, mime: file.type || undefined })
+  }
+
+  contentUrl(entry: DriveEntry): string {
+    return `#mock-content-${encodeURIComponent(entry.path)}`
+  }
+
+  private insert(parentPath: string, name: string, fields: Pick<DriveEntry, 'isDir' | 'size' | 'mime'>): DriveEntry {
+    if (parentPath !== '' && !this.findByPath(parentPath)?.isDir) throw new ApiError('not_found', 'Zielordner fehlt')
+    this.assertFreeName(parentPath, name)
+    const entry: DriveEntry = {
+      id: `m${this.nextId++}`,
+      name,
+      path: joinPath(parentPath, name),
+      modified: this.now(),
+      rev: this.newRev(),
+      ...fields,
+    }
+    this.entries.set(entry.id, entry)
+    return entry
+  }
+
+  /** Prüft wie `if_match`, dass der Client den aktuellen Stand kennt. */
+  private current(entry: DriveEntry): DriveEntry {
+    const stored = this.entries.get(entry.id)
+    if (!stored) throw new ApiError('not_found', 'Eintrag fehlt')
+    if (entry.rev && entry.rev !== stored.rev) throw new ApiError('precondition_failed', 'Eintrag wurde inzwischen geändert')
+    return stored
+  }
+
+  private assertFreeName(parentPath: string, name: string, ignoreId?: EntryId): void {
+    if (!isValidName(name)) throw new ApiError('invalid_input', 'Ungültiger Name')
+    if (this.nameTaken(parentPath, name, ignoreId)) throw new ApiError('conflict', 'Name bereits vorhanden')
+  }
+
+  private nameTaken(parentPath: string, name: string, ignoreId?: EntryId): boolean {
+    return this.childrenOf(parentPath).some((e) => e.id !== ignoreId && e.name.toLowerCase() === name.toLowerCase())
+  }
+
+  private findByPath(path: string): DriveEntry | undefined {
+    return [...this.entries.values()].find((e) => e.path === path)
+  }
+
+  private childrenOf(path: string): DriveEntry[] {
+    return [...this.entries.values()].filter((e) => parentOf(e.path) === path)
+  }
+
+  private descendantsOf(path: string): DriveEntry[] {
+    return [...this.entries.values()].filter((e) => e.path.startsWith(`${path}/`))
+  }
+
+  private movePrefix(from: string, to: string): void {
+    for (const d of this.descendantsOf(from)) this.entries.set(d.id, { ...d, path: to + d.path.slice(from.length) })
+  }
+
+  private newRev(): string {
+    return `r${this.nextId++}`
+  }
+
+  private async respond<T>(produce: () => T): Promise<T> {
+    await this.delay(this.latencyMs)
+    return produce()
+  }
+
+  private delay(ms: number): Promise<void> {
+    return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve()
+  }
+}
+
+/** Ordner zuerst, dann nach Name, wie der Server sortiert. */
+function sortForDisplay(entries: DriveEntry[]): DriveEntry[] {
+  return [...entries].sort(
+    (a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name, 'de', { sensitivity: 'base' }),
+  )
+}
