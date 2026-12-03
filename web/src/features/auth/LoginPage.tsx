@@ -1,3 +1,4 @@
+import { errorMessage } from '../../shared/lib/errorMessage'
 import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { isApiError } from '../../api/types'
@@ -21,7 +22,7 @@ export function LoginPage() {
       await auth.login()
       navigate(safeNext(params.get(NEXT_PARAM)), { replace: true })
     } catch (e) {
-      setError(isApiError(e, 'unauthorized') ? 'Anmeldung fehlgeschlagen' : 'Server nicht erreichbar')
+      setError(isApiError(e, 'unauthorized') ? 'Anmeldung fehlgeschlagen' : errorMessage(e, 'Anmeldung fehlgeschlagen'))
       setBusy(false)
     }
   }

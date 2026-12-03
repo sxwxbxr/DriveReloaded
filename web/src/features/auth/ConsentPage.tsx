@@ -1,3 +1,4 @@
+import { errorMessage } from '../../shared/lib/errorMessage'
 import { useState } from 'react'
 import { Navigate, useLocation, useSearchParams } from 'react-router'
 import type { ConsentRequest } from '../../api/AuthApi'
@@ -62,7 +63,7 @@ export function ConsentPage() {
       setError('Anfrage ungültig')
       setBusy(false)
     } catch (e) {
-      setError(isApiError(e, 'invalid_input') ? 'Anfrage ungültig' : 'Server nicht erreichbar')
+      setError(isApiError(e, 'invalid_input') ? 'Anfrage ungültig' : errorMessage(e, 'Zustimmung fehlgeschlagen'))
       setBusy(false)
     }
   }

@@ -1,8 +1,8 @@
 import { joinPath, parentOf } from '../../shared/lib/paths'
 import type { DriveApi } from '../DriveApi'
 import type { components } from '../schema.gen'
-import { ApiError, type Account, type DriveEntry, type EntryId, type OutgoingShare, type TokenScope, type TrashedEntry, type UploadProgress } from '../types'
-import { apiUrl, errorFromBody, requestJson } from './request'
+import { ApiError, NetworkError, type Account, type DriveEntry, type EntryId, type OutgoingShare, type TokenScope, type TrashedEntry, type UploadProgress } from '../types'
+import { apiUrl, errorFromStatus, requestJson } from './request'
 
 type WireEntry = components['schemas']['Entry']
 type WireTrashEntry = components['schemas']['TrashEntry']
@@ -85,7 +85,7 @@ export class HttpDriveApi implements DriveApi {
     return (await requestJson<{ path: string }>('POST', apiUrl(`/trash/${encodeURIComponent(trashId)}/restore`))).path
   }
 
-  upload(parentPath: string, file: File, onProgress?: (progress: UploadProgress) => void, ifMatch?: string): Promise<DriveEntry> {
+  upload(parentPath: string, file: File, onProgress?: (progress: UploadProgress) => void, ifMatch?: string, signal?: AbortSignal): Promise<DriveEntry> {
     const path = joinPath(parentPath, file.name)
     // XMLHttpRequest statt fetch, weil nur er Upload-Fortschritt meldet.
     return new Promise((resolve, reject) => {
@@ -93,7 +93,10 @@ export class HttpDriveApi implements DriveApi {
       xhr.open('PUT', apiUrl('/files', { path, if_match: ifMatch }))
       xhr.setRequestHeader('Content-Type', 'application/octet-stream')
       xhr.upload.onprogress = (e) => onProgress?.({ loadedBytes: e.loaded, totalBytes: e.total || file.size })
-      xhr.onerror = () => reject(new ApiError('internal', 'Netzwerkfehler'))
+      xhr.onerror = () => reject(new NetworkError())
+      xhr.onabort = () => reject(new DOMException('Abgebrochen', 'AbortError'))
+      signal?.addEventListener('abort', () => xhr.abort(), { once: true })
+      if (signal?.aborted) return reject(new DOMException('Abgebrochen', 'AbortError'))
       xhr.onload = () => {
         if (xhr.status >= 400) return reject(parseXhrError(xhr))
         // Heute antwortet der Server mit 204 ohne Inhalt, geplant ist 200 mit dem neuen Stand.
@@ -165,5 +168,5 @@ function parseXhrError(xhr: XMLHttpRequest): ApiError {
   } catch {
     // Kein JSON, etwa eine Fehlerseite eines Proxys: bleibt `internal`.
   }
-  return errorFromBody(body, xhr.statusText)
+  return errorFromStatus(xhr.status, body, xhr.statusText)
 }
