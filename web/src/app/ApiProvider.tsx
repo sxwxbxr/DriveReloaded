@@ -1,7 +1,12 @@
 import type { ReactNode } from 'react'
-import type { DriveApi } from '../api/DriveApi'
+import type { Apis } from '../api/createApi'
+import { AdminApiContext } from './AdminApiContext'
 import { ApiContext } from './ApiContext'
 
-export function ApiProvider({ api, children }: { api: DriveApi; children: ReactNode }) {
-  return <ApiContext.Provider value={api}>{children}</ApiContext.Provider>
+export function ApiProvider({ apis, children }: { apis: Apis; children: ReactNode }) {
+  return (
+    <ApiContext.Provider value={apis.drive}>
+      <AdminApiContext.Provider value={apis.admin}>{children}</AdminApiContext.Provider>
+    </ApiContext.Provider>
+  )
 }

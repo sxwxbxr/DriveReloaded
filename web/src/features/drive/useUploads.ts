@@ -24,13 +24,19 @@ async function ensureFolder(api: DriveApi, path: string, known: Set<string>): Pr
   for (const name of segmentsOf(path)) {
     const next = joinPath(current, name)
     if (!known.has(next)) {
-      await api.createFolder(current, name).catch((error: unknown) => {
-        if (!isApiError(error, 'conflict')) throw error
+      await api.createFolder(current, name).catch(async (error: unknown) => {
+        // Ein vorhandener Ordner ist in Ordnung, eine gleichnamige Datei nicht.
+        if (!isApiError(error, 'conflict') || !(await isFolder(api, current, name))) throw error
       })
       known.add(next)
     }
     current = next
   }
+}
+
+async function isFolder(api: DriveApi, parent: string, name: string): Promise<boolean> {
+  const siblings = await api.listFolder(parent)
+  return siblings.some((entry) => entry.isDir && entry.name.toLowerCase() === name.toLowerCase())
 }
 
 /** Lädt Dateien nacheinander hoch und meldet den Fortschritt jeder Datei. */

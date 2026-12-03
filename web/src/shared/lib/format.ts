@@ -30,3 +30,30 @@ export function formatModified(unixSeconds: number, now: Date = new Date()): str
 export function formatPercent(part: number, total: number): string {
   return total > 0 ? `${integer.format((part / total) * 100)} %` : '0 %'
 }
+
+/** `6 Tage 4 h`, `3 h 12 min`, `45 min`. */
+export function formatDuration(seconds: number): string {
+  const days = Math.floor(seconds / 86_400)
+  const hours = Math.floor((seconds % 86_400) / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  if (days > 0) return `${days} ${days === 1 ? 'Tag' : 'Tage'} ${hours} h`
+  if (hours > 0) return `${hours} h ${minutes} min`
+  return `${minutes} min`
+}
+
+const rate = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+
+/** Fehlerquote mit einer Nachkommastelle, `–` ohne Anfragen. */
+export function formatRate(errors: number, requests: number): string {
+  return requests > 0 ? `${rate.format((errors / requests) * 100)} %` : '–'
+}
+
+export function formatCount(value: number): string {
+  return integer.format(value)
+}
+
+const clock = new Intl.DateTimeFormat('de-CH', { hour: '2-digit', minute: '2-digit' })
+
+export function formatTime(unixSeconds: number): string {
+  return clock.format(new Date(unixSeconds * 1000))
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatBytes, formatModified, formatPercent } from './format'
+import { formatBytes, formatDuration, formatModified, formatPercent, formatRate } from './format'
 
 describe('formatBytes', () => {
   it('uses binary units with one decimal place', () => {
@@ -30,5 +30,22 @@ describe('formatPercent', () => {
   it('rounds and guards against zero', () => {
     expect(formatPercent(3.1, 9.1)).toBe('34 %')
     expect(formatPercent(1, 0)).toBe('0 %')
+  })
+})
+
+describe('formatDuration', () => {
+  it('picks the two largest units', () => {
+    expect(formatDuration(6 * 86_400 + 4 * 3600)).toBe('6 Tage 4 h')
+    expect(formatDuration(86_400)).toBe('1 Tag 0 h')
+    expect(formatDuration(3 * 3600 + 12 * 60)).toBe('3 h 12 min')
+    expect(formatDuration(59)).toBe('0 min')
+  })
+})
+
+describe('formatRate', () => {
+  it('shows one decimal and a dash without requests', () => {
+    expect(formatRate(3, 318)).toBe('0,9 %')
+    expect(formatRate(0, 640)).toBe('0,0 %')
+    expect(formatRate(0, 0)).toBe('–')
   })
 })

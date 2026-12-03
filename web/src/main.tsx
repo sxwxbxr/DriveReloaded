@@ -1,6 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { createApi } from './api/createApi'
+import { createApis } from './api/createApi'
 import { App } from './app/App'
 import './styles/global.css'
 
@@ -9,6 +9,6 @@ if (!root) throw new Error('Element #root fehlt in index.html')
 
 createRoot(root).render(
   <StrictMode>
-    <App api={createApi()} />
+    <App apis={createApis()} />
   </StrictMode>,
 )

@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { createBrowserRouter, RouterProvider } from 'react-router'
-import type { DriveApi } from '../api/DriveApi'
+import type { Apis } from '../api/createApi'
 import { ApiProvider } from './ApiProvider'
 import { appRoutes } from './appRoutes'
 
-export function App({ api }: { api: DriveApi }) {
+export function App({ apis }: { apis: Apis }) {
   const [router] = useState(() => createBrowserRouter(appRoutes()))
   return (
-    <ApiProvider api={api}>
+    <ApiProvider apis={apis}>
       <RouterProvider router={router} />
     </ApiProvider>
   )

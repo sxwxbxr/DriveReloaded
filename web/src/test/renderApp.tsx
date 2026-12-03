@@ -1,5 +1,6 @@
 import { render } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
+import { MockAdminApi } from '../api/mock/MockAdminApi'
 import { MockDriveApi } from '../api/mock/MockDriveApi'
 import { ApiProvider } from '../app/ApiProvider'
 import { appRoutes } from '../app/appRoutes'
@@ -7,11 +8,12 @@ import { appRoutes } from '../app/appRoutes'
 /** Rendert die ganze Oberfläche an einer Adresse, mit frischen Mock-Daten. */
 export function renderApp(path = '/ablage') {
   const api = new MockDriveApi()
+  const admin = new MockAdminApi()
   const router = createMemoryRouter(appRoutes(), { initialEntries: [path] })
   render(
-    <ApiProvider api={api}>
+    <ApiProvider apis={{ drive: api, admin }}>
       <RouterProvider router={router} />
     </ApiProvider>,
   )
-  return { api, router }
+  return { api, admin, router }
 }
