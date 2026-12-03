@@ -43,7 +43,7 @@ export function DialogActions({ children }: { children: ReactNode }) {
   return <div className={styles.actions}>{children}</div>
 }
 
-const FOCUSABLE = 'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href]'
+const FOCUSABLE = 'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
 
 /** Springt am Ende der Tab-Reihenfolge zum Anfang und umgekehrt, damit der Fokus nicht hinter den Dialog gerät. */
 function keepFocusInside(event: KeyboardEvent, dialog: HTMLElement) {
