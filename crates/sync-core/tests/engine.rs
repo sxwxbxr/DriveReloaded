@@ -187,3 +187,27 @@ fn downloads_never_follow_symlinked_folders_out_of_the_root() {
     assert_eq!(report.failed.len(), 1);
     assert!(!outside.path().join("neu.txt").exists());
 }
+
+#[test]
+fn a_corrupted_download_is_rejected_and_never_uploaded() {
+    let (remote, mut laptop, _) = setup();
+    remote.put("a.txt", b"vollstaendiger Inhalt");
+    remote.corrupt_downloads(true);
+
+    let report = laptop.sync().unwrap();
+
+    assert_eq!(report.failed.len(), 1);
+    assert!(report.uploaded.is_empty());
+    assert!(
+        laptop.read("a.txt").is_none(),
+        "kaputte Datei darf nicht im Sync-Ordner landen"
+    );
+    assert_eq!(remote.contents()[&path("a.txt")], b"vollstaendiger Inhalt");
+
+    remote.corrupt_downloads(false);
+    laptop.sync().unwrap();
+    assert_eq!(
+        laptop.read("a.txt").as_deref(),
+        Some(&b"vollstaendiger Inhalt"[..])
+    );
+}

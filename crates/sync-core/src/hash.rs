@@ -9,6 +9,10 @@ use std::path::Path;
 pub struct ContentHash([u8; 32]);
 
 impl ContentHash {
+    pub fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+
     pub fn of_bytes(bytes: &[u8]) -> Self {
         Self(*blake3::hash(bytes).as_bytes())
     }

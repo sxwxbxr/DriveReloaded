@@ -240,10 +240,20 @@ impl<R: Remote> SyncEngine<R> {
             .parent()
             .expect("checked_target liefert immer eine Datei in einem Ordner");
         let temp = TempFile::create(parent)?;
-        let downloaded = match self.remote.download(path, &mut temp.file()?) {
+        let mut writer = temp.writer()?;
+        let downloaded = match self.remote.download(path, &mut writer) {
             Err(RemoteError::NotFound) => return Ok(Outcome::Superseded),
             result => result?,
         };
+        // Nie eine Prüfsumme übernehmen, die nur der Server behauptet: Ein
+        // abgeschnittener Download würde sonst als abgeglichen gelten und
+        // im Zweifel als neue Fassung wieder hochgeladen.
+        if writer.finish()? != downloaded.hash {
+            return Err(SyncError::ChecksumMismatch(path.clone()));
+        }
+        // shortcut: Zwischen dieser Prüfung und dem Umbenennen kann der Nutzer
+        // die Datei noch ändern (Millisekunden). Schliessen lässt sich das erst
+        // mit plattformeigenen Sperren im Windows- bzw. Mac-Client.
         if local_hash(&target)? != replaces {
             return Ok(Outcome::Superseded);
         }
@@ -391,13 +401,15 @@ impl TempFile {
         unreachable!("die Schleife endet erst mit einer neuen Datei")
     }
 
-    fn file(&self) -> io::Result<SyncingWriter> {
-        Ok(SyncingWriter(
-            File::options()
-                .write(true)
-                .truncate(true)
-                .open(&self.path)?,
-        ))
+    fn writer(&self) -> io::Result<HashingWriter> {
+        let file = File::options()
+            .write(true)
+            .truncate(true)
+            .open(&self.path)?;
+        Ok(HashingWriter {
+            file,
+            hasher: blake3::Hasher::new(),
+        })
     }
 
     fn persist(mut self, target: &Path) -> io::Result<()> {
@@ -415,22 +427,30 @@ impl Drop for TempFile {
     }
 }
 
-/// Schreibt auf die Platte durch, bevor die Datei umbenannt wird.
-struct SyncingWriter(File);
+/// Schreibt in die Zwischendatei und bildet dabei die Prüfsumme der
+/// tatsächlich geschriebenen Bytes.
+struct HashingWriter {
+    file: File,
+    hasher: blake3::Hasher,
+}
 
-impl Write for SyncingWriter {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0.write(buf)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.0.flush()?;
-        self.0.sync_all()
+impl HashingWriter {
+    /// Schreibt auf die Platte durch und gibt die Prüfsumme zurück.
+    fn finish(mut self) -> io::Result<ContentHash> {
+        self.file.flush()?;
+        self.file.sync_all()?;
+        Ok(ContentHash::from_bytes(*self.hasher.finalize().as_bytes()))
     }
 }
 
-impl Drop for SyncingWriter {
-    fn drop(&mut self) {
-        let _ = self.0.sync_all();
+impl Write for HashingWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let written = self.file.write(buf)?;
+        self.hasher.update(&buf[..written]);
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
     }
 }

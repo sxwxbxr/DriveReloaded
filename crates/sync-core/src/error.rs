@@ -13,6 +13,8 @@ pub enum SyncError {
     State(#[from] rusqlite::Error),
     #[error("Server: {0}")]
     Remote(#[from] RemoteError),
+    #[error("Download von {0} ist beschädigt (Prüfsumme stimmt nicht)")]
+    ChecksumMismatch(crate::path::SyncPath),
     #[error(transparent)]
     InvalidPath(#[from] InvalidPath),
 }

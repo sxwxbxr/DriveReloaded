@@ -20,6 +20,7 @@ struct Inner {
     journal: Vec<RemoteChange>,
     next_rev: u64,
     failures: Option<FailureInjection>,
+    corrupt_downloads: bool,
 }
 
 /// Lässt Aufrufe zufällig, aber reproduzierbar scheitern.
@@ -47,6 +48,11 @@ impl FakeRemote {
             per_mille,
             rng: seed.max(1),
         });
+    }
+
+    /// Liefert ab jetzt abgeschnittene Downloads, meldet aber den richtigen Stand.
+    pub fn corrupt_downloads(&self, corrupt: bool) {
+        self.lock().corrupt_downloads = corrupt;
     }
 
     pub fn stop_failures(&self) {
@@ -141,6 +147,11 @@ impl Remote for FakeRemote {
             return Err(unavailable());
         }
         let (file, bytes) = inner.files.get(path).ok_or(RemoteError::NotFound)?;
+        let bytes = if inner.corrupt_downloads {
+            &bytes[..bytes.len() / 2]
+        } else {
+            &bytes[..]
+        };
         out.write_all(bytes)
             .and_then(|()| out.flush())
             .map_err(|e| RemoteError::Unavailable(e.to_string()))?;
