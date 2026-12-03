@@ -372,7 +372,7 @@ impl Store {
         let target = target.canonicalize()?;
         let restored = self.rel_of(&target);
         move_meta(&db, &trash_key(id), &restored)?;
-        self.journal_tree(&db, &target)?;
+        self.journal_tree(&db, &target, None)?;
         Ok(restored)
     }
 
@@ -469,18 +469,29 @@ impl Store {
         })
     }
 
-    /// upsert für `abs` und, falls Ordner, für alles darin. Aufrufer hält die Sperre.
-    fn journal_tree(&self, db: &Connection, abs: &Path) -> io::Result<()> {
-        let mut top = self.entry_at(abs)?;
-        fill(db, &mut top)?;
-        journal(db, ChangeKind::Upsert, &top)?;
-        if top.is_dir {
-            for (rel, name, _) in fs::walk(abs)? {
+    /// upsert für `abs` und, falls Ordner, für alles darin. Liest erst alles, schreibt dann:
+    /// ein Lesefehler hinterlässt nie ein halbes Journal. Aufrufer hält die Sperre.
+    fn journal_tree(
+        &self,
+        db: &Connection,
+        abs: &Path,
+        before: Option<&fs::Entry>,
+    ) -> io::Result<()> {
+        let mut tree = vec![self.entry_at(abs)?];
+        if tree[0].is_dir {
+            let base = tree[0].path.clone();
+            for (rel, name, _) in fs::walk(abs, true)? {
                 let mut e = fs::entry(&abs.join(&rel), name)?;
-                e.path = join_rel(&top.path, &rel);
-                fill(db, &mut e)?;
-                journal(db, ChangeKind::Upsert, &e)?;
+                e.path = join_rel(&base, &rel);
+                tree.push(e);
             }
+        }
+        if let Some(old) = before {
+            journal(db, ChangeKind::Delete, old)?;
+        }
+        for e in &mut tree {
+            fill(db, e)?;
+            journal(db, ChangeKind::Upsert, e)?;
         }
         Ok(())
     }
@@ -496,14 +507,20 @@ impl Store {
             .map_err(db_err)?;
         if since == 0 {
             drop(db);
-            let mut items = fs::walk(&self.files)?;
+            // strikt: ein ausgelassener Eintrag sähe für den Client wie gelöscht aus
+            let mut items = fs::walk(&self.files, true)?;
             // Ordner vor ihrem Inhalt, wie walk sie liefert; Reihenfolge über Ordner hinweg stabil
             items.sort_by(|a, b| a.0.cmp(&b.0));
             let mut entries = Vec::new();
             for (rel, name, _) in items {
-                if let Ok(mut e) = fs::entry(&self.files.join(&rel), name) {
-                    e.path = rel;
-                    entries.push(e);
+                match fs::entry(&self.files.join(&rel), name) {
+                    Ok(mut e) => {
+                        e.path = rel;
+                        entries.push(e);
+                    }
+                    // seit dem Durchlauf wirklich verschwunden: fehlt zu Recht
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e),
                 }
             }
             let mut db = self.lock()?;
@@ -564,7 +581,7 @@ impl Store {
     /// dann Namensanfang, dann der Rest, jeweils kürzerer Pfad zuerst.
     pub fn search(&self, q: &str, limit: usize) -> io::Result<Vec<fs::Entry>> {
         let q = q.to_lowercase();
-        let mut hits: Vec<_> = files_only(fs::walk(&self.files)?)
+        let mut hits: Vec<_> = files_only(fs::walk(&self.files, false)?)
             .filter(|(_, name)| name.to_lowercase().contains(&q))
             .collect();
         hits.sort_by_key(|(rel, name)| {
@@ -577,7 +594,7 @@ impl Store {
     /// Zuletzt geänderte Dateien, ordnerübergreifend, neueste zuerst.
     pub fn recent(&self, limit: usize) -> io::Result<Vec<fs::Entry>> {
         // erst nur Zeitstempel holen, sortieren und kürzen; volle Einträge (mit ids unter der Sperre) nur für die Treffer
-        let mut stamped: Vec<_> = files_only(fs::walk(&self.files)?)
+        let mut stamped: Vec<_> = files_only(fs::walk(&self.files, false)?)
             .filter_map(|(rel, name)| {
                 let modified = std::fs::metadata(self.files.join(&rel))
                     .and_then(|m| m.modified())
@@ -677,6 +694,10 @@ impl Store {
                 "Ordner kann nicht in sich selbst verschoben werden",
             ));
         }
+        // Vorab alles lesbar? Sonst könnte das Journal nach dem Verschieben nicht vollständig werden
+        if src.is_dir() {
+            fs::walk(&src, true)?;
+        }
         let mut old = self.entry_at(&src)?;
         fill(&db, &mut old)?;
         std::fs::rename(&src, &dst)?;
@@ -708,8 +729,7 @@ impl Store {
             });
         }
         // Vertrag: delete für den alten Pfad, dann upserts für alles am neuen Ort (gleiche ids)
-        journal(&db, ChangeKind::Delete, &old)?;
-        self.journal_tree(&db, &dst)?;
+        self.journal_tree(&db, &dst, Some(&old))?;
         let mut e = self.entry_at(&dst)?;
         fill(&db, &mut e)?;
         Ok(e)
@@ -1142,5 +1162,27 @@ mod tests {
         assert!(is_cursor_expired(
             &s.changes(back.cursor + 1, 100).unwrap_err()
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn full_state_fails_instead_of_hiding_unreadable_folders() {
+        use std::os::unix::fs::PermissionsExt;
+        let s = store("unreadable");
+        s.create_folder("zu").unwrap();
+        s.write("zu/geheim.txt", b"x", None).unwrap();
+        s.write("offen.txt", b"x", None).unwrap();
+        let dir = s.files.join("zu");
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // als root ist alles lesbar, dann gibt es nichts zu prüfen
+        if std::fs::read_dir(&dir).is_ok() {
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+            return;
+        }
+        let full = s.changes(0, 100);
+        let found = s.search("txt", 10).map(|r| r.len());
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(full.is_err(), "Vollstand darf nichts verschweigen");
+        assert_eq!(found.unwrap(), 1, "Suche überspringt den Ordner");
     }
 }

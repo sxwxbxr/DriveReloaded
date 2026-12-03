@@ -96,19 +96,24 @@ pub fn list(dir: &Path) -> io::Result<Vec<Entry>> {
 /// Alle Dateien und Ordner unter `root` als (relativer Pfad mit `/`, Name, ist Ordner).
 /// Ordner kommen vor ihrem Inhalt. Symlinks werden übersprungen, damit nichts ausserhalb der Ablage auftaucht.
 // shortcut: läuft bei jeder Suche über die ganze Ablage; reicht für einige zehntausend Dateien, danach Index in SQLite
-pub fn walk(root: &Path) -> io::Result<Vec<(String, String, bool)>> {
+/// `strict`: jeder Lesefehler wird zum Fehler (für den Vollstand, aus dem Clients Löschungen ableiten).
+/// Sonst werden nicht lesbare Unterordner und Einträge übersprungen (für Suche und Zuletzt).
+pub fn walk(root: &Path, strict: bool) -> io::Result<Vec<(String, String, bool)>> {
     let mut out = Vec::new();
     let mut stack = vec![(root.to_path_buf(), String::new())];
     while let Some((dir, rel)) = stack.pop() {
         let items = match std::fs::read_dir(&dir) {
             Ok(items) => items,
             // ein nicht lesbarer Unterordner (z. B. fremde Rechte über Samba) soll nicht die ganze Suche kippen
-            Err(_) if !rel.is_empty() => continue,
+            Err(_) if !strict && !rel.is_empty() => continue,
             Err(e) => return Err(e),
         };
         for item in items {
-            let Ok(item) = item else { continue };
-            let Ok(kind) = item.file_type() else { continue };
+            let (item, kind) = match item.and_then(|i| i.file_type().map(|k| (i, k))) {
+                Ok(found) => found,
+                Err(e) if strict => return Err(e),
+                Err(_) => continue,
+            };
             let name = item.file_name().to_string_lossy().into_owned();
             let child = if rel.is_empty() {
                 name.clone()
