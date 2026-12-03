@@ -19,6 +19,8 @@ export interface UploadItem {
   retry?: number
   /** Fehlgeschlagen, lässt sich aber von Hand erneut versuchen. */
   retriable?: boolean
+  /** Nicht gesendet, weil schon gleich auf dem Server. */
+  unchanged?: boolean
 }
 
 interface Pending {
@@ -137,7 +139,10 @@ export function useUploads(onUploaded: () => void, askReplace: (name: string) =>
         let ifMatch: string | undefined
         if (existing) {
           // Beim erneuten Hochladen eines Ordners gehen so nur neue und geänderte Dateien raus.
-          if (sameFile(existing, file)) return drop(id)
+          if (sameFile(existing, file)) {
+            pending.current.delete(id)
+            return update(id, { status: 'done', loaded: file.size, unchanged: true })
+          }
           const choice = existing.isDir ? 'keep' : (batch.choice ?? (await ask(file.name, batch)))
           if (choice === 'skip') return drop(id)
           if (choice === 'replace') ifMatch = existing.rev

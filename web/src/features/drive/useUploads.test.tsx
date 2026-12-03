@@ -136,7 +136,7 @@ describe('useUploads', () => {
     await act(() => result.current.start([file], ''))
     expect(ask).not.toHaveBeenCalled()
     expect(upload).not.toHaveBeenCalled()
-    expect(result.current.items).toEqual([])
+    expect(result.current.items[0]).toMatchObject({ status: 'done', unchanged: true })
   })
 
   it('asks once when the choice is taken for all files', async () => {
