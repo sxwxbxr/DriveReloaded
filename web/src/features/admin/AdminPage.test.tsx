@@ -1,9 +1,13 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { MockAdminApi } from '../../api/mock/MockAdminApi'
+import { ApiError } from '../../api/types'
 import { renderApp } from '../../test/renderApp'
 
 const card = (name: string) => screen.getByRole('region', { name })
+
+afterEach(() => vi.restoreAllMocks())
 
 describe('Admin-Seite', () => {
   it('is reachable from the drive header for admins', async () => {
@@ -96,5 +100,12 @@ describe('Admin-Seite', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Sitzung Gemini CLI beenden' }))
     expect(await screen.findByRole('cell', { name: 'MacBook Air' })).toBeInTheDocument()
     expect(screen.queryByRole('cell', { name: 'Gemini CLI' })).not.toBeInTheDocument()
+  })
+
+  it('shows empty and error states per card', async () => {
+    vi.spyOn(MockAdminApi.prototype, 'sessions').mockRejectedValue(new ApiError('internal', 'kaputt'))
+    renderApp('/verwaltung')
+    expect(await within(await screen.findByRole('region', { name: 'Verbunden' })).findByRole('alert')).toHaveTextContent('Sitzungen nicht verfügbar')
+    expect(await within(card('Einladungen')).findByText('Keine offenen Einladungen')).toBeInTheDocument()
   })
 })

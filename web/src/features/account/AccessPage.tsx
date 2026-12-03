@@ -41,8 +41,9 @@ export function AccessPage() {
   const close = () => setStep({ kind: 'idle' })
 
   return (
-    <Card title="Zugänge für KI und Geräte" wide aside={<Button onClick={() => setStep({ kind: 'form' })}>Neuer Zugang</Button>}>
+    <Card title="Zugänge für KI und Geräte" wide busy={loaded.status === 'loading'} aside={<Button onClick={() => setStep({ kind: 'form' })}>Neuer Zugang</Button>}>
       {loaded.status === 'error' && <p role="alert">Zugänge nicht verfügbar</p>}
+      {loaded.status === 'ready' && loaded.data.length === 0 && <p className={styles.muted}>Keine Zugänge</p>}
       {revokeFailed && <p role="alert">Zugang konnte nicht widerrufen werden</p>}
       {loaded.status === 'ready' && loaded.data.length > 0 && (
         <div className={styles.scroller}>
