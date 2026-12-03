@@ -29,7 +29,13 @@ export function InvitePage() {
       navigate(ROUTES.drive, { replace: true })
     } catch (e) {
       setError(
-        isApiError(e, 'conflict') ? 'Name bereits vergeben' : isApiError(e, 'unauthorized') ? 'Passkey nicht angelegt' : 'Konto konnte nicht angelegt werden',
+        isApiError(e, 'conflict')
+          ? 'Name bereits vergeben'
+          : isApiError(e, 'invalid_input')
+            ? 'Name ungültig'
+            : isApiError(e, 'unauthorized')
+              ? 'Passkey nicht angelegt'
+              : 'Konto konnte nicht angelegt werden',
       )
       setBusy(false)
     }

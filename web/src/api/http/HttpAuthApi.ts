@@ -1,13 +1,12 @@
 import type { AuthApi, InviteInfo } from '../AuthApi'
+import type { components, paths } from '../schema.gen'
 import type { Account } from '../types'
 import { ApiError } from '../types'
-import { HttpDriveApi } from './HttpDriveApi'
+import { toAccount } from './HttpDriveApi'
 import { apiUrl, requestJson } from './request'
 
-interface WireInvite {
-  name: string | null
-  expires_at: number
-}
+type WireMe = components['schemas']['Me']
+type WireInvite = paths['/invites/{token}']['get']['responses'][200]['content']['application/json']
 
 /** WebAuthn nach Level 3: der Server liefert die Optionen als JSON, der Browser antwortet mit `toJSON()`. */
 export class HttpAuthApi implements AuthApi {
@@ -16,8 +15,7 @@ export class HttpAuthApi implements AuthApi {
     const credential = await ceremony('parseRequestOptionsFromJSON', () =>
       navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options) }),
     )
-    await requestJson('POST', apiUrl('/auth/login/finish'), { credential })
-    return new HttpDriveApi().me()
+    return toAccount(await requestJson<WireMe>('POST', apiUrl('/auth/login/finish'), { credential }))
   }
 
   async logout() {
@@ -35,8 +33,7 @@ export class HttpAuthApi implements AuthApi {
     const credential = await ceremony('parseCreationOptionsFromJSON', () =>
       navigator.credentials.create({ publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options) }),
     )
-    await requestJson('POST', apiUrl(`${base}/finish`), { credential })
-    return new HttpDriveApi().me()
+    return toAccount(await requestJson<WireMe>('POST', apiUrl(`${base}/finish`), { credential }))
   }
 }
 
