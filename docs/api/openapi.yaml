@@ -580,7 +580,7 @@ paths:
   # Ein erbeutetes Sitzungs-Cookie reicht so nicht, um sich mit einem eigenen Passkey festzusetzen.
   /me/passkeys:
     get:
-      x-status: planned
+      x-status: implemented
       summary: Eigene Passkeys, älteste zuerst
       responses:
         "200":
@@ -591,7 +591,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /me/passkeys/register/start:
     post:
-      x-status: planned
+      x-status: implemented
       summary: Weiteren Passkey für das eigene Konto anlegen, Schritt 1
       description: |
         Antwort wie bei /invites/{token}/register/start; schon vorhandene Passkeys stehen in `excludeCredentials`.
@@ -616,7 +616,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /me/passkeys/register/finish:
     post:
-      x-status: planned
+      x-status: implemented
       summary: Weiteren Passkey anlegen, Schritt 2
       requestBody:
         required: true
@@ -636,7 +636,7 @@ paths:
   /me/passkeys/{id}:
     parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
     patch:
-      x-status: planned
+      x-status: implemented
       summary: Passkey umbenennen
       requestBody:
         required: true
@@ -654,7 +654,7 @@ paths:
             application/json: { schema: { $ref: "#/components/schemas/Passkey" } }
         default: { $ref: "#/components/responses/Error" }
     delete:
-      x-status: planned
+      x-status: implemented
       summary: Passkey entfernen
       description: |
         Beendet auch alle Sitzungen, die mit diesem Passkey angemeldet wurden (verlorenes Gerät).
@@ -672,7 +672,7 @@ paths:
   /.well-known/oauth-authorization-server:
     servers: [{ url: / }]
     get:
-      x-status: planned
+      x-status: implemented
       summary: Metadaten des Autorisierungsservers (RFC 8414)
       security: []
       responses:
