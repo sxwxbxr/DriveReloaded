@@ -60,6 +60,13 @@ pub async fn require(State(s): Shared, mut req: Request, next: Next) -> ApiResul
         None => None,
     };
     let auth = auth.ok_or_else(unauthorized)?;
+    if s.maintenance.load(std::sync::atomic::Ordering::Relaxed) && !auth.user.is_admin {
+        return Err(error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "maintenance",
+            "Wartung, bitte später erneut versuchen",
+        ));
+    }
     let writes = !matches!(*req.method(), Method::GET | Method::HEAD);
     // SameSite=Strict schützt nicht vor Nachbarn unter sweber.dev; Schreiben mit Cookie nur von der eigenen Seite.
     let same_origin =

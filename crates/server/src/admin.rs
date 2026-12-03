@@ -1,23 +1,26 @@
 //! Admin-Bereich. Wer hier ankommt, ist schon als Admin mit Web-Sitzung geprüft (`auth::require`).
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::{delete, get};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use drivereloaded_core::accounts::Invite;
 
-use crate::{ApiResult, AppState, Shared};
+use crate::{ApiResult, AppState, Shared, sysinfo};
 
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/api/admin/invites", get(invites).post(create_invite))
         .route("/api/admin/invites/{id}", delete(revoke_invite))
+        .route("/api/admin/status", get(status))
+        .route("/api/admin/actions/{action}", post(action))
 }
 
 async fn invites(State(s): Shared) -> ApiResult<Json<Vec<Invite>>> {
@@ -57,6 +60,59 @@ async fn create_invite(
 async fn revoke_invite(State(s): Shared, Path(id): Path<String>) -> ApiResult<StatusCode> {
     s.accounts.revoke_invite(&id)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn status(State(s): Shared) -> Json<Value> {
+    let disk_dir = s.store.files.clone();
+    let device = std::env::var("DR_DISK").ok();
+    // df und smartctl blockieren kurz; nicht auf dem Async-Thread.
+    let (usage, smart) = tokio::task::spawn_blocking(move || {
+        (
+            sysinfo::disk_usage(&disk_dir),
+            sysinfo::smart(device.as_deref()),
+        )
+    })
+    .await
+    .unwrap_or((None, json!({ "smart_ok": false })));
+    let (total, used) = usage.unwrap_or((0, 0));
+    let mut disk = smart;
+    disk["total_bytes"] = total.into();
+    disk["used_bytes"] = used.into();
+    Json(json!({
+        "uptime_secs": s.started.elapsed().as_secs(),
+        "maintenance": s.maintenance.load(Ordering::Relaxed),
+        // shortcut: Backup und Erreichbarkeitsverlauf gibt es noch nicht; kommt mit dem Backup-Dienst und Health-Proben
+        "backup": { "result": "never", "last_run_at": null, "duration_secs": null, "target": null, "message": null },
+        "disk": disk,
+        "system": sysinfo::system().await,
+    }))
+}
+
+async fn action(State(s): Shared, Path(action): Path<String>) -> ApiResult<StatusCode> {
+    match action.as_str() {
+        "maintenance_on" | "maintenance_off" => {
+            // shortcut: Wartungsmodus nur im Speicher, ein Neustart hebt ihn auf; in meta/ ablegen, sobald er länger dauern soll
+            s.maintenance
+                .store(action == "maintenance_on", Ordering::Relaxed);
+            tracing::warn!("Wartungsmodus: {action}");
+            Ok(StatusCode::ACCEPTED)
+        }
+        "restart_service" => {
+            tracing::warn!("Neustart über Admin-Seite");
+            // Antwort zuerst ausliefern; systemd (Restart=on-failure) startet den Dienst neu.
+            tokio::spawn(async {
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                std::process::exit(1);
+            });
+            Ok(StatusCode::ACCEPTED)
+        }
+        "smart_short_test" | "empty_trash_older" | "backup_start" => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "noch nicht umgesetzt",
+        )
+        .into()),
+        _ => Err(std::io::Error::new(std::io::ErrorKind::NotFound, "unbekannte Aktion").into()),
+    }
 }
 
 #[cfg(test)]
@@ -126,5 +182,51 @@ mod tests {
             StatusCode::FORBIDDEN,
             "Admin-Token reicht nicht"
         );
+    }
+
+    #[tokio::test]
+    async fn maintenance_locks_out_everyone_but_admins() {
+        let s = state("wartung");
+        let admin = test_login(&s, "seya", true);
+        let gast = test_login(&s, "gast", false);
+        let me = |c: &str| {
+            Request::get("/api/me")
+                .header(header::COOKIE, c)
+                .body(Body::empty())
+                .unwrap()
+        };
+        let req = Request::post("/api/admin/actions/maintenance_on")
+            .header(header::COOKIE, &admin)
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(call(&s, req).await.0, StatusCode::ACCEPTED);
+
+        let (status, body) = call(&s, me(&gast)).await;
+        assert_eq!(
+            (status, body["error"]["code"].as_str()),
+            (StatusCode::SERVICE_UNAVAILABLE, Some("maintenance"))
+        );
+        assert_eq!(call(&s, me(&admin)).await.0, StatusCode::OK);
+        let health = Request::get("/api/health").body(Body::empty()).unwrap();
+        assert_eq!(call(&s, health).await.1["status"], "maintenance");
+
+        let req = Request::get("/api/admin/status")
+            .header(header::COOKIE, &admin)
+            .body(Body::empty())
+            .unwrap();
+        let (status, body) = call(&s, req).await;
+        assert_eq!(
+            (status, body["maintenance"].as_bool()),
+            (StatusCode::OK, Some(true))
+        );
+        assert!(
+            body["disk"]["smart_ok"].is_boolean() && body["system"]["ram_total_bytes"].is_u64()
+        );
+
+        let req = Request::post("/api/admin/actions/gibtsnicht")
+            .header(header::COOKIE, &admin)
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(call(&s, req).await.0, StatusCode::NOT_FOUND);
     }
 }
