@@ -28,6 +28,7 @@ struct Items {
     recent: Submenu,
     open_folder: MenuItem,
     open_web: MenuItem,
+    open_log: MenuItem,
     pause: MenuItem,
     allow_deletions: MenuItem,
     settings: MenuItem,
@@ -41,6 +42,7 @@ impl Items {
             recent: Submenu::new("Letzte Änderungen", false),
             open_folder: MenuItem::new("Ordner öffnen", true, None),
             open_web: MenuItem::new("Web öffnen", true, None),
+            open_log: MenuItem::new("Protokoll öffnen", true, None),
             pause: MenuItem::new("Pause", true, None),
             allow_deletions: MenuItem::new("Löschungen trotzdem ausführen", false, None),
             settings: MenuItem::new("Einstellungen", true, None),
@@ -59,6 +61,7 @@ impl Items {
             &self.pause,
             &self.allow_deletions,
             &self.settings,
+            &self.open_log,
             &PredefinedMenuItem::separator(),
             &self.quit,
         ])?;
@@ -201,6 +204,10 @@ impl App {
         if id == self.items.quit.id() {
             return Flow::Quit;
         }
+        if id == self.items.open_log.id() {
+            open(&self.dir.log_file().to_string_lossy());
+            return Flow::Continue;
+        }
         if id == self.items.settings.id() {
             self.open_settings(target);
             return Flow::Continue;
@@ -242,7 +249,11 @@ impl App {
             autostart_enabled(),
         );
         match SettingsWindow::open(target, &start, self.proxy.clone()) {
-            Ok(window) => self.settings = Some(window),
+            Ok(window) => {
+                // Menüleisten-Apps sind unter macOS nicht aktiv; Fenster nach vorn holen.
+                window.focus();
+                self.settings = Some(window);
+            }
             Err(error) => report(&format!("Einstellungen nicht geöffnet: {error}")),
         }
     }

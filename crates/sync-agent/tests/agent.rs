@@ -144,3 +144,13 @@ fn confirming_deletions_does_not_end_a_pause() {
         "kein Abgleich während der Pause"
     );
 }
+
+#[test]
+fn revoked_token_is_reported_instead_of_offline() {
+    let setup = setup();
+    setup.remote.revoke_token(true);
+
+    setup.agent.sync_now();
+
+    setup.wait_for(|s| *s == Status::Unauthorized);
+}

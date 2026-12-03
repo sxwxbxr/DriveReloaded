@@ -3,9 +3,9 @@ name: web
 on:
   push:
     branches: [main]
-    paths: ['web/**', 'docs/api/openapi.yaml', '.github/workflows/web.yml']
+    paths: ['web/**', 'docs/api/openapi.yaml', 'crates/**', 'Cargo.lock', '.github/workflows/web.yml']
   pull_request:
-    paths: ['web/**', 'docs/api/openapi.yaml', '.github/workflows/web.yml']
+    paths: ['web/**', 'docs/api/openapi.yaml', 'crates/**', 'Cargo.lock', '.github/workflows/web.yml']
 
 permissions:
   contents: read
@@ -31,3 +31,22 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+
+  # Weboberfläche gegen den echten Server, Passkeys über Chromiums virtuellen Authenticator.
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p drivereloaded-server
+        working-directory: .
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e -- --trace off

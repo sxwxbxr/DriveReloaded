@@ -140,9 +140,10 @@ fn reports_expired_cursor_and_missing_token() {
     ));
 
     let stranger = HttpRemote::new(&base, "falsch").unwrap();
-    assert!(
-        matches!(stranger.changes_since(None), Err(RemoteError::Rejected(code)) if code == "unauthorized")
-    );
+    assert!(matches!(
+        stranger.changes_since(None),
+        Err(RemoteError::Unauthorized)
+    ));
 }
 
 #[test]
