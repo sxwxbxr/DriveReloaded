@@ -135,6 +135,38 @@ fn fill(db: &Connection, e: &mut fs::Entry) -> io::Result<()> {
     Ok(())
 }
 
+/// Schlüssel, unter dem ids und Hashes eines Papierkorb-Eintrags liegen. `:` kommt in gültigen Namen nicht vor.
+fn trash_key(id: i64) -> String {
+    format!(":trash/{id}")
+}
+
+/// Hängt ids und Hashes von `from` (und allem darunter) auf `to` um; Reste unter `to` machen Platz.
+/// Hängt ids, Hashes und Versionen von `from` (samt allem darunter) nach `to` um; im Aufrufer in einer Transaktion.
+fn move_meta(db: &Connection, from: &str, to: &str) -> io::Result<()> {
+    // Reste unter dem Ziel (z. B. über Samba gelöscht) machen Platz, sonst bricht UNIQUE
+    for table in ["ids", "hashes"] {
+        db.execute(&format!("DELETE FROM {table} WHERE {UNDER}"), [to])
+            .map_err(db_err)?;
+    }
+    // Versionen sind Nutzerdaten: nie löschen, nur aus dem Weg hängen, damit sie keiner neuen Datei zugeordnet werden
+    db.execute(
+        &format!("UPDATE versions SET path = '{ORPHAN}' || path WHERE {UNDER}"),
+        [to],
+    )
+    .map_err(db_err)?;
+    for table in ["ids", "hashes", "versions"] {
+        db.execute(
+            &format!("UPDATE {table} SET path = ?2 || substr(path, length(?1) + 1) WHERE {UNDER}"),
+            [from, to],
+        )
+        .map_err(db_err)?;
+    }
+    Ok(())
+}
+
+/// Schlüsselpräfix für Versionen, deren Datei es nicht mehr gibt.
+const ORPHAN: &str = ":orphan/";
+
 /// Pfad und alles darunter (`?1` = Pfad), ohne LIKE-Platzhalter.
 const UNDER: &str = "(path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || '/')";
 
@@ -236,7 +268,7 @@ impl Store {
         }
         let is_dir = abs.is_dir();
         let deleted_at = now();
-        let db = self.lock()?;
+        let mut db = self.lock()?;
         check_rev(&abs, if_match)?;
         db.execute(
             "INSERT INTO trash (path, is_dir, deleted_at) VALUES (?1, ?2, ?3)",
@@ -249,11 +281,10 @@ impl Store {
             let _ = db.execute("DELETE FROM trash WHERE id = ?1", [id]);
             return Err(e);
         }
-        // shortcut: ids des Gelöschten verfallen, Wiederherstellen vergibt neue; mit move die ids mitwandern lassen
-        for table in ["ids", "hashes"] {
-            db.execute(&format!("DELETE FROM {table} WHERE {UNDER}"), [&path])
-                .map_err(db_err)?;
-        }
+        // ids und Hashes wandern mit in den Papierkorb, damit Wiederherstellen dieselben ids zurückgibt
+        let tx = db.transaction().map_err(db_err)?;
+        move_meta(&tx, &path, &trash_key(id))?;
+        tx.commit().map_err(db_err)?;
         Ok(TrashEntry {
             id,
             path,
@@ -284,7 +315,7 @@ impl Store {
 
     /// Stellt am alten Ort wieder her. Ist der Ort belegt, bekommt die Datei einen freien Namen statt zu überschreiben.
     pub fn restore(&self, id: i64) -> io::Result<String> {
-        let db = self.lock()?;
+        let mut db = self.lock()?;
         let path: String = db
             .query_row("SELECT path FROM trash WHERE id = ?1", [id], |r| r.get(0))
             .optional()
@@ -297,7 +328,11 @@ impl Store {
         std::fs::rename(self.meta.join("trash").join(id.to_string()), &target)?;
         db.execute("DELETE FROM trash WHERE id = ?1", [id])
             .map_err(db_err)?;
-        Ok(self.rel_of(&target.canonicalize()?))
+        let restored = self.rel_of(&target.canonicalize()?);
+        let tx = db.transaction().map_err(db_err)?;
+        move_meta(&tx, &trash_key(id), &restored)?;
+        tx.commit().map_err(db_err)?;
+        Ok(restored)
     }
 
     /// Schreibt eine Datei. Eine bestehende Fassung wandert vorher in die Versionen.
@@ -313,24 +348,38 @@ impl Store {
         // Erst vollständig in eine eigene Zwischendatei unter meta/ schreiben (gleiche Platte, also atomares rename).
         // Eindeutig je Aufruf, damit gleichzeitige Uploads sich nicht gegenseitig die Datei überschreiben,
         // und ausserhalb von files/, damit keine Nutzerdatei gleichen Namens getroffen wird.
-        let seq = self.tmp_seq.fetch_add(1, Ordering::Relaxed);
-        let tmp = self.meta.join("tmp").join(seq.to_string());
+        let tmp = self.tmp_path();
         if let Err(e) = std::fs::write(&tmp, data) {
             let _ = std::fs::remove_file(&tmp);
             return Err(e);
         }
         let hash = blake3::hash(data).to_hex().to_string();
+        self.install(&target, &tmp, &hash, |t| check_write(t, if_match))
+    }
+
+    fn tmp_path(&self) -> PathBuf {
+        let seq = self.tmp_seq.fetch_add(1, Ordering::Relaxed);
+        self.meta.join("tmp").join(seq.to_string())
+    }
+
+    /// Setzt die fertige Zwischendatei `tmp` als `target` ein, nachdem `check` unter der Sperre passt.
+    fn install(
+        &self,
+        target: &Path,
+        tmp: &Path,
+        hash: &str,
+        check: impl FnOnce(&Path) -> io::Result<()>,
+    ) -> io::Result<fs::Entry> {
         // Sperre über die ganze Übernahme: Version ablegen und neue Fassung einsetzen geschieht für
         // gleichzeitige Schreiber nacheinander, jede überschriebene Fassung landet in den Versionen.
-        // Das Schreiben der Daten oben läuft bewusst ohne Sperre, sonst blockiert ein grosser Upload alle.
+        // Das Schreiben der Daten davor läuft bewusst ohne Sperre, sonst blockiert ein grosser Upload alle.
         let db = self.lock()?;
-        let result =
-            check_write(&target, if_match).and_then(|()| self.commit_write(&db, &tmp, &target));
+        let result = check(target).and_then(|()| self.commit_write(&db, tmp, target));
         if let Err(e) = result {
-            let _ = std::fs::remove_file(&tmp);
+            let _ = std::fs::remove_file(tmp);
             return Err(e);
         }
-        let mut e = self.entry_at(&target)?;
+        let mut e = self.entry_at(target)?;
         db.execute(
             "INSERT OR REPLACE INTO hashes (path, rev, blake3) VALUES (?1, ?2, ?3)",
             params![e.path, e.rev, hash],
@@ -338,6 +387,99 @@ impl Store {
         .map_err(db_err)?;
         fill(&db, &mut e)?;
         Ok(e)
+    }
+
+    /// Macht eine Version wieder zur aktuellen Fassung; die jetzige wird dabei selbst Version.
+    /// Die Version bleibt erhalten, damit man den Schritt rückgängig machen kann.
+    pub fn restore_version(&self, id: i64) -> io::Result<fs::Entry> {
+        let path: String = self
+            .lock()?
+            .query_row("SELECT path FROM versions WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
+            .optional()
+            .map_err(db_err)?
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Version gibt es nicht"))?;
+        let target = self.new_target(&path)?;
+        let tmp = self.tmp_path();
+        // Versionsdateien ändern sich nie, Kopieren ohne Sperre ist sicher
+        let copied =
+            std::fs::copy(self.meta.join("versions").join(id.to_string()), &tmp).and_then(|_| {
+                let mut h = blake3::Hasher::new();
+                h.update_reader(std::fs::File::open(&tmp)?)?;
+                Ok(h.finalize())
+            });
+        let hash = match copied {
+            Ok(h) => h.to_hex().to_string(),
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(e);
+            }
+        };
+        self.install(&target, &tmp, &hash, |t| {
+            if t.is_dir() {
+                return Err(io::Error::new(
+                    io::ErrorKind::IsADirectory,
+                    "an der Stelle liegt jetzt ein Ordner",
+                ));
+            }
+            Ok(())
+        })
+    }
+
+    /// Alle Dateien (keine Ordner), deren Name `q` enthält (ohne Gross/Klein); genaue Treffer zuerst,
+    /// dann Namensanfang, dann der Rest, jeweils kürzerer Pfad zuerst.
+    pub fn search(&self, q: &str, limit: usize) -> io::Result<Vec<fs::Entry>> {
+        let q = q.to_lowercase();
+        let mut hits: Vec<_> = fs::walk(&self.files)?
+            .into_iter()
+            .filter(|(_, name)| name.to_lowercase().contains(&q))
+            .collect();
+        hits.sort_by_key(|(rel, name)| {
+            let n = name.to_lowercase();
+            (n != q, !n.starts_with(&q), rel.len())
+        });
+        self.entries(hits.into_iter().take(limit))
+    }
+
+    /// Zuletzt geänderte Dateien, ordnerübergreifend, neueste zuerst.
+    pub fn recent(&self, limit: usize) -> io::Result<Vec<fs::Entry>> {
+        // erst nur Zeitstempel holen, sortieren und kürzen; volle Einträge (mit ids unter der Sperre) nur für die Treffer
+        let mut stamped: Vec<_> = fs::walk(&self.files)?
+            .into_iter()
+            .filter_map(|(rel, name)| {
+                let modified = std::fs::metadata(self.files.join(&rel))
+                    .and_then(|m| m.modified())
+                    .ok()?;
+                Some((modified, rel, name))
+            })
+            .collect();
+        stamped.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        self.entries(
+            stamped
+                .into_iter()
+                .take(limit)
+                .map(|(_, rel, name)| (rel, name)),
+        )
+    }
+
+    /// Volle Einträge zu (relativer Pfad, Name), in einer Transaktion für die ids.
+    fn entries(&self, items: impl Iterator<Item = (String, String)>) -> io::Result<Vec<fs::Entry>> {
+        let mut out = Vec::new();
+        for (rel, name) in items {
+            // Datei kann seit dem Durchlauf verschwunden sein: weglassen statt Fehler
+            if let Ok(mut e) = fs::entry(&self.files.join(&rel), name) {
+                e.path = rel;
+                out.push(e);
+            }
+        }
+        let mut db = self.lock()?;
+        let tx = db.transaction().map_err(db_err)?;
+        for e in &mut out {
+            fill(&tx, e)?;
+        }
+        tx.commit().map_err(db_err)?;
+        Ok(out)
     }
 
     /// Eintrag zu einem schon aufgelösten Pfad, ohne id (Aufrufer hält meist schon die Sperre).
@@ -406,25 +548,14 @@ impl Store {
         std::fs::rename(&src, &dst)?;
         let to_path = self.rel_of(&dst);
         let moved = (|| {
-            let tx = db.transaction()?;
-            // Reste unter dem Ziel (z. B. über Samba gelöscht) machen Platz, sonst bricht UNIQUE
-            for table in ["ids", "hashes"] {
-                tx.execute(&format!("DELETE FROM {table} WHERE {UNDER}"), [&to_path])?;
-            }
-            for table in ["ids", "hashes", "versions"] {
-                tx.execute(
-                    &format!(
-                        "UPDATE {table} SET path = ?2 || substr(path, length(?1) + 1) WHERE {UNDER}"
-                    ),
-                    [&from_path, &to_path],
-                )?;
-            }
-            tx.commit()
+            let tx = db.transaction().map_err(db_err)?;
+            move_meta(&tx, &from_path, &to_path)?;
+            tx.commit().map_err(db_err)
         })();
         if let Err(e) = moved {
             // Platte und Datenbank sollen zusammenpassen: Verschiebung zurücknehmen
             return Err(match std::fs::rename(&dst, &src) {
-                Ok(()) => db_err(e),
+                Ok(()) => e,
                 // beides im Fehler, damit der Server es protokolliert: Platte und DB passen jetzt nicht zusammen
                 Err(back) => io::Error::other(format!(
                     "DB-Fehler beim Verschieben ({e}), Zurücknehmen gescheitert ({back}): {to_path} prüfen"
@@ -697,6 +828,42 @@ mod tests {
     }
 
     #[test]
+    fn versions_follow_trash_and_never_attach_to_a_new_file() {
+        let s = store("versionen-papierkorb");
+        let e = s.write("doc.txt", b"1", None).unwrap();
+        s.write("doc.txt", b"2", Some(&e.rev)).unwrap();
+        let rev = s.entry("doc.txt").unwrap().rev;
+        let trashed = s.trash("doc.txt", Some(&rev)).unwrap();
+        s.write("doc.txt", b"neu", None).unwrap();
+        assert!(s.versions("doc.txt").unwrap().is_empty(), "fremde Historie");
+        let restored = s.restore(trashed.id).unwrap();
+        assert_ne!(restored, "doc.txt");
+        assert_eq!(s.versions(&restored).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn move_parks_stale_versions_at_target_instead_of_deleting() {
+        let s = store("versionen-ziel");
+        for name in ["a.txt", "b.txt"] {
+            let e = s.write(name, b"1", None).unwrap();
+            s.write(name, b"2", Some(&e.rev)).unwrap();
+        }
+        std::fs::remove_file(s.files.join("b.txt")).unwrap(); // z. B. über Samba gelöscht
+        s.rename("a.txt", "b.txt", None).unwrap();
+        assert_eq!(s.versions("b.txt").unwrap().len(), 1);
+        let parked: i64 = s
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM versions WHERE path = ':orphan/b.txt'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(parked, 1);
+    }
+
+    #[test]
     fn rename_moves_ids_versions_and_hashes_with_folder() {
         let s = store("rename");
         s.create_folder("Alt").unwrap();
@@ -728,5 +895,79 @@ mod tests {
             s.rename("", "x", None).unwrap_err().kind(),
             io::ErrorKind::PermissionDenied
         );
+    }
+
+    #[test]
+    fn restore_version_makes_old_content_current_and_keeps_history() {
+        let s = store("vrestore");
+        let v1 = s.write("t.txt", b"eins", None).unwrap();
+        s.write("t.txt", b"zwei", Some(&v1.rev)).unwrap();
+        let old = s.versions("t.txt").unwrap()[0].id;
+
+        let e = s.restore_version(old).unwrap();
+        assert_eq!(std::fs::read(s.files.join("t.txt")).unwrap(), b"eins");
+        assert_eq!(
+            e.blake3.as_deref(),
+            Some(blake3::hash(b"eins").to_hex().as_str())
+        );
+        assert_eq!(e.id, v1.id);
+        // "zwei" ist jetzt Version, "eins" bleibt als Version erhalten
+        assert_eq!(s.versions("t.txt").unwrap().len(), 2);
+        assert_eq!(
+            s.restore_version(9999).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+    }
+
+    #[test]
+    fn search_ranks_exact_then_prefix_and_recent_sorts_by_time() {
+        let s = store("search");
+        s.create_folder("Ordner").unwrap();
+        s.write("Ordner/Alter Bericht.txt", b"x", None).unwrap();
+        s.write("bericht.txt", b"x", None).unwrap();
+        s.write("Berichte 2026.pdf", b"x", None).unwrap();
+        s.write("anderes.txt", b"x", None).unwrap();
+
+        let names: Vec<_> = s
+            .search("BERICHT", 10)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.path)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "bericht.txt",
+                "Berichte 2026.pdf",
+                "Ordner/Alter Bericht.txt"
+            ]
+        );
+        assert_eq!(s.search("bericht.txt", 10).unwrap()[0].path, "bericht.txt");
+        assert_eq!(s.search("bericht", 1).unwrap().len(), 1);
+        assert!(s.search("bericht", 10).unwrap().iter().all(|e| !e.is_dir));
+
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        s.write("neu.txt", b"x", None).unwrap();
+        let recent = s.recent(2).unwrap();
+        assert_eq!(recent.len(), 2);
+        assert_eq!(recent[0].path, "neu.txt");
+        assert!(!recent[0].id.is_empty());
+    }
+
+    #[test]
+    fn trash_and_restore_keep_ids() {
+        let s = store("trashids");
+        s.create_folder("Ordner").unwrap();
+        let f = s.write("Ordner/a.txt", b"x", None).unwrap();
+        let folder = s.entry("Ordner").unwrap().id;
+        let t = s.trash("Ordner", None).unwrap();
+        // in der Zwischenzeit belegt: Wiederherstellen als "Ordner (2)", ids trotzdem dieselben
+        s.create_folder("Ordner").unwrap();
+        assert_eq!(s.restore(t.id).unwrap(), "Ordner (2)");
+        assert_eq!(s.entry("Ordner (2)").unwrap().id, folder);
+        let back = s.entry("Ordner (2)/a.txt").unwrap();
+        assert_eq!(back.id, f.id);
+        assert_eq!(back.blake3, f.blake3);
+        assert_ne!(s.entry("Ordner").unwrap().id, folder);
     }
 }

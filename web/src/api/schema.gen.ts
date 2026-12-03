@@ -341,7 +341,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Suche nach Name (Teilstring, ohne Gross/Klein), später Volltext */
+        /**
+         * Dateien nach Name suchen (Teilstring, ohne Gross/Klein), später Volltext
+         * @description Rangfolge ganzer Name, dann Namensanfang, dann Teilstring, jeweils kürzerer Pfad zuerst. Leerer Suchbegriff → 400.
+         */
         get: {
             parameters: {
                 query: {
@@ -459,7 +462,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Wiederherstellen; belegter Name wird zu „Name (2)“ */
+        /**
+         * Wiederherstellen; belegter Name wird zu „Name (2)“
+         * @description ids (auch des Ordnerinhalts) und blake3 bleiben dieselben wie vor dem Löschen.
+         */
         post: {
             parameters: {
                 query?: never;

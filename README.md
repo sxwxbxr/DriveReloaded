@@ -33,6 +33,9 @@ Heute laufende Endpunkte (alle, auch die geplanten: [openapi.yaml](docs/api/open
 | `GET /api/trash` | Papierkorb |
 | `POST /api/trash/{id}/restore` | wiederherstellen, belegter Name wird zu `Name (2)` |
 | `GET /api/versions?path=` | frühere Fassungen einer Datei |
+| `POST /api/versions/{id}/restore` | Version wieder aktuell machen, die jetzige wird Version |
+| `GET /api/search?q=&limit=` | Dateien nach Name suchen |
+| `GET /api/recent?limit=` | zuletzt geänderte Dateien |
 
 Noch ohne Login: nur lokal oder im Tailnet starten.
 
