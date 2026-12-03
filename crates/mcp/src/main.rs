@@ -34,6 +34,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         api,
         policy,
         allowed_hosts: remote::allowed_hosts(config.public_host),
+        origin: config.origin,
     });
     let listener = tokio::net::TcpListener::bind(&bind).await?;
     tracing::info!(url = %config.api_url, scope = ?config.scope, "DriveReloaded-MCP hört auf http://{bind}/mcp");
