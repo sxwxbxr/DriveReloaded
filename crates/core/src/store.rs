@@ -65,6 +65,17 @@ pub fn is_precondition_failed(e: &io::Error) -> bool {
 }
 
 /// Prüft `if_match` gegen den aktuellen Stand von `abs`; fehlt die Datei, passt keine rev.
+/// Vertrauensgrenze: der Name ist ein einzelnes Segment, kein versteckter Pfad (Windows trennt auch mit \).
+pub fn check_entry_name(name: &str) -> io::Result<()> {
+    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', ':']) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "ungültiger Dateiname",
+        ));
+    }
+    Ok(())
+}
+
 fn check_rev(abs: &Path, if_match: Option<&str>) -> io::Result<()> {
     let Some(expected) = if_match else {
         return Ok(());
@@ -280,13 +291,7 @@ impl Store {
             .trim_end_matches('/')
             .rsplit_once('/')
             .unwrap_or(("", rel));
-        // Vertrauensgrenze: der Name ist ein einzelnes Segment, kein versteckter Pfad (Windows trennt auch mit \)
-        if name.is_empty() || name == "." || name == ".." || name.contains(['\\', ':']) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "ungültiger Dateiname",
-            ));
-        }
+        check_entry_name(name)?;
         let parent = fs::resolve(&self.files, parent_rel)?;
         let target = parent.join(name);
         if target.is_dir() {

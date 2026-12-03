@@ -2,6 +2,7 @@ mod admin;
 mod auth;
 mod oauth;
 mod passkey;
+mod sharing;
 mod stats;
 mod sysinfo;
 
@@ -124,6 +125,7 @@ fn router(state: Arc<AppState>, body_limit: usize) -> Router {
         .merge(auth::routes())
         .merge(admin::routes())
         .merge(oauth::protected_routes())
+        .merge(sharing::routes())
         // Alles oberhalb braucht eine Anmeldung, alles darunter nicht.
         // Innen zählt `stats` (sieht schon die Anmeldung), aussen prüft `auth::require`.
         .route_layer(middleware::from_fn_with_state(state.clone(), stats::record))
