@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { isApiError, type DriveEntry } from '../../api/types'
 import { useApi } from '../../app/ApiContext'
+import { errorMessage } from '../../shared/lib/errorMessage'
 import type { Section } from './sections'
 
 type LoadState =
@@ -28,11 +29,7 @@ export function useEntries(section: Section, scope: string, revision: number): L
       .load(api, scope)
       .then((entries) => current && setLoaded({ view, state: { status: 'ready', entries } }))
       .catch((error: unknown) => {
-        const message = isApiError(error, 'not_found')
-          ? 'Nicht gefunden'
-          : isApiError(error, 'maintenance')
-            ? 'Wartung, bitte später erneut versuchen'
-            : 'Laden fehlgeschlagen'
+        const message = isApiError(error, 'not_found') ? 'Nicht gefunden' : errorMessage(error, 'Laden fehlgeschlagen')
         if (current) setLoaded({ view, state: { status: 'error', message } })
       })
     return () => {
