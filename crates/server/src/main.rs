@@ -229,6 +229,7 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/api/sync/changes", get(sync_changes))
         .route("/api/recent", get(recent))
         .merge(auth::routes())
+        .merge(passkey::me_routes())
         .merge(admin::routes())
         .merge(oauth::protected_routes())
         .merge(sharing::routes())

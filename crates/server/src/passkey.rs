@@ -9,17 +9,18 @@ use std::time::{Duration, Instant};
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
-use axum::http::header;
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::routing::{get, patch, post};
+use axum::{Extension, Json, Router};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use webauthn_rs::prelude::*;
 
-use drivereloaded_core::accounts::{Accounts, SESSION_SECS, User};
+use drivereloaded_core::accounts::passkeys::{PasskeyInfo, passkey_name};
+use drivereloaded_core::accounts::{Accounts, Auth, SESSION_SECS, User, Via};
 
 use crate::auth::{me_body, not_in_maintenance, session_cookie, unauthorized};
 use crate::{ApiError, ApiResult, AppState, Shared};
@@ -35,6 +36,12 @@ pub enum Ceremony {
         reg: PasskeyRegistration,
         invite: String,
         user_id: Uuid,
+        name: String,
+    },
+    /// Weiterer Passkey für ein angemeldetes Konto.
+    AddPasskey {
+        reg: PasskeyRegistration,
+        user_id: String,
         name: String,
     },
 }
@@ -99,6 +106,146 @@ pub fn routes() -> Router<Arc<AppState>> {
         )
 }
 
+/// Eigene Passkeys; hinter `auth::require`, nur mit Web-Sitzung.
+pub fn me_routes() -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/api/me/passkeys", get(my_passkeys))
+        .route("/api/me/passkeys/register/start", post(add_start))
+        .route("/api/me/passkeys/register/finish", post(add_finish))
+        .route(
+            "/api/me/passkeys/{id}",
+            patch(rename_passkey).delete(delete_passkey),
+        )
+}
+
+async fn my_passkeys(
+    State(s): Shared,
+    Extension(auth): Extension<Auth>,
+) -> ApiResult<Json<Vec<PasskeyInfo>>> {
+    Ok(Json(s.accounts.passkeys_of(&auth.user.id)?))
+}
+
+#[derive(Deserialize)]
+struct AddStart {
+    name: Option<String>,
+}
+
+/// Wie lange nach der Anmeldung Passkeys hinzugefügt oder entfernt werden dürfen.
+const FRESH_SECS: i64 = 300;
+
+fn is_fresh(started: i64, now: i64) -> bool {
+    now - started <= FRESH_SECS
+}
+
+/// Ein erbeutetes Sitzungs-Cookie soll keinen eigenen Passkey anlegen oder fremde entfernen können.
+fn require_fresh_login(s: &AppState, auth: &Auth) -> ApiResult<()> {
+    let started = match &auth.via {
+        Via::Session { id } => s.accounts.session_started(id)?,
+        Via::Token { .. } => None,
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(io::Error::other)?
+        .as_secs() as i64;
+    match started {
+        Some(t) if is_fresh(t, now) => Ok(()),
+        _ => Err(crate::auth::error(
+            StatusCode::FORBIDDEN,
+            "reauth_required",
+            "Bitte zuerst neu mit dem Passkey anmelden",
+        )),
+    }
+}
+
+async fn add_start(
+    State(s): Shared,
+    Extension(auth): Extension<Auth>,
+    body: Option<Json<AddStart>>,
+) -> ApiResult<Json<Value>> {
+    require_fresh_login(&s, &auth)?;
+    let name = passkey_name(body.as_ref().and_then(|b| b.name.as_deref()))?;
+    let user_uuid = Uuid::parse_str(&auth.user.id).map_err(io::Error::other)?;
+    // Schon vorhandene nicht noch einmal auf demselben Gerät anlegen
+    let exclude = s
+        .accounts
+        .passkey_data_of(&auth.user.id)?
+        .iter()
+        .filter_map(|d| serde_json::from_str::<Passkey>(d).ok())
+        .map(|p| p.cred_id().clone())
+        .collect();
+    let (ccr, reg) = s
+        .webauthn
+        .start_passkey_registration(user_uuid, &auth.user.name, &auth.user.name, Some(exclude))
+        .map_err(|e| io::Error::other(e.to_string()))?;
+    let mut options = serde_json::to_value(&ccr.public_key).map_err(io::Error::other)?;
+    options["authenticatorSelection"]["residentKey"] = "required".into();
+    options["authenticatorSelection"]["requireResidentKey"] = true.into();
+    s.ceremonies.put(
+        ccr.public_key.challenge.to_vec(),
+        Ceremony::AddPasskey {
+            reg,
+            user_id: auth.user.id.clone(),
+            name,
+        },
+    )?;
+    Ok(Json(json!({ "options": options })))
+}
+
+async fn add_finish(
+    State(s): Shared,
+    Extension(auth): Extension<Auth>,
+    body: Result<Json<RegisterFinish>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<PasskeyInfo>)> {
+    let Json(b) = body?;
+    let Some(Ceremony::AddPasskey { reg, user_id, name }) =
+        s.ceremonies.take(&b.credential.response.client_data_json)
+    else {
+        return Err(unauthorized());
+    };
+    // Eine Challenge aus einer fremden Sitzung zählt nicht.
+    if user_id != auth.user.id {
+        return Err(unauthorized());
+    }
+    let passkey = s
+        .webauthn
+        .finish_passkey_registration(&b.credential, &reg)
+        .map_err(webauthn_failed)?;
+    let cred_id = URL_SAFE_NO_PAD.encode(passkey.cred_id());
+    let data = serde_json::to_string(&passkey).map_err(io::Error::other)?;
+    let info = s.accounts.add_passkey(&user_id, &cred_id, &data, &name)?;
+    Ok((StatusCode::CREATED, Json(info)))
+}
+
+#[derive(Deserialize)]
+struct Rename {
+    name: String,
+}
+
+async fn rename_passkey(
+    State(s): Shared,
+    Extension(auth): Extension<Auth>,
+    Path(id): Path<String>,
+    body: Result<Json<Rename>, JsonRejection>,
+) -> ApiResult<Json<PasskeyInfo>> {
+    let Json(b) = body?;
+    let name = passkey_name(Some(&b.name))?;
+    Ok(Json(s.accounts.rename_passkey(
+        &auth.user.id,
+        &id,
+        &name,
+    )?))
+}
+
+async fn delete_passkey(
+    State(s): Shared,
+    Extension(auth): Extension<Auth>,
+    Path(id): Path<String>,
+) -> ApiResult<StatusCode> {
+    require_fresh_login(&s, &auth)?;
+    s.accounts.delete_passkey(&auth.user.id, &id)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Erster Start ohne Konto: Admin-Einladung (24 h), die `main` ins Log schreibt; nur wer den Pi bedient, sieht sie.
 /// Liegt schon eine offene Admin-Einladung vor, steht ihr Link vom früheren Start im Journal; kein neuer bei jedem Neustart.
 pub fn bootstrap_admin(s: &AppState) -> io::Result<Option<String>> {
@@ -119,8 +266,8 @@ fn webauthn_failed(e: WebauthnError) -> ApiError {
     unauthorized()
 }
 
-fn signed_in(s: &AppState, user: &User) -> ApiResult<Response> {
-    let secret = s.accounts.create_session(&user.id, "web", None)?;
+fn signed_in(s: &AppState, user: &User, cred_id: &str) -> ApiResult<Response> {
+    let secret = s.accounts.create_passkey_session(&user.id, cred_id)?;
     Ok((
         [(header::SET_COOKIE, session_cookie(&secret, SESSION_SECS))],
         Json({
@@ -175,7 +322,7 @@ async fn login_finish(
         let data = serde_json::to_string(&passkey).map_err(io::Error::other)?;
         s.accounts.update_passkey(&cred_id, &data)?;
     }
-    signed_in(&s, &user)
+    signed_in(&s, &user, &cred_id)
 }
 
 async fn invite(State(s): Shared, Path(token): Path<String>) -> ApiResult<Json<Value>> {
@@ -258,7 +405,7 @@ async fn register_finish(
     let user = s
         .accounts
         .accept_invite(&token, &user_id.to_string(), &name, &cred_id, &data)?;
-    signed_in(&s, &user)
+    signed_in(&s, &user, &cred_id)
 }
 
 #[cfg(test)]
@@ -322,6 +469,112 @@ mod tests {
         }
         let (status, _) = call(&s, post_json("/api/auth/login/start", "")).await;
         assert_eq!(status, StatusCode::OK);
+    }
+
+    /// Konto wie nach einer Einladung (UUID als id, ein Passkey) und seine Sitzung als Cookie.
+    fn invited_user(s: &AppState, name: &str) -> String {
+        let (_, secret) = s.accounts.create_invite(None, None, false, 3600).unwrap();
+        let id = Uuid::new_v4().to_string();
+        s.accounts
+            .accept_invite(&secret, &id, name, &format!("{name}-k1"), "{}")
+            .unwrap();
+        let session = s.accounts.create_session(&id, "web", None).unwrap();
+        format!("{}={session}", crate::auth::COOKIE)
+    }
+
+    fn with_cookie(method: &str, uri: &str, cookie: &str, body: &str) -> Request<Body> {
+        Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::COOKIE, cookie)
+            .header(header::ORIGIN, "http://localhost:8080")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_owned()))
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn own_passkeys_list_rename_and_keep_the_last() {
+        let s = state("profil-passkeys");
+        let anna = invited_user(&s, "anna");
+        let bert = invited_user(&s, "bert");
+
+        let (status, body) = call(&s, with_cookie("GET", "/api/me/passkeys", &anna, "")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body[0]["id"], "anna-k1");
+        assert_eq!(body[0]["name"], "Passkey");
+
+        let rename = |c: &str, id: &str| {
+            with_cookie(
+                "PATCH",
+                &format!("/api/me/passkeys/{id}"),
+                c,
+                r#"{"name":"iPhone"}"#,
+            )
+        };
+        let (status, body) = call(&s, rename(&anna, "anna-k1")).await;
+        assert_eq!(
+            (status, body["name"].as_str()),
+            (StatusCode::OK, Some("iPhone"))
+        );
+        assert_eq!(
+            call(&s, rename(&bert, "anna-k1")).await.0,
+            StatusCode::NOT_FOUND
+        );
+
+        let (status, body) = call(
+            &s,
+            with_cookie("DELETE", "/api/me/passkeys/anna-k1", &anna, ""),
+        )
+        .await;
+        assert_eq!(
+            (status, body["error"]["code"].as_str()),
+            (StatusCode::CONFLICT, Some("conflict")),
+            "der letzte bleibt"
+        );
+
+        let (status, body) = call(
+            &s,
+            with_cookie(
+                "POST",
+                "/api/me/passkeys/register/start",
+                &anna,
+                r#"{"name":"Mac"}"#,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["options"]["user"]["name"], "anna");
+        assert_eq!(
+            body["options"]["authenticatorSelection"]["residentKey"],
+            "required"
+        );
+        // Ohne passende Challenge kein neuer Passkey
+        let finish = r#"{"credential":{"id":"x","rawId":"eA","type":"public-key","response":{"attestationObject":"eA","clientDataJSON":"eA"}}}"#;
+        let req = with_cookie("POST", "/api/me/passkeys/register/finish", &anna, finish);
+        assert_eq!(call(&s, req).await.0, StatusCode::UNAUTHORIZED);
+    }
+
+    #[test]
+    fn fresh_login_lasts_five_minutes() {
+        assert!(is_fresh(1000, 1000 + FRESH_SECS));
+        assert!(!is_fresh(1000, 1001 + FRESH_SECS));
+    }
+
+    #[tokio::test]
+    async fn passkeys_need_a_web_session() {
+        let s = state("profil-token");
+        invited_user(&s, "anna");
+        let user = s.accounts.passkey("anna-k1").unwrap().unwrap().0;
+        let (_, token) = s
+            .accounts
+            .create_token(&user.id, "ki", "write", "mcp")
+            .unwrap();
+        let req = Request::get("/api/me/passkeys")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(call(&s, req).await.0, StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]

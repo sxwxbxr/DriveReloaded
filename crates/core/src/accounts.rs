@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 use crate::store::now;
 
 pub mod oauth;
+pub mod passkeys;
 pub mod sharing;
 
 pub const SESSION_SECS: i64 = 30 * 24 * 3600;
@@ -266,6 +267,16 @@ impl Accounts {
                  ALTER TABLE tokens ADD COLUMN client_id TEXT;
                  ALTER TABLE tokens ADD COLUMN refresh_hash BLOB;
                  ALTER TABLE tokens ADD COLUMN prev_refresh_hash BLOB;
+                 COMMIT;",
+            )
+            .map_err(db_err)?;
+        }
+        // Passkeys tragen einen Namen (alte heissen `Passkey`), Sitzungen den Passkey, mit dem sie angemeldet wurden.
+        if conn.prepare("SELECT name FROM passkeys LIMIT 0").is_err() {
+            conn.execute_batch(
+                "BEGIN;
+                 ALTER TABLE passkeys ADD COLUMN name TEXT;
+                 ALTER TABLE sessions ADD COLUMN cred_id TEXT;
                  COMMIT;",
             )
             .map_err(db_err)?;
