@@ -31,12 +31,13 @@ export function ErrorCards() {
 
   return (
     <>
-      <Card title="Fehlerquote" aside={toggle} wide>
+      <Card title="Fehlerquote" aside={toggle} wide busy={loaded.status === 'loading'}>
         {loaded.status === 'error' && <p role="alert">Fehlerquoten nicht verfügbar</p>}
         {data && <ErrorTable areas={data.areas} />}
       </Card>
-      <Card title="Sonstige Fehler" wide>
-        {data && (
+      <Card title="Sonstige Fehler" wide busy={loaded.status === 'loading'}>
+        {data?.recent.length === 0 && <p className={styles.muted}>Keine Fehler</p>}
+        {data && data.recent.length > 0 && (
           <ul className={styles.log}>
             {data.recent.map((error) => (
               <li key={`${error.at}-${error.code}`}>

@@ -1,0 +1,402 @@
+//! Admin-Bereich. Wer hier ankommt, ist schon als Admin mit Web-Sitzung geprüft (`auth::require`).
+
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+use axum::extract::rejection::JsonRejection;
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::routing::{delete, get, post, put};
+use axum::{Extension, Json, Router};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use drivereloaded_core::accounts::sharing::AdminLibrary;
+use drivereloaded_core::accounts::{Auth, Invite};
+
+use crate::{ApiResult, AppState, Shared, stats, sysinfo};
+
+pub fn routes() -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/api/admin/invites", get(invites).post(create_invite))
+        .route("/api/admin/invites/{id}", delete(revoke_invite))
+        .route("/api/admin/status", get(status))
+        .route("/api/admin/errors", get(errors))
+        .route("/api/admin/actions/{action}", post(action))
+        .route("/api/admin/users", get(users))
+        .route("/api/admin/libraries", get(libraries).post(create_library))
+        .route(
+            "/api/admin/libraries/{id}/members/{user}",
+            put(set_member).delete(remove_member),
+        )
+}
+
+async fn users(State(s): Shared) -> ApiResult<Json<Value>> {
+    let users: Vec<Value> = s
+        .accounts
+        .users()?
+        .into_iter()
+        .map(|(id, name)| json!({ "id": id, "name": name }))
+        .collect();
+    Ok(Json(users.into()))
+}
+
+async fn libraries(State(s): Shared) -> ApiResult<Json<Vec<AdminLibrary>>> {
+    Ok(Json(s.accounts.all_libraries()?))
+}
+
+#[derive(Deserialize)]
+struct NewLibrary {
+    name: String,
+}
+
+async fn create_library(
+    State(s): Shared,
+    Extension(auth): Extension<Auth>,
+    body: Result<Json<NewLibrary>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<AdminLibrary>)> {
+    let Json(b) = body?;
+    let lib = s.accounts.create_library(&b.name, &auth.user.id)?;
+    Ok((StatusCode::CREATED, Json(lib)))
+}
+
+#[derive(Deserialize)]
+struct Permission {
+    permission: String,
+}
+
+async fn set_member(
+    State(s): Shared,
+    Path((id, user)): Path<(String, String)>,
+    body: Result<Json<Permission>, JsonRejection>,
+) -> ApiResult<StatusCode> {
+    let Json(b) = body?;
+    s.accounts.set_library_member(&id, &user, &b.permission)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn remove_member(
+    State(s): Shared,
+    Path((id, user)): Path<(String, String)>,
+) -> ApiResult<StatusCode> {
+    s.accounts.remove_library_member(&id, &user)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn invites(State(s): Shared) -> ApiResult<Json<Vec<Invite>>> {
+    Ok(Json(s.accounts.invites()?))
+}
+
+#[derive(Deserialize)]
+struct NewInvite {
+    name: Option<String>,
+    quota_bytes: Option<i64>,
+    valid_hours: i64,
+}
+
+async fn create_invite(
+    State(s): Shared,
+    body: Result<Json<NewInvite>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let Json(b) = body?;
+    if !(1..=720).contains(&b.valid_hours) || b.quota_bytes.is_some_and(|q| q < 0) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "valid_hours 1 bis 720, quota_bytes nicht negativ",
+        )
+        .into());
+    }
+    let (invite, secret) = s.accounts.create_invite(
+        b.name.as_deref(),
+        b.quota_bytes,
+        false,
+        b.valid_hours * 3600,
+    )?;
+    let mut body = serde_json::to_value(invite).map_err(std::io::Error::other)?;
+    body["url"] = format!("{}/einladung/{secret}", s.origin).into();
+    Ok((StatusCode::CREATED, Json(body)))
+}
+
+async fn revoke_invite(State(s): Shared, Path(id): Path<String>) -> ApiResult<StatusCode> {
+    s.accounts.revoke_invite(&id)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn status(State(s): Shared) -> Json<Value> {
+    let disk_dir = s.data_dir.clone();
+    let smart_file = std::env::var_os("DR_SMART_JSON").map(std::path::PathBuf::from);
+    // df blockiert kurz; nicht auf dem Async-Thread.
+    let (usage, smart) = tokio::task::spawn_blocking(move || {
+        (
+            sysinfo::disk_usage(&disk_dir),
+            sysinfo::smart(smart_file.as_deref()),
+        )
+    })
+    .await
+    .unwrap_or((None, json!({ "smart_ok": false })));
+    let (total, used) = usage.unwrap_or((0, 0));
+    let mut disk = smart;
+    disk["total_bytes"] = total.into();
+    disk["used_bytes"] = used.into();
+    Json(json!({
+        "uptime_secs": s.started.elapsed().as_secs(),
+        "maintenance": s.maintenance.load(Ordering::Relaxed),
+        // shortcut: Backup und Erreichbarkeitsverlauf gibt es noch nicht; kommt mit dem Backup-Dienst und Health-Proben
+        "backup": { "result": "never", "last_run_at": null, "duration_secs": null, "target": null, "message": null },
+        "disk": disk,
+        "system": sysinfo::system().await,
+    }))
+}
+
+#[derive(Deserialize)]
+struct Window {
+    window: Option<String>,
+}
+
+async fn errors(State(s): Shared, Query(q): Query<Window>) -> ApiResult<Json<Value>> {
+    let window = q.window.unwrap_or_else(|| "24h".into());
+    let hours = match window.as_str() {
+        "24h" => 24,
+        "7d" => 7 * 24,
+        _ => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "window: 24h oder 7d",
+            )
+            .into());
+        }
+    };
+    let (areas, recent) = s.stats.report(stats::now(), hours);
+    Ok(Json(
+        json!({ "window": window, "areas": areas, "recent": recent }),
+    ))
+}
+
+async fn action(State(s): Shared, Path(action): Path<String>) -> ApiResult<StatusCode> {
+    match action.as_str() {
+        "maintenance_on" | "maintenance_off" => {
+            // shortcut: Wartungsmodus nur im Speicher, ein Neustart hebt ihn auf; in meta/ ablegen, sobald er länger dauern soll
+            s.maintenance
+                .store(action == "maintenance_on", Ordering::Relaxed);
+            tracing::warn!("Wartungsmodus: {action}");
+            Ok(StatusCode::ACCEPTED)
+        }
+        "restart_service" => {
+            tracing::warn!("Neustart über Admin-Seite");
+            // Antwort zuerst ausliefern; systemd (Restart=on-failure) startet den Dienst neu.
+            // shortcut: hängt an Restart=on-failure der Unit und meldet sich als Fehler; mit systemctl-Recht sauber neu starten
+            tokio::spawn(async {
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                std::process::exit(1);
+            });
+            Ok(StatusCode::ACCEPTED)
+        }
+        "smart_short_test" | "empty_trash_older" | "backup_start" => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "noch nicht umgesetzt",
+        )
+        .into()),
+        _ => Err(std::io::Error::new(std::io::ErrorKind::NotFound, "unbekannte Aktion").into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::auth::test_login;
+    use crate::tests::{call, state};
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode, header};
+
+    fn create(cookie: &str, body: &str) -> Request<Body> {
+        Request::post("/api/admin/invites")
+            .header(header::COOKIE, cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_owned()))
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn admin_manages_libraries_and_members_see_them() {
+        let s = state("admin-bibliotheken");
+        let admin = test_login(&s, "seya", true);
+        let gast = test_login(&s, "gast", false);
+        let req = |method: &str, uri: &str, cookie: &str, body: &str| {
+            Request::builder()
+                .method(method)
+                .uri(uri)
+                .header(header::COOKIE, cookie)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_owned()))
+                .unwrap()
+        };
+
+        let (st, users) = call(&s, req("GET", "/api/admin/users", &admin, "")).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(users[0]["name"], "gast");
+
+        let (st, lib) = call(
+            &s,
+            req(
+                "POST",
+                "/api/admin/libraries",
+                &admin,
+                r#"{"name":"Familie"}"#,
+            ),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED);
+        assert_eq!(lib["members"][0]["user"], "seya");
+        let id = lib["id"].as_str().unwrap();
+        let (st, _) = call(
+            &s,
+            req(
+                "POST",
+                "/api/admin/libraries",
+                &admin,
+                r#"{"name":"familie"}"#,
+            ),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT);
+
+        let member = format!("/api/admin/libraries/{id}/members/gast");
+        let (st, _) = call(&s, req("PUT", &member, &admin, r#"{"permission":"read"}"#)).await;
+        assert_eq!(st, StatusCode::NO_CONTENT);
+        let (_, mine) = call(&s, req("GET", "/api/libraries", &gast, "")).await;
+        assert_eq!(
+            (mine[0]["path"].as_str(), mine[0]["permission"].as_str()),
+            (Some("@Familie"), Some("read"))
+        );
+
+        let (st, _) = call(&s, req("PUT", &member, &gast, r#"{"permission":"write"}"#)).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "nur Admins");
+        let (st, _) = call(&s, req("DELETE", &member, &admin, "")).await;
+        assert_eq!(st, StatusCode::NO_CONTENT);
+        let (_, mine) = call(&s, req("GET", "/api/libraries", &gast, "")).await;
+        assert_eq!(mine, serde_json::json!([]));
+    }
+
+    #[tokio::test]
+    async fn admin_creates_lists_and_revokes_invite() {
+        let s = state("admin-invites");
+        let cookie = test_login(&s, "seya", true);
+        let (status, invite) =
+            call(&s, create(&cookie, r#"{"name":"anna","valid_hours":48}"#)).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let url = invite["url"].as_str().unwrap();
+        assert!(url.starts_with("http://localhost:8080/einladung/"), "{url}");
+
+        let req = Request::get("/api/admin/invites")
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap();
+        let (_, list) = call(&s, req).await;
+        assert_eq!(list[0]["name"], "anna");
+        assert!(list[0].get("url").is_none(), "Link nur einmal");
+
+        let id = invite["id"].as_str().unwrap();
+        let req = Request::delete(format!("/api/admin/invites/{id}"))
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(call(&s, req).await.0, StatusCode::NO_CONTENT);
+        let (status, _) = call(&s, create(&cookie, r#"{"valid_hours":0}"#)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn non_admin_and_tokens_get_403() {
+        let s = state("admin-403");
+        let gast = test_login(&s, "gast", false);
+        let (status, body) = call(&s, create(&gast, r#"{"valid_hours":1}"#)).await;
+        assert_eq!(
+            (status, body["error"]["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("forbidden"))
+        );
+
+        let seya = s.accounts.create_user("seya", true, None).unwrap();
+        let (_, token) = s
+            .accounts
+            .create_token(&seya.id, "Gemini", "write", "mcp")
+            .unwrap();
+        let req = Request::get("/api/admin/invites")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            call(&s, req).await.0,
+            StatusCode::FORBIDDEN,
+            "Admin-Token reicht nicht"
+        );
+    }
+
+    #[tokio::test]
+    async fn maintenance_locks_out_everyone_but_admins() {
+        let s = state("wartung");
+        let admin = test_login(&s, "seya", true);
+        let gast = test_login(&s, "gast", false);
+        let me = |c: &str| {
+            Request::get("/api/me")
+                .header(header::COOKIE, c)
+                .body(Body::empty())
+                .unwrap()
+        };
+        let req = Request::post("/api/admin/actions/maintenance_on")
+            .header(header::COOKIE, &admin)
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(call(&s, req).await.0, StatusCode::ACCEPTED);
+
+        let (status, body) = call(&s, me(&gast)).await;
+        assert_eq!(
+            (status, body["error"]["code"].as_str()),
+            (StatusCode::SERVICE_UNAVAILABLE, Some("maintenance"))
+        );
+        assert_eq!(call(&s, me(&admin)).await.0, StatusCode::OK);
+        let health = Request::get("/api/health").body(Body::empty()).unwrap();
+        assert_eq!(call(&s, health).await.1["status"], "maintenance");
+
+        let req = Request::get("/api/admin/status")
+            .header(header::COOKIE, &admin)
+            .body(Body::empty())
+            .unwrap();
+        let (status, body) = call(&s, req).await;
+        assert_eq!(
+            (status, body["maintenance"].as_bool()),
+            (StatusCode::OK, Some(true))
+        );
+        assert!(
+            body["disk"]["smart_ok"].is_boolean() && body["system"]["ram_total_bytes"].is_u64()
+        );
+
+        let req = Request::post("/api/admin/actions/gibtsnicht")
+            .header(header::COOKIE, &admin)
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(call(&s, req).await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn errors_count_own_requests_by_area() {
+        let s = state("admin-fehler");
+        let admin = test_login(&s, "seya", true);
+        let get = |uri: &str| {
+            Request::get(uri)
+                .header(header::COOKIE, &admin)
+                .body(Body::empty())
+                .unwrap()
+        };
+        call(&s, get("/api/me")).await;
+        let (status, body) = call(&s, get("/api/admin/errors?window=7d")).await;
+        assert_eq!(
+            (status, body["window"].as_str()),
+            (StatusCode::OK, Some("7d"))
+        );
+        assert_eq!(body["areas"][0]["area"], "web");
+        assert!(body["areas"][0]["requests"].as_u64().unwrap() >= 1);
+        assert_eq!(
+            call(&s, get("/api/admin/errors?window=1h")).await.0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+}

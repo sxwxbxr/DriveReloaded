@@ -6,6 +6,7 @@ export interface EntryCommands {
   open: (entry: DriveEntry) => void
   download: (entry: DriveEntry) => void
   rename: (entry: DriveEntry) => void
+  share: (entry: DriveEntry) => void
   trash: (entry: DriveEntry) => void
   restore: (entry: DriveEntry) => void
 }
@@ -18,9 +19,15 @@ export function entryMenu(section: Section, entry: DriveEntry, commands: EntryCo
   const items: MenuItem[] = []
   if (entry.isDir && browse) items.push({ label: 'Öffnen', icon: 'folder', onSelect: () => commands.open(entry) })
   if (!entry.isDir) items.push({ label: 'Herunterladen', icon: 'download', onSelect: () => commands.download(entry) })
+  if (edit && isOwn(entry)) items.push({ label: 'Teilen', icon: 'shared', onSelect: () => commands.share(entry) })
   if (edit) {
     items.push({ label: 'Umbenennen', icon: 'edit', onSelect: () => commands.rename(entry) })
     items.push('separator', { label: 'In den Papierkorb', icon: 'trash', onSelect: () => commands.trash(entry) })
   }
   return items
+}
+
+/** Teilen geht nur mit Eigenem: nicht im Tresor, nicht in Bibliotheken (`@…`) oder fremden Freigaben (`~…`). */
+function isOwn(entry: DriveEntry): boolean {
+  return !entry.vault && !/^[@~]/.test(entry.path)
 }

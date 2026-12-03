@@ -1,4 +1,4 @@
-import type { AuthApi, InviteInfo } from '../AuthApi'
+import type { AuthApi, ConsentRequest, InviteInfo } from '../AuthApi'
 import type { components, paths } from '../schema.gen'
 import type { Account, ApiToken, NewToken } from '../types'
 import { ApiError } from '../types'
@@ -26,6 +26,11 @@ export class HttpAuthApi implements AuthApi {
   async invite(token: string): Promise<InviteInfo> {
     const wire = await requestJson<WireInvite>('GET', apiUrl(`/invites/${encodeURIComponent(token)}`))
     return { name: wire.name, expiresAt: wire.expires_at }
+  }
+
+  async consent(request: ConsentRequest, approve: boolean): Promise<string> {
+    const { redirect } = await requestJson<{ redirect: string }>('POST', apiUrl('/oauth/consent'), { ...request, approve })
+    return redirect
   }
 
   async acceptInvite(token: string, name: string): Promise<Account> {
@@ -59,6 +64,7 @@ function toToken(wire: WireToken): ApiToken {
     scope: wire.scope,
     createdAt: wire.created_at,
     lastUsedAt: wire.last_used_at ?? null,
+    expiresAt: wire.expires_at ?? null,
   }
 }
 
