@@ -1,0 +1,38 @@
+name: sync-app
+
+# Baut und prüft den Sync-Client auf den Zielsystemen; die Linux-CI deckt
+# den plattformabhängigen Teil (Schlüsselbund, Ordner) nicht ab.
+on:
+  push:
+    branches: [main]
+    paths: ['crates/sync-*/**', 'crates/protocol/**', 'Cargo.lock', '.github/workflows/sync-app.yml']
+  pull_request:
+    paths: ['crates/sync-*/**', 'crates/protocol/**', 'Cargo.lock', '.github/workflows/sync-app.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy -p drivereloaded-sync-core -p drivereloaded-sync-http -p drivereloaded-sync-agent -p drivereloaded-sync-app --all-targets -- -D warnings
+      - run: cargo test -p drivereloaded-sync-core -p drivereloaded-sync-http -p drivereloaded-sync-agent -p drivereloaded-sync-app
+      - run: cargo build --release -p drivereloaded-sync-app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drivereloaded-sync-${{ runner.os }}
+          path: |
+            target/release/drivereloaded-sync-app
+            target/release/drivereloaded-sync-app.exe
+          if-no-files-found: error
