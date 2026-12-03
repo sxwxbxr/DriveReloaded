@@ -61,6 +61,11 @@ impl HttpDriveApi {
             Ok(ErrorBody { error }) => {
                 ApiError::new(ErrorKind::from_code(&error.code), error.message)
             }
+            // Ohne Fehlerkörper nach Vertrag kennt der Server den Endpunkt nicht.
+            Err(_) if matches!(status.as_u16(), 404 | 405) => {
+                // Status mitgeben: eine falsche DR_API_URL sieht genauso aus.
+                ApiError::new(ErrorKind::NotAvailable, format!("HTTP {status}"))
+            }
             Err(_) => ApiError::new(ErrorKind::Internal, format!("HTTP {status}")),
         })
     }

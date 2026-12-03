@@ -132,7 +132,7 @@ async fn maps_error_codes() {
     // Endpunkt fehlt (noch): kein Fehlerkörper nach Vertrag
     assert_eq!(
         api.versions("a").await.unwrap_err().kind,
-        ErrorKind::Internal
+        ErrorKind::NotAvailable
     );
 }
 

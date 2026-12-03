@@ -65,8 +65,14 @@ export class MockDriveApi implements DriveApi {
     return this.respond(() => [...this.trash.values()].map((r) => r.entry).sort((a, b) => b.deletedAt - a.deletedAt))
   }
 
+  /** Wird von `MockAuthApi` umgeschaltet; abgemeldet antwortet `me` wie der Server mit `unauthorized`. */
+  signedIn = true
+
   me() {
-    return this.respond(() => ({ ...ACCOUNT_FIXTURE }))
+    return this.respond(() => {
+      if (!this.signedIn) throw new ApiError('unauthorized', 'Nicht angemeldet')
+      return { ...ACCOUNT_FIXTURE }
+    })
   }
 
   listLibraries() {
