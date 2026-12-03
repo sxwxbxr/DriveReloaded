@@ -358,9 +358,11 @@ impl Store {
     /// Legt einen Ordner an; existiert der Pfad schon → `AlreadyExists`.
     pub fn create_folder(&self, rel: &str) -> io::Result<fs::Entry> {
         let target = self.new_target(rel)?;
+        // unter der Sperre: sonst könnte ein gleichzeitiges rename den neuen, leeren Ordner ersetzen
+        let db = self.lock()?;
         std::fs::create_dir(&target)?;
         let mut e = self.entry_at(&target)?;
-        fill(&*self.lock()?, &mut e)?;
+        fill(&db, &mut e)?;
         Ok(e)
     }
 
@@ -410,8 +412,13 @@ impl Store {
         })();
         if let Err(e) = moved {
             // Platte und Datenbank sollen zusammenpassen: Verschiebung zurücknehmen
-            let _ = std::fs::rename(&dst, &src);
-            return Err(db_err(e));
+            return Err(match std::fs::rename(&dst, &src) {
+                Ok(()) => db_err(e),
+                // beides im Fehler, damit der Server es protokolliert: Platte und DB passen jetzt nicht zusammen
+                Err(back) => io::Error::other(format!(
+                    "DB-Fehler beim Verschieben ({e}), Zurücknehmen gescheitert ({back}): {to_path} prüfen"
+                )),
+            });
         }
         let mut e = self.entry_at(&dst)?;
         fill(&db, &mut e)?;
