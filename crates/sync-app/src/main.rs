@@ -7,6 +7,7 @@
 #![cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 
 mod config;
+mod logging;
 mod settings_page;
 #[cfg(any(windows, target_os = "macos"))]
 mod settings_window;
@@ -26,7 +27,6 @@ use drivereloaded_sync_http::HttpRemote;
 type AppResult<T> = Result<T, Box<dyn Error>>;
 
 fn main() -> ExitCode {
-    tracing_subscriber::fmt().init();
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -38,7 +38,10 @@ fn main() -> ExitCode {
 
 #[cfg(any(windows, target_os = "macos"))]
 fn run() -> AppResult<()> {
-    tray::run(AppDir::locate()?)
+    let dir = AppDir::locate()?;
+    logging::init(&dir.log_file())?;
+    tracing::info!(version = env!("CARGO_PKG_VERSION"), "DriveReloaded startet");
+    tray::run(dir)
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
@@ -66,7 +69,8 @@ fn start_agent(
     config: &Config,
     on_status: impl FnMut(Status) + Send + 'static,
 ) -> AppResult<AgentHandle> {
-    let token = token::load(&config.server_url)?;
+    let token = token::load(&config.server_url)
+        .map_err(|_| "Kein Geräte-Token gespeichert. Bitte in den Einstellungen eintragen.")?;
     let engine = SyncEngine::new(
         config.sync_root.clone(),
         app.trash_dir(),
