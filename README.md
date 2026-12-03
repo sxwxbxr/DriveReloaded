@@ -5,6 +5,8 @@ Eigene Google-Drive-Alternative auf einem Raspberry Pi 5, selbst gebaut (keine f
 - Plan: Claude Doc „DriveReloaded: Umsetzungsplan“ (wird gerade an die Eigenentwicklung angepasst)
 - Ist-Zustand des Pi: [docs/inventar-pi.md](docs/inventar-pi.md)
 - Phase-0-Änderungen am Pi: [scripts/phase0-pi.sh](scripts/phase0-pi.sh)
+- Mitarbeiten, Aufbau, Code-Regeln: [CONTRIBUTING.md](CONTRIBUTING.md)
+- API-Vertrag für alle Clients: [docs/api/openapi.yaml](docs/api/openapi.yaml)
 
 ## Server starten
 
@@ -12,7 +14,21 @@ Eigene Google-Drive-Alternative auf einem Raspberry Pi 5, selbst gebaut (keine f
 cargo run -p drivereloaded-server
 ```
 
-Umgebungsvariablen: `DR_DATA_DIR` (Standard `data`), `DR_BIND` (Standard `127.0.0.1:8080`). Endpunkte bisher: `GET /api/health`, `GET /api/files?path=<relativer Pfad>`.
+Umgebungsvariablen: `DR_DATA_DIR` (Standard `data`), `DR_BIND` (Standard `127.0.0.1:8080`). Unter `DR_DATA_DIR` liegen `files/` (die Nutzerdateien als normale Dateien) und `meta/` (Papierkorb, Versionen, SQLite).
+
+Heute laufende Endpunkte (alle, auch die geplanten: [openapi.yaml](docs/api/openapi.yaml)):
+
+| Endpunkt | Zweck |
+|---|---|
+| `GET /api/health` | Status, Version, Laufzeit |
+| `GET /api/files?path=` | Ordnerinhalt |
+| `PUT /api/files?path=` | Datei schreiben, alte Fassung wird Version (bis 100 MB) |
+| `DELETE /api/files?path=` | in den Papierkorb, nie endgültig |
+| `GET /api/trash` | Papierkorb |
+| `POST /api/trash/{id}/restore` | wiederherstellen, belegter Name wird zu `Name (2)` |
+| `GET /api/versions?path=` | frühere Fassungen einer Datei |
+
+Noch ohne Login: nur lokal oder im Tailnet starten.
 
 Grundregel: Die Mediendaten unter `/mnt/media` werden nie formatiert oder verschoben. DriveReloaded bekommt einen eigenen Unterordner.
 
