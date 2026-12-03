@@ -49,6 +49,8 @@ async fn main() -> io::Result<()> {
         );
         "http://localhost:8080".into()
     });
+    // Browser schicken Origin ohne `/` am Ende; sonst scheitert jeder Schreibzugriff mit 403.
+    let origin = origin.trim_end_matches('/').to_owned();
 
     let state = Arc::new(AppState {
         store: Store::open(&data_dir)?,
