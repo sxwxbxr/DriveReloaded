@@ -10,7 +10,7 @@ use cloud_filter::root::SyncRootId;
 use drivereloaded_sync_cfapi::{CloudPlaceholders, connect, register};
 use drivereloaded_sync_core::placeholder::Placeholders;
 use drivereloaded_sync_core::testing::FakeRemote;
-use drivereloaded_sync_core::{Remote, RemoteChange, RemoteFile};
+use drivereloaded_sync_core::{Remote, RemoteChange, RemoteFile, StateDb, SyncEngine, SyncOptions};
 
 const RECALL_ON_DATA_ACCESS: u32 = 0x0040_0000;
 
@@ -70,4 +70,37 @@ fn placeholder_is_filled_on_first_read_and_only_with_the_expected_version() {
         .unwrap();
     remote.put("b.txt", b"neu");
     assert!(fs::read(&b).is_err());
+}
+
+#[test]
+fn unknown_placeholder_at_target_is_never_overwritten() {
+    let base = std::env::var_os("DR_TEST_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
+    let temp = tempfile::tempdir_in(base).unwrap();
+    let root = temp.path().join("Drive");
+    fs::create_dir(&root).unwrap();
+    let remote = Arc::new(FakeRemote::new());
+    remote.put("c.txt", b"fremd");
+    let foreign = server_file(&remote, "c.txt");
+    remote.put("c.txt", b"Server");
+
+    let _unregister = Unregister(register(&root, "Test2").unwrap());
+    let _connection = connect(&root, remote.clone(), temp.path().join("abruf")).unwrap();
+    // Ein Platzhalter, den der Client nicht kennt und dessen Inhalt nicht abrufbar ist.
+    let c = root.join("c.txt");
+    CloudPlaceholders.create(&c, &foreign).unwrap();
+
+    let mut engine = SyncEngine::new(
+        root.clone(),
+        temp.path().join("Papierkorb"),
+        StateDb::open_in_memory().unwrap(),
+        remote.clone(),
+        SyncOptions::new("PC"),
+    );
+    engine.use_placeholders(Box::new(CloudPlaceholders));
+    let report = engine.sync().unwrap();
+
+    assert_eq!(report.failed.len(), 1, "{report:?}");
+    let meta = fs::symlink_metadata(&c).unwrap();
+    assert_eq!(meta.len(), 5, "fremder Platzhalter unverändert");
+    assert_ne!(meta.file_attributes() & RECALL_ON_DATA_ACCESS, 0);
 }
