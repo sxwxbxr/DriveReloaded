@@ -1,7 +1,7 @@
 import { joinPath, parentOf } from '../../shared/lib/paths'
 import type { DriveApi } from '../DriveApi'
 import type { components } from '../schema.gen'
-import { ApiError, type Account, type DriveEntry, type EntryId, type TokenScope, type TrashedEntry, type UploadProgress } from '../types'
+import { ApiError, type Account, type DriveEntry, type EntryId, type OutgoingShare, type TokenScope, type TrashedEntry, type UploadProgress } from '../types'
 import { apiUrl, errorFromBody, requestJson } from './request'
 
 type WireEntry = components['schemas']['Entry']
@@ -10,6 +10,8 @@ type WireSharedEntry = components['schemas']['SharedEntry']
 /** Bibliothek und Tresor haben dieselbe Form: ein benannter Bereich mit eigenem Pfad. */
 type WireArea = Pick<components['schemas']['Library'], 'id' | 'name' | 'path'>
 type WireMe = components['schemas']['Me']
+// shortcut: Form aus Vertrag #77 von Hand, bis er gemergt ist; danach aus schema.gen.
+type WireShare = { id: string; path: string; user: string; permission: TokenScope; created_at: number }
 
 /** Spricht mit dem Rust-Server nach `docs/api/openapi.yaml`. */
 export class HttpDriveApi implements DriveApi {
@@ -49,6 +51,20 @@ export class HttpDriveApi implements DriveApi {
   async share(entry: DriveEntry, user: string, permission: TokenScope) {
     const { id } = await requestJson<{ id: string }>('POST', apiUrl('/shares'), { path: entry.path, user, permission })
     return id
+  }
+
+  async listShares(): Promise<OutgoingShare[]> {
+    return (await requestJson<WireShare[]>('GET', apiUrl('/shares'))).map((wire) => ({
+      id: wire.id,
+      path: wire.path,
+      userName: wire.user,
+      permission: wire.permission,
+      createdAt: wire.created_at,
+    }))
+  }
+
+  async endShare(id: string) {
+    await requestJson('DELETE', apiUrl(`/shares/${encodeURIComponent(id)}`))
   }
 
   async createFolder(parentPath: string, name: string) {
