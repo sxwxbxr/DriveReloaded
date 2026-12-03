@@ -24,6 +24,19 @@ describe('Dialog', () => {
     expect(screen.getByRole('button', { name: 'OK' })).toHaveFocus()
   })
 
+  it('wraps focus past elements made focusable with tabindex', async () => {
+    render(
+      <Dialog title="Frage" onClose={vi.fn()}>
+        <Button>OK</Button>
+        <div tabIndex={0}>Liste</div>
+      </Dialog>,
+    )
+    await userEvent.tab()
+    expect(screen.getByText('Liste')).toHaveFocus()
+    await userEvent.tab()
+    expect(screen.getByRole('button', { name: 'OK' })).toHaveFocus()
+  })
+
   it('closes on Escape', async () => {
     const onClose = vi.fn()
     render(<Dialog title="Frage" onClose={onClose}><Button>OK</Button></Dialog>)
