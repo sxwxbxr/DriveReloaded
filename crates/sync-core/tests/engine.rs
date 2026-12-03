@@ -267,3 +267,42 @@ fn a_full_listing_keeps_synced_files_the_server_has_not_hashed() {
     assert!(report.deleted_local.is_empty());
     assert_eq!(laptop.read("samba.txt").as_deref(), Some(&b"x"[..]));
 }
+
+/// Steht für den Plattform-Client: schreibt den Inhalt sofort, zählt aber,
+/// dass der Kern einen Platzhalter statt eines Downloads verlangt hat.
+struct CountingPlaceholders {
+    remote: Arc<FakeRemote>,
+    created: Arc<std::sync::Mutex<Vec<drivereloaded_sync_core::SyncPath>>>,
+}
+
+impl drivereloaded_sync_core::placeholder::Placeholders for CountingPlaceholders {
+    fn create(
+        &self,
+        target: &std::path::Path,
+        file: &drivereloaded_sync_core::RemoteFile,
+    ) -> std::io::Result<()> {
+        self.created.lock().unwrap().push(file.path.clone());
+        std::fs::write(target, &self.remote.contents()[&file.path])
+    }
+}
+
+#[test]
+fn placeholder_mode_creates_placeholders_instead_of_downloading() {
+    let (remote, mut laptop, mut desktop) = setup();
+    laptop.write("Ordner/a.txt", b"vom Laptop");
+    laptop.sync().unwrap();
+    let created = Arc::new(std::sync::Mutex::new(Vec::new()));
+    desktop
+        .engine
+        .use_placeholders(Box::new(CountingPlaceholders {
+            remote: Arc::clone(&remote),
+            created: Arc::clone(&created),
+        }));
+
+    let report = desktop.sync().unwrap();
+
+    assert_eq!(report.downloaded, vec![path("Ordner/a.txt")]);
+    assert_eq!(*created.lock().unwrap(), vec![path("Ordner/a.txt")]);
+    let again = desktop.sync().unwrap();
+    assert!(again.uploaded.is_empty() && again.downloaded.is_empty());
+}

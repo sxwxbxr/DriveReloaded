@@ -13,6 +13,7 @@ use crate::hash::ContentHash;
 use crate::ignore::TEMP_PREFIX;
 use crate::local_fs::checked_target;
 use crate::path::SyncPath;
+use crate::placeholder::Placeholders;
 use crate::plan::{self, Action, PlannedAction};
 use crate::remote::{Remote, RemoteError, RemoteFile, Revision};
 use crate::scan::{self, FileStat, LocalFile};
@@ -82,6 +83,8 @@ pub struct SyncEngine<R> {
     state: StateDb,
     remote: R,
     options: SyncOptions,
+    /// Gesetzt: neue und geänderte Server-Dateien nur als Platzhalter anlegen.
+    placeholders: Option<Box<dyn Placeholders>>,
 }
 
 impl<R: Remote> SyncEngine<R> {
@@ -100,7 +103,13 @@ impl<R: Remote> SyncEngine<R> {
             state,
             remote,
             options,
+            placeholders: None,
         }
+    }
+
+    /// Schaltet „Dateien bei Bedarf“ ein.
+    pub fn use_placeholders(&mut self, placeholders: Box<dyn Placeholders>) {
+        self.placeholders = Some(placeholders);
     }
 
     pub fn options_mut(&mut self) -> &mut SyncOptions {
@@ -202,7 +211,9 @@ impl<R: Remote> SyncEngine<R> {
         let path = &planned.path;
         match &planned.action {
             Action::Upload { expected } => self.upload(path, &local[path], expected.as_ref()),
-            Action::Download { replaces } => self.download(path, replaces.map(|l| l.hash)),
+            Action::Download { replaces } => {
+                self.download(path, replaces.map(|l| l.hash), &remote[path])
+            }
             Action::DeleteLocal { expected } => self.delete_local(path, expected.hash),
             Action::DeleteRemote { expected } => self.delete_remote(path, expected),
             Action::Conflict { local } => self.resolve_conflict(path, local, remote),
@@ -252,15 +263,37 @@ impl<R: Remote> SyncEngine<R> {
         Ok(Outcome::Done)
     }
 
-    fn download(&mut self, path: &SyncPath, replaces: Option<ContentHash>) -> SyncResult<Outcome> {
+    fn download(
+        &mut self,
+        path: &SyncPath,
+        replaces: Option<ContentHash>,
+        remote: &RemoteFile,
+    ) -> SyncResult<Outcome> {
         let target = checked_target(&self.root, path, true)?;
+        // Ohne Prüfsumme vom Server fehlt die Basis für den nächsten Vergleich,
+        // dann lieber ganz herunterladen.
+        if let (Some(placeholders), Some(hash)) = (&self.placeholders, remote.hash) {
+            if local_hash(&target, replaces)? != replaces {
+                return Ok(Outcome::Superseded);
+            }
+            placeholders.create(&target, remote)?;
+            let stat = FileStat::read(&target)?;
+            self.state.record_synced(&synced_file(
+                path,
+                &remote.rev,
+                hash,
+                stat.size,
+                stat.mtime_ns,
+            ))?;
+            return Ok(Outcome::Done);
+        }
         let Some((temp, downloaded)) = self.fetch(path, &target)? else {
             return Ok(Outcome::Superseded);
         };
         // shortcut: Zwischen dieser Prüfung und dem Umbenennen kann der Nutzer
         // die Datei noch ändern (Millisekunden). Schliessen lässt sich das erst
         // mit plattformeigenen Sperren im Windows- bzw. Mac-Client.
-        if local_hash(&target)? != replaces {
+        if local_hash(&target, replaces)? != replaces {
             return Ok(Outcome::Superseded);
         }
         self.install(path, temp, &target, &downloaded)
@@ -312,7 +345,14 @@ impl<R: Remote> SyncEngine<R> {
 
     fn delete_local(&mut self, path: &SyncPath, expected: ContentHash) -> SyncResult<Outcome> {
         let target = checked_target(&self.root, path, false)?;
-        match local_hash(&target)? {
+        match local_hash(&target, Some(expected))? {
+            // Ein Platzhalter hat keinen lokalen Inhalt, den der Papierkorb
+            // retten müsste; ihn zu kopieren würde ihn erst herunterladen.
+            Some(hash) if hash == expected && is_placeholder(&target)? => {
+                std::fs::remove_file(&target)?;
+                self.state.forget(path)?;
+                Ok(Outcome::Done)
+            }
             Some(hash) if hash == expected => {
                 move_to_trash(&target, &path.to_local(&self.trash_dir))?;
                 self.state.forget(path)?;
@@ -347,7 +387,7 @@ impl<R: Remote> SyncEngine<R> {
         remote: &BTreeMap<SyncPath, RemoteFile>,
     ) -> SyncResult<Outcome> {
         let target = checked_target(&self.root, path, false)?;
-        if local_hash(&target)? != Some(local.hash) {
+        if local_hash(&target, Some(local.hash))? != Some(local.hash) {
             return Ok(Outcome::Superseded);
         }
         let Some((temp, downloaded)) = self.fetch(path, &target)? else {
@@ -403,8 +443,20 @@ fn synced_file(
     }
 }
 
-/// Prüfsumme der lokalen Datei, `None` wenn es sie nicht gibt.
-fn local_hash(path: &Path) -> io::Result<Option<ContentHash>> {
+fn is_placeholder(path: &Path) -> io::Result<bool> {
+    Ok(scan::is_online_only(&std::fs::symlink_metadata(path)?))
+}
+
+/// Prüfsumme der lokalen Datei, `None` wenn es sie nicht gibt. Ein
+/// Platzhalter wird nicht gelesen (das lüde ihn herunter); für ihn gilt
+/// `assumed`, der zuletzt abgeglichene Stand.
+fn local_hash(path: &Path, assumed: Option<ContentHash>) -> io::Result<Option<ContentHash>> {
+    match is_placeholder(path) {
+        Ok(true) => return Ok(assumed),
+        Ok(false) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    }
     match ContentHash::of_file(path) {
         Ok(hash) => Ok(Some(hash)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
