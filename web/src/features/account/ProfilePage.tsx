@@ -27,7 +27,7 @@ export function ProfilePage() {
                   ? formatBytes(account.usedBytes)
                   : `${formatBytes(account.usedBytes)} von ${formatBytes(account.quotaBytes)} (${formatPercent(account.usedBytes, account.quotaBytes)})`,
               ],
-              ['Grösste Datei', formatBytes(account.maxUploadBytes)],
+              ['Max. Grösse pro Upload', formatBytes(account.maxUploadBytes)],
               ['Zugänge', <Link key="access" to={ACCESS_ROUTE}>Für KI und Geräte verwalten</Link>],
               ['Darstellung', <ThemeSelect key="theme" />],
             ]}
