@@ -11,10 +11,11 @@ use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{any, get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tower_http::services::{ServeDir, ServeFile};
 
 use drivereloaded_core::accounts::Accounts;
 use drivereloaded_core::fs;
@@ -42,7 +43,8 @@ async fn main() -> io::Result<()> {
         accounts: Accounts::open(&data_dir)?,
         started: Instant::now(),
     });
-    let app = router(state, 100 * 1024 * 1024);
+    let web_dir = PathBuf::from(std::env::var("DR_WEB_DIR").unwrap_or_else(|_| "web/dist".into()));
+    let app = with_web(router(state, 100 * 1024 * 1024), &web_dir);
 
     let listener = tokio::net::TcpListener::bind(&bind).await?;
     tracing::info!(
@@ -50,6 +52,25 @@ async fn main() -> io::Result<()> {
         data_dir.display()
     );
     axum::serve(listener, app).await
+}
+
+/// Liefert die gebaute Weboberfläche unter `/` aus; unbekannte Pfade bekommen `index.html`
+/// (die Oberfläche löst ihre Seiten selbst auf). Unbekannte `/api/…` bleiben 404 im Fehlerformat.
+fn with_web(app: Router, web_dir: &std::path::Path) -> Router {
+    if !web_dir.join("index.html").is_file() {
+        tracing::warn!("keine Weboberfläche unter {}, nur API", web_dir.display());
+        return app;
+    }
+    let spa = ServeDir::new(web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
+    app.route("/api/{*rest}", any(api_not_found))
+        .fallback_service(spa)
+}
+
+async fn api_not_found() -> ApiError {
+    ApiError::from(io::Error::new(
+        io::ErrorKind::NotFound,
+        "unbekannter API-Pfad",
+    ))
 }
 
 fn router(state: Arc<AppState>, body_limit: usize) -> Router {
@@ -252,6 +273,46 @@ mod tests {
         let bytes = axum::body::to_bytes(res.into_body(), 1024).await.unwrap();
         let body: ErrorBody = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(body.error.code, "payload_too_large");
+    }
+
+    #[tokio::test]
+    async fn web_ui_is_served_with_spa_fallback_but_api_stays_json() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt;
+
+        let dir = std::env::temp_dir().join(format!("dr-server-web-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let web = dir.join("dist");
+        std::fs::create_dir_all(&web).unwrap();
+        std::fs::write(web.join("index.html"), "<!doctype html>app").unwrap();
+        let state = Arc::new(AppState {
+            store: Store::open(&dir.join("data")).unwrap(),
+            started: Instant::now(),
+        });
+        let app = with_web(router(state, 1024), &web);
+
+        let get = |uri: &str| Request::get(uri).body(Body::empty()).unwrap();
+        let res = app.clone().oneshot(get("/verwaltung")).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let html = axum::body::to_bytes(res.into_body(), 1024).await.unwrap();
+        assert!(html.ends_with(b"app"));
+
+        let res = app.clone().oneshot(get("/api/gibtsnicht")).await.unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        let bytes = axum::body::to_bytes(res.into_body(), 1024).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<ErrorBody>(&bytes)
+                .unwrap()
+                .error
+                .code,
+            "not_found"
+        );
+
+        assert_eq!(
+            app.oneshot(get("/api/health")).await.unwrap().status(),
+            StatusCode::OK
+        );
     }
 
     #[test]

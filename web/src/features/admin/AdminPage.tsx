@@ -1,4 +1,7 @@
 import { useState } from 'react'
+import { Navigate, useLocation } from 'react-router'
+import { isApiError } from '../../api/types'
+import { loginHref, ROUTES } from '../../app/routes'
 import type { AdminAction } from '../../api/adminTypes'
 import { useAdminApi } from '../../app/AdminApiContext'
 import { Logo } from '../../app/layout/Logo'
@@ -28,6 +31,10 @@ export function AdminPage() {
     }
     reloadStatus()
   }
+
+  const { pathname } = useLocation()
+  if (status.status === 'error' && isApiError(status.error, 'unauthorized')) return <Navigate to={loginHref(pathname)} replace />
+  if (status.status === 'error' && isApiError(status.error, 'forbidden')) return <Navigate to={ROUTES.drive} replace />
 
   const maintenance = status.status === 'ready' && status.data.maintenance
 

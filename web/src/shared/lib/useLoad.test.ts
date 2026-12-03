@@ -16,6 +16,6 @@ describe('useLoad', () => {
 
   it('reports errors', async () => {
     const { result } = renderHook(() => useLoad(() => Promise.reject(new Error('x')), 'k'))
-    await waitFor(() => expect(result.current[0]).toEqual({ status: 'error' }))
+    await waitFor(() => expect(result.current[0]).toMatchObject({ status: 'error', error: expect.any(Error) }))
   })
 })
