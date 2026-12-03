@@ -1,4 +1,4 @@
-import type { AuthApi } from '../AuthApi'
+import type { AuthApi, ConsentRequest } from '../AuthApi'
 import { ApiError, type ApiToken, type NewToken } from '../types'
 import type { MockDriveApi } from './MockDriveApi'
 
@@ -24,6 +24,14 @@ export class MockAuthApi implements AuthApi {
 
   async logout() {
     this.drive.signedIn = false
+  }
+
+  async consent(request: ConsentRequest, allow: boolean) {
+    if (!this.drive.signedIn) throw new ApiError('unauthorized', 'Nicht angemeldet')
+    const url = new URL(request.redirect_uri)
+    url.searchParams.set(allow ? 'code' : 'error', allow ? `mock-${request.scope}` : 'access_denied')
+    url.searchParams.set('state', request.state)
+    return url.toString()
   }
 
   async invite(token: string) {

@@ -59,4 +59,13 @@ describe('HttpAuthApi', () => {
     expect(fetchMock.mock.calls[0]![0]).toBe('/api/tokens')
     expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({ name: 'Claude', kind: 'mcp', scope: 'read' })
   })
+
+  it('sends the consent with the decision and returns the redirect', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(json({ redirect: 'https://claude.ai/cb?code=x&state=s' }))
+    vi.stubGlobal('fetch', fetchMock)
+    const request = { client_id: 'c', redirect_uri: 'https://claude.ai/cb', code_challenge: 'h', scope: 'read' as const, state: 's', resource: 'r' }
+    expect(await new HttpAuthApi().consent(request, false)).toBe('https://claude.ai/cb?code=x&state=s')
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/oauth/consent')
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({ ...request, allow: false })
+  })
 })
