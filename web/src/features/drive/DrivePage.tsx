@@ -44,7 +44,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
   const [selectedId, setSelectedId] = useState<EntryId | null>(null)
   const [menu, setMenu] = useState<{ entry: DriveEntry; at: Point } | null>(null)
   const [renaming, setRenaming] = useState<{ entry: DriveEntry; error?: string } | null>(null)
-  const [preview, setPreview] = useState<DriveEntry | null>(null)
+  const [preview, setPreview] = useState<{ entry: DriveEntry; src: string } | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
 
   /** Führt eine Änderung aus, meldet das Ergebnis und lädt neu. */
@@ -62,7 +62,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
   const commands: EntryCommands = {
     open: (entry) => {
       if (entry.isDir && section.capabilities.browse) navigate(folderHref(entry.path))
-      else if (!entry.isDir) setPreview(entry)
+      else if (!entry.isDir) setPreview({ entry, src: api.contentUrl(entry) })
     },
     download: (entry) => startDownload(api.contentUrl(entry), entry.name),
     rename: (entry) => setRenaming({ entry }),
@@ -139,7 +139,12 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
         />
       )}
       {preview && (
-        <PreviewOverlay entry={preview} onDownload={() => commands.download(preview)} onClose={() => setPreview(null)} />
+        <PreviewOverlay
+          entry={preview.entry}
+          src={preview.src}
+          onDownload={() => commands.download(preview.entry)}
+          onClose={() => setPreview(null)}
+        />
       )}
       {notice && (
         <Toast
