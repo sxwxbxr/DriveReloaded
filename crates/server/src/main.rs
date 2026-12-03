@@ -9,7 +9,7 @@ use std::time::Instant;
 use axum::body::Bytes;
 use axum::extract::rejection::{BytesRejection, JsonRejection};
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
@@ -17,6 +17,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tower_http::services::{ServeDir, ServeFile};
+use tower_http::set_header::SetResponseHeaderLayer;
 
 use drivereloaded_core::accounts::{self, Accounts};
 use drivereloaded_core::fs;
@@ -69,13 +70,23 @@ async fn main() -> io::Result<()> {
 /// Liefert die gebaute Weboberfläche unter `/` aus; unbekannte Pfade bekommen `index.html`
 /// (die Oberfläche löst ihre Seiten selbst auf). Unbekannte `/api/…` bleiben 404 im Fehlerformat.
 fn with_web(app: Router, web_dir: &std::path::Path) -> Router {
-    if !web_dir.join("index.html").is_file() {
+    let app = if web_dir.join("index.html").is_file() {
+        let spa = ServeDir::new(web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
+        app.route("/api/{*rest}", any(api_not_found))
+            .fallback_service(spa)
+    } else {
         tracing::warn!("keine Weboberfläche unter {}, nur API", web_dir.display());
-        return app;
-    }
-    let spa = ServeDir::new(web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
-    app.route("/api/{*rest}", any(api_not_found))
-        .fallback_service(spa)
+        app
+    };
+    // Nie in fremden Seiten einbetten: sonst Klick-Kaperung, z. B. auf „Erlauben“ der OAuth-Zustimmung
+    app.layer(SetResponseHeaderLayer::overriding(
+        header::X_FRAME_OPTIONS,
+        HeaderValue::from_static("DENY"),
+    ))
+    .layer(SetResponseHeaderLayer::if_not_present(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("frame-ancestors 'none'"),
+    ))
 }
 
 async fn api_not_found() -> ApiError {
@@ -325,6 +336,11 @@ mod tests {
         let get = |uri: &str| Request::get(uri).body(Body::empty()).unwrap();
         let res = app.clone().oneshot(get("/verwaltung")).await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(res.headers()[header::X_FRAME_OPTIONS], "DENY");
+        assert_eq!(
+            res.headers()[header::CONTENT_SECURITY_POLICY],
+            "frame-ancestors 'none'"
+        );
         let html = axum::body::to_bytes(res.into_body(), 1024).await.unwrap();
         assert!(html.ends_with(b"app"));
 

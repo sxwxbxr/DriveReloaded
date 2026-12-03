@@ -34,6 +34,21 @@ export interface TrashedEntry {
   deletedAt: number
 }
 
+export type TokenKind = components['schemas']['Token']['kind']
+export type TokenScope = components['schemas']['Scope']
+
+/** API-Token für einen KI-Client (MCP) oder ein Gerät (Sync). Das Geheimnis gibt es nur beim Anlegen. */
+export interface ApiToken {
+  id: string
+  name: string
+  kind: TokenKind
+  scope: TokenScope
+  createdAt: number
+  lastUsedAt: number | null
+}
+
+export type NewToken = Pick<ApiToken, 'name' | 'kind' | 'scope'>
+
 export interface Account {
   name: string
   isAdmin: boolean
