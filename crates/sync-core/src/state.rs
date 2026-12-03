@@ -59,7 +59,7 @@ impl SyncedFile {
             path: self.path.clone(),
             rev: self.rev.clone(),
             size: self.size,
-            hash: self.hash,
+            hash: Some(self.hash),
         }
     }
 }
@@ -139,7 +139,7 @@ impl StateDb {
             match change {
                 RemoteChange::Upsert(file) => tx.execute(
                     "INSERT OR REPLACE INTO remote_pending (path, rev, hash, size) VALUES (?1, ?2, ?3, ?4)",
-                    params![file.path.as_str(), file.rev.0, file.hash.to_hex(), to_sql_size(file.size)],
+                    params![file.path.as_str(), file.rev.0, file.hash.map(ContentHash::to_hex), to_sql_size(file.size)],
                 )?,
                 // Ein gelöschter Ordner nimmt alle Dateien darunter mit.
                 RemoteChange::Delete(path) => tx.execute(
@@ -230,13 +230,13 @@ fn pending_from_row(row: &Row) -> rusqlite::Result<(SyncPath, Option<RemoteFile>
     let file = match rev {
         None => None,
         Some(rev) => {
-            let hash: String = row.get(2)?;
+            let hash: Option<String> = row.get(2)?;
             let size: i64 = row.get(3)?;
             Some(RemoteFile {
                 path: path.clone(),
                 rev: Revision(rev),
                 size: size.max(0) as u64,
-                hash: parse_hash(&hash)?,
+                hash: hash.as_deref().map(parse_hash).transpose()?,
             })
         }
     };

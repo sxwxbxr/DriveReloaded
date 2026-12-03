@@ -28,10 +28,10 @@ async fn changes(Query(q): Params, headers: HeaderMap) -> Response {
     let hash = ContentHash::of_bytes(b"hallo").to_hex();
     match q["since"].as_str() {
         "0" => axum::Json(json!({"cursor": 1, "more": true, "changes": [
-            {"seq": 1, "id": "i1", "path": "a.txt", "kind": "upsert", "rev": "r1", "size": 5, "blake3": hash, "modified": 0}
+            {"seq": 1, "id": "i1", "path": "a.txt", "is_dir": false, "kind": "upsert", "rev": "r1", "size": 5, "blake3": hash, "modified": 0}
         ]})).into_response(),
         "1" => axum::Json(json!({"cursor": 2, "more": false, "changes": [
-            {"seq": 2, "id": "i2", "path": "Ordner", "kind": "upsert", "rev": "r2", "size": 0, "blake3": null, "modified": 0}
+            {"seq": 2, "id": "i2", "path": "Ordner", "is_dir": true, "kind": "upsert", "rev": "r2", "size": 0, "blake3": null, "modified": 0}
         ]})).into_response(),
         _ => error(StatusCode::GONE, "cursor_expired"),
     }
@@ -127,7 +127,7 @@ fn downloads_content_with_revision_and_server_hash() {
 
     assert_eq!(out, b"hallo");
     assert_eq!(file.rev, Revision("r1".into()));
-    assert_eq!(file.hash, ContentHash::of_bytes(b"hallo"));
+    assert_eq!(file.hash, Some(ContentHash::of_bytes(b"hallo")));
     assert!(matches!(
         remote.download(&path("fehlt.txt"), &mut Vec::new()),
         Err(RemoteError::NotFound)
@@ -146,7 +146,7 @@ fn uploads_and_deletes_only_with_matching_revision() {
         )
         .unwrap();
     assert_eq!(written.rev, Revision("r9".into()));
-    assert_eq!(written.hash, ContentHash::of_bytes(b"neu"));
+    assert_eq!(written.hash, Some(ContentHash::of_bytes(b"neu")));
     assert!(matches!(
         remote.upload(
             &path("a.txt"),

@@ -23,7 +23,9 @@ pub struct RemoteFile {
     pub path: SyncPath,
     pub rev: Revision,
     pub size: u64,
-    pub hash: ContentHash,
+    /// `None`, solange der Server die Datei noch nicht gehasht hat (z. B.
+    /// per Samba gekommen). Dann entscheidet die Revision bzw. der Download.
+    pub hash: Option<ContentHash>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

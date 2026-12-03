@@ -97,10 +97,8 @@ impl Remote for HttpRemote {
         let rev = header(&response, "etag")
             .map(|etag| Revision(etag.trim_matches('"').to_owned()))
             .ok_or_else(|| RemoteError::Rejected("ETag fehlt".into()))?;
-        // Ohne Prüfsumme des Servers liesse sich ein kaputter Download nicht erkennen.
-        let hash = header(&response, HASH_HEADER)
-            .and_then(|hex| ContentHash::from_hex(&hex))
-            .ok_or_else(|| RemoteError::Rejected("X-Content-Blake3 fehlt".into()))?;
+        // Fehlt nur bei noch ungehashten Dateien; dann prüft der Kern nach dem Download selbst.
+        let hash = header(&response, HASH_HEADER).and_then(|hex| ContentHash::from_hex(&hex));
         let size = response.copy_to(out).map_err(unavailable)?;
         out.flush()
             .map_err(|e| RemoteError::Unavailable(e.to_string()))?;
@@ -136,7 +134,7 @@ impl Remote for HttpRemote {
             path: path.clone(),
             rev: Revision(written.rev),
             size,
-            hash,
+            hash: Some(hash),
         })
     }
 
@@ -200,20 +198,14 @@ fn to_remote_change(change: Change) -> Option<RemoteChange> {
     };
     match change.kind {
         ChangeKind::Delete => Some(RemoteChange::Delete(path)),
-        // shortcut: ohne blake3 (Ordner oder per Samba gekommen, noch ungehasht) wird
-        // nichts abgeglichen; mit `is_dir` im Journal können ungehashte Dateien mit.
-        ChangeKind::Upsert => change
-            .blake3
-            .as_deref()
-            .and_then(ContentHash::from_hex)
-            .map(|hash| {
-                RemoteChange::Upsert(RemoteFile {
-                    path,
-                    rev: Revision(change.rev),
-                    size: u64::try_from(change.size).unwrap_or_default(),
-                    hash,
-                })
-            }),
+        // Ordner entstehen lokal mit ihren Dateien und werden nicht eigens abgeglichen.
+        ChangeKind::Upsert if change.is_dir => None,
+        ChangeKind::Upsert => Some(RemoteChange::Upsert(RemoteFile {
+            path,
+            rev: Revision(change.rev),
+            size: u64::try_from(change.size).unwrap_or_default(),
+            hash: change.blake3.as_deref().and_then(ContentHash::from_hex),
+        })),
     }
 }
 
@@ -223,6 +215,7 @@ mod tests {
 
     fn change(path: &str, kind: ChangeKind, blake3: Option<String>) -> Change {
         Change {
+            is_dir: false,
             seq: 1,
             id: "id".into(),
             path: path.into(),
@@ -271,7 +264,7 @@ mod tests {
         let hash = ContentHash::of_bytes(b"hallo");
         let upsert = to_remote_change(change("a.txt", ChangeKind::Upsert, Some(hash.to_hex())));
         assert!(
-            matches!(upsert, Some(RemoteChange::Upsert(ref f)) if f.hash == hash && f.rev == Revision("r1".into()))
+            matches!(upsert, Some(RemoteChange::Upsert(ref f)) if f.hash == Some(hash) && f.rev == Revision("r1".into()))
         );
         assert!(matches!(
             to_remote_change(change("Ordner", ChangeKind::Delete, None)),
@@ -280,8 +273,18 @@ mod tests {
     }
 
     #[test]
+    fn keeps_unhashed_files_so_a_full_listing_never_drops_them() {
+        let unhashed = to_remote_change(change("samba.txt", ChangeKind::Upsert, None));
+        assert!(matches!(unhashed, Some(RemoteChange::Upsert(ref f)) if f.hash.is_none()));
+    }
+
+    #[test]
     fn skips_folders_and_invalid_paths() {
-        assert!(to_remote_change(change("Ordner", ChangeKind::Upsert, None)).is_none());
+        let folder = Change {
+            is_dir: true,
+            ..change("Ordner", ChangeKind::Upsert, None)
+        };
+        assert!(to_remote_change(folder).is_none());
         assert!(to_remote_change(change("../x", ChangeKind::Delete, None)).is_none());
     }
 }
