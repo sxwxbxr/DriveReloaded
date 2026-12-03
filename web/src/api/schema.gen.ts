@@ -2076,8 +2076,9 @@ export interface paths {
         put?: never;
         /**
          * Admin-Aktion auslösen
-         * @description - `maintenance_on` / `maintenance_off`: Wartungsmodus. Nur Admins kommen rein, alle anderen
-         *       bekommen 503 `maintenance`; /health meldet `maintenance`.
+         * @description - `maintenance_on` / `maintenance_off`: Wartungsmodus, für Nicht-Admins nur lesen: schreibende
+         *       Aufrufe → 503 `maintenance`, Lesen bleibt erlaubt. Admins sind nicht eingeschränkt;
+         *       /health meldet `maintenance`.
          *     - `smart_short_test`: SMART-Kurztest starten.
          *     - `empty_trash_older`: Papierkorb-Einträge älter als die Aufbewahrungsfrist endgültig löschen.
          *     Alle Aktionen nur für Admin-Sitzungen, nie für API-Tokens (403 `forbidden`).
