@@ -32,6 +32,7 @@ pub enum Denied {
     InvalidPath(String),
     Vault,
     ReadOnly,
+    ForeignArea,
 }
 
 impl fmt::Display for Denied {
@@ -40,6 +41,9 @@ impl fmt::Display for Denied {
             Self::InvalidPath(reason) => write!(f, "ungültiger Pfad: {reason}"),
             Self::Vault => f.write_str("dieser Bereich ist für KI-Zugriff gesperrt"),
             Self::ReadOnly => f.write_str("dieser Zugang darf nur lesen"),
+            Self::ForeignArea => {
+                f.write_str("Bibliotheken (@…) und Geteiltes (~…) sind über KI-Zugriff nur lesbar")
+            }
         }
     }
 }
@@ -129,6 +133,9 @@ impl Policy {
             return Err(Denied::InvalidPath(
                 "die Wurzel kann nicht verändert werden".into(),
             ));
+        }
+        if path.first_segment().starts_with(['@', '~']) {
+            return Err(Denied::ForeignArea);
         }
         Ok(path)
     }
@@ -234,6 +241,16 @@ mod tests {
         );
         assert!(p.readable("c.txt").unwrap().parent().unwrap().is_root());
         assert!(p.readable("").unwrap().parent().is_none());
+    }
+
+    #[test]
+    fn libraries_and_shared_are_read_only() {
+        let p = policy(Scope::ReadWrite);
+        assert!(p.readable("@Familie/Fotos").is_ok());
+        assert!(p.readable("~anna/Urlaub/a.jpg").is_ok());
+        assert_eq!(p.writable("@Familie/x.txt"), Err(Denied::ForeignArea));
+        assert_eq!(p.writable("~anna/Urlaub"), Err(Denied::ForeignArea));
+        assert!(p.writable("Ordner/@notiz.txt").is_ok());
     }
 
     #[test]

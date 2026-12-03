@@ -14,7 +14,9 @@ Eigene Google-Drive-Alternative auf einem Raspberry Pi 5, selbst gebaut (keine f
 cargo run -p drivereloaded-server
 ```
 
-Umgebungsvariablen: `DR_DATA_DIR` (Standard `data`), `DR_BIND` (Standard `127.0.0.1:8080`). Unter `DR_DATA_DIR` liegen `files/` (die Nutzerdateien als normale Dateien) und `meta/` (Papierkorb, Versionen, SQLite).
+Umgebungsvariablen: `DR_DATA_DIR` (Standard `data`), `DR_BIND` (Standard `127.0.0.1:8080`), `DR_WEB_DIR` (Standard `web/dist`, gebaute Weboberfläche, wird unter `/` ausgeliefert; Bau mit `VITE_API=http npm run build`).
+
+Auf den Pi: `scripts/deploy-pi.sh <aarch64-Binärdatei aus der CI>`, Dienst siehe `deploy/drivereloaded.service`. Unter `DR_DATA_DIR` liegen `files/` (die Nutzerdateien als normale Dateien) und `meta/` (Papierkorb, Versionen, SQLite).
 
 Heute laufende Endpunkte (alle, auch die geplanten: [openapi.yaml](docs/api/openapi.yaml)):
 

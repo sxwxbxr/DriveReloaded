@@ -1,0 +1,502 @@
+//! Konten, Passkeys, Sitzungen, API-Tokens und Einladungen.
+//! Geheimnisse (Sitzungs-Cookie, Bearer-Token, Einladungslink) liegen nur als SHA-256 in der Datenbank;
+//! wer die Datei liest, kann sich damit nicht anmelden. Passkeys speichert der Server als JSON, das er selbst prüft.
+
+use std::io;
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
+
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+
+use crate::store::now;
+
+pub const SESSION_SECS: i64 = 30 * 24 * 3600;
+/// `last_seen_at`/`last_used_at` höchstens einmal pro Minute schreiben, nicht bei jeder Anfrage.
+const TOUCH_SECS: i64 = 60;
+
+pub struct Accounts {
+    db: Mutex<Connection>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct User {
+    pub id: String,
+    pub name: String,
+    pub is_admin: bool,
+    pub quota_bytes: Option<i64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Session {
+    pub id: String,
+    /// Nutzername
+    pub user: String,
+    pub kind: String,
+    pub device: Option<String>,
+    pub created_at: i64,
+    pub last_seen_at: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Token {
+    pub id: String,
+    pub name: String,
+    pub scope: String,
+    pub kind: String,
+    pub created_at: i64,
+    pub last_used_at: Option<i64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Invite {
+    pub id: String,
+    pub name: Option<String>,
+    pub quota_bytes: Option<i64>,
+    pub created_at: i64,
+    pub expires_at: i64,
+}
+
+/// Wer eine Anfrage stellt und womit.
+#[derive(Debug, Clone)]
+pub struct Auth {
+    pub user: User,
+    pub via: Via,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Via {
+    Session {
+        id: String,
+    },
+    Token {
+        id: String,
+        scope: String,
+        kind: String,
+    },
+}
+
+fn db_err(e: rusqlite::Error) -> io::Error {
+    io::Error::other(e)
+}
+
+fn invalid(msg: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, msg.to_owned())
+}
+
+/// 32 zufällige Bytes, URL-sicher kodiert.
+pub fn random_secret() -> io::Result<String> {
+    let mut buf = [0u8; 32];
+    getrandom::fill(&mut buf).map_err(|e| io::Error::other(e.to_string()))?;
+    Ok(URL_SAFE_NO_PAD.encode(buf))
+}
+
+/// Öffentliche Kennung (in Listen, URLs zum Löschen), getrennt vom Geheimnis.
+fn random_id() -> io::Result<String> {
+    Ok(random_secret()?[..16].to_owned())
+}
+
+fn hash(secret: &str) -> Vec<u8> {
+    Sha256::digest(secret.as_bytes()).to_vec()
+}
+
+/// Nutzernamen erscheinen in Pfaden (`~<Besitzer>/…`) und Freigaben: kurz, ohne Trenner und Sonderzeichen.
+pub fn check_user_name(name: &str) -> io::Result<()> {
+    let ok_len = (1..=32).contains(&name.chars().count());
+    let ok_chars = name
+        .chars()
+        .all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-'));
+    if ok_len && ok_chars && !name.starts_with('.') {
+        Ok(())
+    } else {
+        Err(invalid(
+            "Name: 1 bis 32 Zeichen, nur Buchstaben, Ziffern, Punkt, Unterstrich, Bindestrich",
+        ))
+    }
+}
+
+fn user_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<User> {
+    Ok(User {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        is_admin: r.get(2)?,
+        quota_bytes: r.get(3)?,
+    })
+}
+
+const USER_COLS: &str = "users.id, users.name, users.is_admin, users.quota_bytes";
+
+impl Accounts {
+    /// Eigene Datenbank `data_dir/meta/accounts.db`, getrennt von der Dateiablage.
+    pub fn open(data_dir: &Path) -> io::Result<Self> {
+        let meta = data_dir.join("meta");
+        std::fs::create_dir_all(&meta)?;
+        let conn = Connection::open(meta.join("accounts.db")).map_err(db_err)?;
+        conn.execute_batch(
+            "PRAGMA journal_mode=WAL;
+             PRAGMA foreign_keys=ON;
+             CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                 is_admin INTEGER NOT NULL, quota_bytes INTEGER, created_at INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS passkeys (cred_id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
+                 data TEXT NOT NULL, created_at INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, secret_hash BLOB NOT NULL UNIQUE,
+                 user_id TEXT NOT NULL REFERENCES users(id), kind TEXT NOT NULL, device TEXT,
+                 created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS tokens (id TEXT PRIMARY KEY, secret_hash BLOB NOT NULL UNIQUE,
+                 user_id TEXT NOT NULL REFERENCES users(id), name TEXT NOT NULL, scope TEXT NOT NULL, kind TEXT NOT NULL,
+                 created_at INTEGER NOT NULL, last_used_at INTEGER);
+             CREATE TABLE IF NOT EXISTS invites (id TEXT PRIMARY KEY, secret_hash BLOB NOT NULL UNIQUE, name TEXT,
+                 quota_bytes INTEGER, is_admin INTEGER NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+                 used_at INTEGER);",
+        )
+        .map_err(db_err)?;
+        Ok(Self {
+            db: Mutex::new(conn),
+        })
+    }
+
+    fn lock(&self) -> io::Result<MutexGuard<'_, Connection>> {
+        self.db
+            .lock()
+            .map_err(|_| io::Error::other("Datenbanksperre nach Absturz unbrauchbar"))
+    }
+
+    // ---------- Sitzungen und Tokens ----------
+
+    /// Neue Sitzung; das zurückgegebene Geheimnis kommt in den Cookie und wird nie wieder gezeigt.
+    pub fn create_session(
+        &self,
+        user_id: &str,
+        kind: &str,
+        device: Option<&str>,
+    ) -> io::Result<String> {
+        let secret = random_secret()?;
+        let now = now();
+        self.lock()?
+            .execute(
+                "INSERT INTO sessions (id, secret_hash, user_id, kind, device, created_at, last_seen_at, expires_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7)",
+                params![random_id()?, hash(&secret), user_id, kind, device, now, now + SESSION_SECS],
+            )
+            .map_err(db_err)?;
+        Ok(secret)
+    }
+
+    /// Sitzungs-Cookie oder Bearer-Token zu Nutzer. `None` heisst unbekannt, abgelaufen oder widerrufen.
+    pub fn authenticate(&self, secret: &str) -> io::Result<Option<Auth>> {
+        let db = self.lock()?;
+        let h = hash(secret);
+        let now = now();
+        let session = db
+            .query_row(
+                &format!(
+                    "SELECT {USER_COLS}, sessions.id, sessions.last_seen_at FROM sessions
+                     JOIN users ON users.id = sessions.user_id WHERE secret_hash = ?1 AND expires_at > ?2"
+                ),
+                params![h, now],
+                |r| Ok((user_from_row(r)?, r.get::<_, String>(4)?, r.get::<_, i64>(5)?)),
+            )
+            .optional()
+            .map_err(db_err)?;
+        if let Some((user, id, last_seen)) = session {
+            if now - last_seen >= TOUCH_SECS {
+                db.execute(
+                    "UPDATE sessions SET last_seen_at = ?2 WHERE id = ?1",
+                    params![id, now],
+                )
+                .map_err(db_err)?;
+            }
+            return Ok(Some(Auth {
+                user,
+                via: Via::Session { id },
+            }));
+        }
+        let token = db
+            .query_row(
+                &format!(
+                    "SELECT {USER_COLS}, tokens.id, tokens.scope, tokens.kind, tokens.last_used_at FROM tokens
+                     JOIN users ON users.id = tokens.user_id WHERE secret_hash = ?1"
+                ),
+                [&h],
+                |r| {
+                    Ok((
+                        user_from_row(r)?,
+                        r.get::<_, String>(4)?,
+                        r.get::<_, String>(5)?,
+                        r.get::<_, String>(6)?,
+                        r.get::<_, Option<i64>>(7)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(db_err)?;
+        let Some((user, id, scope, kind, last_used)) = token else {
+            return Ok(None);
+        };
+        if last_used.is_none_or(|t| now - t >= TOUCH_SECS) {
+            db.execute(
+                "UPDATE tokens SET last_used_at = ?2 WHERE id = ?1",
+                params![id, now],
+            )
+            .map_err(db_err)?;
+        }
+        Ok(Some(Auth {
+            user,
+            via: Via::Token { id, scope, kind },
+        }))
+    }
+
+    /// Eigene Sitzungen; ein Admin sieht alle. Abgelaufene fehlen.
+    pub fn sessions(&self, auth: &Auth) -> io::Result<Vec<Session>> {
+        let db = self.lock()?;
+        let mut stmt = db
+            .prepare(
+                "SELECT sessions.id, users.name, kind, device, sessions.created_at, last_seen_at FROM sessions
+                 JOIN users ON users.id = sessions.user_id
+                 WHERE expires_at > ?1 AND (?2 OR users.id = ?3) ORDER BY last_seen_at DESC",
+            )
+            .map_err(db_err)?;
+        stmt.query_map(params![now(), auth.user.is_admin, auth.user.id], |r| {
+            Ok(Session {
+                id: r.get(0)?,
+                user: r.get(1)?,
+                kind: r.get(2)?,
+                device: r.get(3)?,
+                created_at: r.get(4)?,
+                last_seen_at: r.get(5)?,
+            })
+        })
+        .map_err(db_err)?
+        .collect::<Result<_, _>>()
+        .map_err(db_err)
+    }
+
+    /// Eigene Sitzung beenden; fremde nur als Admin.
+    pub fn delete_session(&self, auth: &Auth, id: &str) -> io::Result<()> {
+        let db = self.lock()?;
+        let owner: Option<String> = db
+            .query_row("SELECT user_id FROM sessions WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
+            .optional()
+            .map_err(db_err)?;
+        match owner {
+            None => Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "Sitzung nicht gefunden",
+            )),
+            Some(o) if o != auth.user.id && !auth.user.is_admin => Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "fremde Sitzung",
+            )),
+            Some(_) => {
+                db.execute("DELETE FROM sessions WHERE id = ?1", [id])
+                    .map_err(db_err)?;
+                Ok(())
+            }
+        }
+    }
+
+    /// Neues API-Token; das Geheimnis gibt es nur in dieser Antwort.
+    pub fn create_token(
+        &self,
+        user_id: &str,
+        name: &str,
+        scope: &str,
+        kind: &str,
+    ) -> io::Result<(Token, String)> {
+        if name.trim().is_empty() || name.chars().count() > 100 {
+            return Err(invalid("Name: 1 bis 100 Zeichen"));
+        }
+        if !matches!(scope, "read" | "write") || !matches!(kind, "mcp" | "device") {
+            return Err(invalid("scope read|write, kind mcp|device"));
+        }
+        let secret = random_secret()?;
+        let token = Token {
+            id: random_id()?,
+            name: name.to_owned(),
+            scope: scope.to_owned(),
+            kind: kind.to_owned(),
+            created_at: now(),
+            last_used_at: None,
+        };
+        self.lock()?
+            .execute(
+                "INSERT INTO tokens (id, secret_hash, user_id, name, scope, kind, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![token.id, hash(&secret), user_id, token.name, token.scope, token.kind, token.created_at],
+            )
+            .map_err(db_err)?;
+        Ok((token, secret))
+    }
+
+    pub fn tokens(&self, user_id: &str) -> io::Result<Vec<Token>> {
+        let db = self.lock()?;
+        let mut stmt = db
+            .prepare(
+                "SELECT id, name, scope, kind, created_at, last_used_at FROM tokens WHERE user_id = ?1 ORDER BY created_at DESC",
+            )
+            .map_err(db_err)?;
+        stmt.query_map([user_id], |r| {
+            Ok(Token {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                scope: r.get(2)?,
+                kind: r.get(3)?,
+                created_at: r.get(4)?,
+                last_used_at: r.get(5)?,
+            })
+        })
+        .map_err(db_err)?
+        .collect::<Result<_, _>>()
+        .map_err(db_err)
+    }
+
+    /// Nur eigene Tokens; ein fremdes ist 403, ein unbekanntes 404.
+    pub fn delete_token(&self, user_id: &str, id: &str) -> io::Result<()> {
+        let db = self.lock()?;
+        let owner: Option<String> = db
+            .query_row("SELECT user_id FROM tokens WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
+            .optional()
+            .map_err(db_err)?;
+        match owner {
+            None => Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "Token nicht gefunden",
+            )),
+            Some(o) if o != user_id => Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "fremdes Token",
+            )),
+            Some(_) => {
+                db.execute("DELETE FROM tokens WHERE id = ?1", [id])
+                    .map_err(db_err)?;
+                Ok(())
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    pub(crate) fn accounts(name: &str) -> Accounts {
+        let dir = std::env::temp_dir().join(format!("dr-accounts-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        Accounts::open(&dir).unwrap()
+    }
+
+    fn add_user(a: &Accounts, id: &str, name: &str, admin: bool) -> Auth {
+        a.lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO users (id, name, is_admin, created_at) VALUES (?1, ?2, ?3, 0)",
+                params![id, name, admin],
+            )
+            .unwrap();
+        let secret = a.create_session(id, "web", None).unwrap();
+        a.authenticate(&secret).unwrap().unwrap()
+    }
+
+    #[test]
+    fn session_secret_authenticates_and_is_not_stored_in_clear() {
+        let a = accounts("session");
+        let auth = add_user(&a, "u1", "seya", true);
+        assert_eq!(auth.user.name, "seya");
+        assert!(matches!(auth.via, Via::Session { .. }));
+        assert!(a.authenticate("falsch").unwrap().is_none());
+        let stored: i64 = a
+            .lock()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM sessions WHERE typeof(secret_hash) = 'blob' AND length(secret_hash) = 32", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(stored, 1);
+    }
+
+    #[test]
+    fn expired_session_no_longer_authenticates() {
+        let a = accounts("expired");
+        add_user(&a, "u1", "seya", false);
+        let secret = a.create_session("u1", "web", None).unwrap();
+        a.lock()
+            .unwrap()
+            .execute("UPDATE sessions SET expires_at = 0", [])
+            .unwrap();
+        assert!(a.authenticate(&secret).unwrap().is_none());
+    }
+
+    #[test]
+    fn token_roundtrip_and_foreign_delete_is_forbidden() {
+        let a = accounts("token");
+        let seya = add_user(&a, "u1", "seya", true);
+        let gast = add_user(&a, "u2", "gast", false);
+        let (token, secret) = a.create_token("u1", "Gemini", "read", "mcp").unwrap();
+        let auth = a.authenticate(&secret).unwrap().unwrap();
+        assert_eq!(auth.user.id, "u1");
+        assert_eq!(
+            auth.via,
+            Via::Token {
+                id: token.id.clone(),
+                scope: "read".into(),
+                kind: "mcp".into()
+            }
+        );
+        assert!(a.tokens("u1").unwrap()[0].last_used_at.is_some());
+        assert!(a.tokens("u2").unwrap().is_empty());
+
+        let e = a.delete_token(&gast.user.id, &token.id).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+        a.delete_token(&seya.user.id, &token.id).unwrap();
+        assert!(a.authenticate(&secret).unwrap().is_none());
+        let e = a.delete_token(&seya.user.id, &token.id).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn token_input_is_checked() {
+        let a = accounts("token-input");
+        add_user(&a, "u1", "seya", false);
+        for (name, scope, kind) in [
+            ("", "read", "mcp"),
+            ("x", "admin", "mcp"),
+            ("x", "read", "web"),
+        ] {
+            let e = a.create_token("u1", name, scope, kind).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::InvalidInput);
+        }
+    }
+
+    #[test]
+    fn only_admin_sees_and_ends_foreign_sessions() {
+        let a = accounts("sessions");
+        let seya = add_user(&a, "u1", "seya", true);
+        let gast = add_user(&a, "u2", "gast", false);
+        assert_eq!(a.sessions(&seya).unwrap().len(), 2);
+        let own = a.sessions(&gast).unwrap();
+        assert_eq!(own.len(), 1);
+        assert_eq!(own[0].user, "gast");
+
+        let Via::Session { id: seya_session } = &seya.via else {
+            unreachable!()
+        };
+        let e = a.delete_session(&gast, seya_session).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+        a.delete_session(&seya, &own[0].id).unwrap();
+        assert_eq!(a.sessions(&seya).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn user_names_are_checked() {
+        for ok in ["seya", "Anna-Lena", "max_1", "jörg"] {
+            check_user_name(ok).unwrap();
+        }
+        for bad in ["", "a/b", "@lib", "~x", ".", "..", "a b", &"x".repeat(33)] {
+            assert!(check_user_name(bad).is_err(), "{bad:?}");
+        }
+    }
+}

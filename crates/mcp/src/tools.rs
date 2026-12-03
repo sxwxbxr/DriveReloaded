@@ -10,7 +10,7 @@ use rmcp::{Json, ServerHandler, tool, tool_handler, tool_router};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::api::{ApiError, ApiResult, DriveApi, Entry, ErrorKind, TrashEntry, Version};
+use crate::api::{DriveApi, Entry, TrashEntry, Version};
 use crate::policy::{Denied, DrivePath, Policy, Scope};
 use crate::text::{self, TextPage};
 
@@ -161,25 +161,6 @@ impl<A: DriveApi> DriveTools<A> {
     }
 }
 
-/// Setzt den Schreibvertrag (Neuanlage ohne `if_match`, Überschreiben nur mit passender `rev`)
-/// auch dann durch, wenn der Server `if_match` noch nicht auswertet. Schlägt `meta` fehl,
-/// wird nicht geschrieben. `if_match` geht trotzdem mit, damit der Server das Rennen abfängt.
-fn check_write_precondition(current: ApiResult<Entry>, if_match: Option<&str>) -> ApiResult<()> {
-    match (current, if_match) {
-        (Err(e), None) if e.kind == ErrorKind::NotFound => Ok(()),
-        (Err(e), _) => Err(e),
-        (Ok(entry), None) => Err(ApiError::new(ErrorKind::Conflict, entry.name)),
-        (Ok(entry), Some(expected)) => match entry.rev {
-            Some(rev) if rev == expected => Ok(()),
-            Some(_) => Err(ApiError::new(ErrorKind::PreconditionFailed, entry.name)),
-            None => Err(ApiError::new(
-                ErrorKind::Internal,
-                "der Server liefert keine rev, Überschreiben ist noch nicht möglich",
-            )),
-        },
-    }
-}
-
 fn limit(requested: Option<usize>) -> usize {
     requested.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT)
 }
@@ -286,8 +267,6 @@ impl<A: DriveApi> DriveTools<A> {
     )]
     async fn write_text_file(&self, Parameters(args): Parameters<WriteArgs>) -> ToolResult<Done> {
         let path = self.policy.writable(&args.path).map_err(fail)?;
-        let current = self.api.meta(path.as_str()).await;
-        check_write_precondition(current, args.if_match.as_deref()).map_err(fail)?;
         let content = args.content.into_bytes();
         self.api
             .write(path.as_str(), content, args.if_match.as_deref())
@@ -701,49 +680,6 @@ mod tests {
         assert_eq!(
             t.api.content("Notizen/einkauf.txt").as_deref(),
             Some("Milch\nBrot")
-        );
-    }
-
-    fn file(rev: Option<&str>) -> ApiResult<Entry> {
-        Ok(Entry {
-            id: None,
-            name: "a.txt".into(),
-            is_dir: false,
-            size: 1,
-            modified: 0,
-            path: None,
-            rev: rev.map(Into::into),
-            mime: None,
-            vault: false,
-        })
-    }
-
-    #[test]
-    fn write_precondition_follows_contract_even_without_server_support() {
-        let missing = || Err(ApiError::new(ErrorKind::NotFound, "a.txt"));
-        let kind = |r: ApiResult<()>| r.unwrap_err().kind;
-        assert!(check_write_precondition(missing(), None).is_ok());
-        assert_eq!(
-            kind(check_write_precondition(missing(), Some("1"))),
-            ErrorKind::NotFound
-        );
-        assert_eq!(
-            kind(check_write_precondition(file(Some("1")), None)),
-            ErrorKind::Conflict
-        );
-        assert!(check_write_precondition(file(Some("1")), Some("1")).is_ok());
-        assert_eq!(
-            kind(check_write_precondition(file(Some("2")), Some("1"))),
-            ErrorKind::PreconditionFailed
-        );
-        assert_eq!(
-            kind(check_write_precondition(file(None), Some("1"))),
-            ErrorKind::Internal
-        );
-        let unreachable = Err(ApiError::new(ErrorKind::Unreachable, ""));
-        assert_eq!(
-            kind(check_write_precondition(unreachable, None)),
-            ErrorKind::Unreachable
         );
     }
 }
