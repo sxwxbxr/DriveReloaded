@@ -33,7 +33,7 @@ export interface DriveApi {
   /** POST /trash/{id}/restore, liefert den Pfad nach dem Wiederherstellen */
   restore(trashId: EntryId): Promise<string>
   /** PUT /files; ohne `ifMatch` nur Neuanlage, mit der rev der vorhandenen Datei Überschreiben */
-  upload(parentPath: string, file: File, onProgress?: (progress: UploadProgress) => void, ifMatch?: string): Promise<DriveEntry>
+  upload(parentPath: string, file: File, onProgress?: (progress: UploadProgress) => void, ifMatch?: string, signal?: AbortSignal): Promise<DriveEntry>
   /** POST /shares mit dem Nutzernamen; liefert die id der Freigabe */
   share(entry: DriveEntry, user: string, permission: TokenScope): Promise<string>
   /** GET /shares, eigene ausgehende Freigaben */

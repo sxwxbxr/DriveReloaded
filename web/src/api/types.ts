@@ -86,6 +86,14 @@ export class ApiError extends Error {
   }
 }
 
+/** Der Server war nicht erreichbar (kein Netz, Pi aus); es kam keine Antwort. */
+export class NetworkError extends Error {
+  constructor() {
+    super('Keine Verbindung')
+    this.name = 'NetworkError'
+  }
+}
+
 export function isApiError(error: unknown, code: ApiErrorCode): boolean {
   return error instanceof ApiError && error.code === code
 }

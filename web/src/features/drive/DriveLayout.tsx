@@ -141,7 +141,7 @@ export function DriveLayout() {
           }}
         />
       )}
-      <UploadPanel items={uploads.items} onClose={uploads.clear} />
+      <UploadPanel items={uploads.items} onCancel={uploads.cancel} onClose={uploads.clear} />
       {dropFailed && <Toast message="Abgelegte Dateien konnten nicht gelesen werden" onClose={() => setDropFailed(false)} />}
     </div>
   )

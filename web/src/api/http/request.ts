@@ -1,4 +1,4 @@
-import { ApiError, type ApiErrorCode } from '../types'
+import { ApiError, NetworkError, type ApiErrorCode } from '../types'
 
 export const API_BASE = '/api'
 
@@ -18,7 +18,13 @@ export function errorFromBody(body: unknown, fallbackMessage: string): ApiError 
 }
 
 async function toApiError(response: Response): Promise<ApiError> {
-  return errorFromBody(await response.json().catch(() => null), response.statusText)
+  return errorFromStatus(response.status, await response.json().catch(() => null), response.statusText)
+}
+
+/** Wie `errorFromBody`; ein 413 ohne JSON (Grenze vor dem Handler) zählt als `payload_too_large`. */
+export function errorFromStatus(status: number, body: unknown, fallbackMessage: string): ApiError {
+  const error = errorFromBody(body, fallbackMessage)
+  return status === 413 && error.code === 'internal' ? new ApiError('payload_too_large', fallbackMessage) : error
 }
 
 /** JSON-Anfrage an den Server. Eine Antwort ohne Inhalt (204, 202) ergibt `undefined`. */
@@ -28,6 +34,8 @@ export async function requestJson<T>(method: string, url: string, body?: unknown
     credentials: 'same-origin',
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
+  }).catch(() => {
+    throw new NetworkError()
   })
   if (!response.ok) throw await toApiError(response)
   const text = await response.text()
