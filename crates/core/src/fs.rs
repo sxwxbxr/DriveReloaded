@@ -93,6 +93,32 @@ pub fn list(dir: &Path) -> io::Result<Vec<Entry>> {
     Ok(out)
 }
 
+/// Alle Dateien unter `root` als (relativer Pfad mit `/`, Name). Symlinks werden übersprungen,
+/// damit nichts ausserhalb der Ablage auftaucht.
+// shortcut: läuft bei jeder Suche über die ganze Ablage; reicht für einige zehntausend Dateien, danach Index in SQLite
+pub fn walk(root: &Path) -> io::Result<Vec<(String, String)>> {
+    let mut out = Vec::new();
+    let mut stack = vec![(root.to_path_buf(), String::new())];
+    while let Some((dir, rel)) = stack.pop() {
+        for item in std::fs::read_dir(&dir)? {
+            let item = item?;
+            let kind = item.file_type()?;
+            let name = item.file_name().to_string_lossy().into_owned();
+            let child = if rel.is_empty() {
+                name.clone()
+            } else {
+                format!("{rel}/{name}")
+            };
+            if kind.is_dir() {
+                stack.push((item.path(), child));
+            } else if kind.is_file() {
+                out.push((child, name));
+            }
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

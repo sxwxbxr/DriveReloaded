@@ -62,6 +62,9 @@ fn router(state: Arc<AppState>, body_limit: usize) -> Router {
         .route("/api/trash", get(list_trash))
         .route("/api/trash/{id}/restore", post(restore))
         .route("/api/versions", get(versions))
+        .route("/api/versions/{id}/restore", post(restore_version))
+        .route("/api/search", get(search))
+        .route("/api/recent", get(recent))
         // shortcut: ganze Datei im Speicher, bis 100 MB (Cloudflare-Grenze); große Dateien kommen mit tus in Stücken
         .layer(DefaultBodyLimit::max(body_limit))
         .with_state(state)
@@ -165,6 +168,35 @@ async fn create_folder(
 ) -> ApiResult<(StatusCode, Json<fs::Entry>)> {
     let Json(b) = body?;
     Ok((StatusCode::CREATED, Json(s.store.create_folder(&b.path)?)))
+}
+
+#[derive(Deserialize)]
+struct ListQuery {
+    #[serde(default)]
+    q: String,
+    limit: Option<usize>,
+}
+
+impl ListQuery {
+    /// Standard 50, höchstens 200 (Vertrag).
+    fn limit(&self) -> usize {
+        self.limit.unwrap_or(50).min(200)
+    }
+}
+
+async fn search(State(s): Shared, Query(q): Query<ListQuery>) -> ApiResult<Json<Vec<fs::Entry>>> {
+    if q.q.trim().is_empty() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Suchbegriff fehlt").into());
+    }
+    Ok(Json(s.store.search(q.q.trim(), q.limit())?))
+}
+
+async fn recent(State(s): Shared, Query(q): Query<ListQuery>) -> ApiResult<Json<Vec<fs::Entry>>> {
+    Ok(Json(s.store.recent(q.limit())?))
+}
+
+async fn restore_version(State(s): Shared, Path(id): Path<i64>) -> ApiResult<Json<fs::Entry>> {
+    Ok(Json(s.store.restore_version(id)?))
 }
 
 async fn file_meta(State(s): Shared, Query(q): Query<PathQuery>) -> ApiResult<Json<fs::Entry>> {

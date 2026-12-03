@@ -338,7 +338,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Suche nach Name (Teilstring, ohne Gross/Klein), später Volltext */
+        /**
+         * Dateien nach Name suchen (Teilstring, ohne Gross/Klein), später Volltext
+         * @description Rangfolge ganzer Name, dann Namensanfang, dann Teilstring, jeweils kürzerer Pfad zuerst. Leerer Suchbegriff → 400.
+         */
         get: {
             parameters: {
                 query: {

@@ -167,8 +167,9 @@ paths:
 
   /search:
     get:
-      x-status: planned
-      summary: Suche nach Name (Teilstring, ohne Gross/Klein), später Volltext
+      x-status: implemented
+      summary: Dateien nach Name suchen (Teilstring, ohne Gross/Klein), später Volltext
+      description: Rangfolge ganzer Name, dann Namensanfang, dann Teilstring, jeweils kürzerer Pfad zuerst. Leerer Suchbegriff → 400.
       parameters:
         - { name: q, in: query, required: true, schema: { type: string, minLength: 1 } }
         - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
@@ -182,7 +183,7 @@ paths:
 
   /recent:
     get:
-      x-status: planned
+      x-status: implemented
       summary: Zuletzt geänderte Dateien, ordnerübergreifend
       parameters:
         - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
@@ -237,7 +238,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /versions/{id}/restore:
     post:
-      x-status: planned
+      x-status: implemented
       summary: Version wieder zur aktuellen Fassung machen (die jetzige wird selbst Version)
       parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
       responses:
