@@ -80,6 +80,23 @@ describe('Admin-Seite', () => {
     expect(await within(card('Fehlerquote')).findByText('2.226')).toBeInTheDocument()
   })
 
+  it('invites a user, shows the link once and revokes the invite', async () => {
+    renderApp('/verwaltung')
+    await userEvent.click(within(await screen.findByRole('region', { name: 'Einladungen' })).getByRole('button', { name: 'Einladen' }))
+    const form = screen.getByRole('dialog', { name: 'Nutzer einladen' })
+    await userEvent.type(within(form).getByRole('textbox', { name: 'Name' }), 'Mia')
+    await userEvent.type(within(form).getByRole('textbox', { name: 'Kontingent in GB' }), '0')
+    expect(within(form).getByRole('button', { name: 'Einladen' })).toBeDisabled()
+    await userEvent.type(within(form).getByRole('textbox', { name: 'Kontingent in GB' }), ',5')
+    await userEvent.click(within(form).getByRole('button', { name: 'Einladen' }))
+    const link = await screen.findByRole('dialog', { name: 'Einladungslink' })
+    expect(within(link).getByRole('textbox', { name: 'Link' })).toHaveValue('https://drive.sweber.dev/einladung/i1')
+    await userEvent.click(within(link).getByRole('button', { name: 'Fertig' }))
+    expect(await within(card('Einladungen')).findByText('512 MB')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Einladung Mia zurückziehen' }))
+    await waitFor(() => expect(within(card('Einladungen')).queryByRole('table')).not.toBeInTheDocument())
+  })
+
   it('ends a session', async () => {
     renderApp('/verwaltung')
     await userEvent.click(await screen.findByRole('button', { name: 'Sitzung Gemini CLI beenden' }))
