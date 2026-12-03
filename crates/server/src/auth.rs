@@ -60,6 +60,17 @@ pub async fn require(State(s): Shared, mut req: Request, next: Next) -> ApiResul
         None => None,
     };
     let auth = auth.ok_or_else(unauthorized)?;
+    let writes = !matches!(*req.method(), Method::GET | Method::HEAD);
+    // SameSite=Strict schützt nicht vor Nachbarn unter sweber.dev; Schreiben mit Cookie nur von der eigenen Seite.
+    let same_origin =
+        req.headers().get(header::ORIGIN).map(|o| o.as_bytes()) == Some(s.origin.as_bytes());
+    if writes && matches!(auth.via, Via::Session { .. }) && !same_origin {
+        return Err(error(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Anfrage von fremder Seite",
+        ));
+    }
     let read_only = matches!(&auth.via, Via::Token { scope, .. } if scope == "read");
     if read_only && !matches!(*req.method(), Method::GET | Method::HEAD) {
         return Err(error(
@@ -299,6 +310,46 @@ mod tests {
         assert!(list[0].get("secret").is_none());
     }
 
+    #[tokio::test]
+    async fn cookie_writes_need_own_origin_bearer_does_not() {
+        let s = state("origin");
+        let cookie = test_login(&s, "seya", false);
+        for origin in [None, Some("https://blog.sweber.dev")] {
+            let mut req = Request::put("/api/files?path=a.txt").header(header::COOKIE, &cookie);
+            if let Some(o) = origin {
+                req = req.header(header::ORIGIN, o);
+            }
+            let res = crate::router(s.clone(), 1024)
+                .oneshot(req.body(Body::from("x")).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::FORBIDDEN, "{origin:?}");
+        }
+        // Lesen ohne Origin geht weiter (Links, Navigation)
+        let req = Request::get("/api/me")
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap();
+        let res = crate::router(s.clone(), 1024).oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+
+        let me = s
+            .accounts
+            .authenticate(cookie.trim_start_matches("dr_session="))
+            .unwrap()
+            .unwrap();
+        let (_, token) = s
+            .accounts
+            .create_token(&me.user.id, "Sync", "write", "device")
+            .unwrap();
+        let req = Request::put("/api/files?path=a.txt")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::from("x"))
+            .unwrap();
+        let res = crate::router(s.clone(), 1024).oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+    }
+
     async fn me_id(s: &Arc<AppState>, cookie: &str) -> String {
         let req = Request::get("/api/me")
             .header(header::COOKIE, cookie)
@@ -313,6 +364,7 @@ mod tests {
         let cookie = test_login(&s, "seya", false);
         let req = Request::post("/api/auth/logout")
             .header(header::COOKIE, &cookie)
+            .header(header::ORIGIN, "http://localhost:8080")
             .body(Body::empty())
             .unwrap();
         let res = crate::router(s.clone(), 1024).oneshot(req).await.unwrap();
