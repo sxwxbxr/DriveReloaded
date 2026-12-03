@@ -6,8 +6,9 @@
 #![cfg(windows)]
 
 use std::fs::{self, File};
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use cloud_filter::error::{CResult, CloudErrorKind};
 use cloud_filter::filter::{Request, SyncFilter, info, ticket};
@@ -56,7 +57,14 @@ pub fn connect<R: Remote + Send + Sync + 'static>(
     temp_dir: PathBuf,
 ) -> io::Result<Connection<Filter<R>>> {
     fs::create_dir_all(&temp_dir)?;
-    Ok(Session::new().connect(root, Filter { remote, temp_dir })?)
+    Ok(Session::new().connect(
+        root,
+        Filter {
+            remote,
+            temp_dir,
+            next_fetch: AtomicU64::new(0),
+        },
+    )?)
 }
 
 /// Legt Platzhalter über die Cloud Files API an.
@@ -92,6 +100,8 @@ impl Placeholders for CloudPlaceholders {
 pub struct Filter<R> {
     remote: R,
     temp_dir: PathBuf,
+    /// Windows darf dieselbe Datei mehrfach gleichzeitig anfragen, daher je Abruf eine eigene Zwischendatei.
+    next_fetch: AtomicU64,
 }
 
 impl<R: Remote + Send + Sync> SyncFilter for Filter<R> {
@@ -101,9 +111,8 @@ impl<R: Remote + Send + Sync> SyncFilter for Filter<R> {
         ticket: ticket::FetchData,
         _info: info::FetchData,
     ) -> CResult<()> {
-        let temp = self
-            .temp_dir
-            .join(format!("abruf-{}.part", request.file_id()));
+        let fetch = self.next_fetch.fetch_add(1, Ordering::Relaxed);
+        let temp = self.temp_dir.join(format!("abruf-{fetch}.part"));
         let result = self.hydrate(&request, &ticket, &temp);
         let _ = fs::remove_file(&temp);
         result.map_err(|error| {
@@ -143,15 +152,21 @@ impl<R: Remote> Filter<R> {
     ) -> io::Result<()> {
         let (expected, path) = parse_blob(request.file_blob())
             .ok_or_else(|| io::Error::other("Platzhalter ohne gültige Kennung"))?;
+        let total = request.file_size();
+        let mut staging = Progress {
+            out: File::create(temp)?,
+            ticket,
+            total,
+            done: 0,
+        };
         self.remote
-            .download(&path, &mut File::create(temp)?)
+            .download(&path, &mut staging)
             .map_err(io::Error::other)?;
         if ContentHash::of_file(temp)? != expected {
             return Err(io::Error::other(
                 "Server-Fassung geändert, der nächste Abgleich ersetzt den Platzhalter",
             ));
         }
-        let total = request.file_size();
         let mut file = File::open(temp)?;
         let mut buf = Vec::with_capacity(CHUNK as usize);
         let mut offset = 0;
@@ -162,8 +177,33 @@ impl<R: Remote> Filter<R> {
             }
             ticket.write_at(&buf, offset)?;
             offset += buf.len() as u64;
-            let _ = ticket.report_progress(total, offset);
+            // Zweite Hälfte des Fortschritts: Übergabe an Windows.
+            let _ = ticket.report_progress(total, total / 2 + offset / 2);
         }
+    }
+}
+
+/// Meldet beim Herunterladen Fortschritt (erste Hälfte), sonst bricht
+/// Windows den Abruf nach 60 s ohne Lebenszeichen ab.
+struct Progress<'a> {
+    out: File,
+    ticket: &'a ticket::FetchData,
+    total: u64,
+    done: u64,
+}
+
+impl Write for Progress<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let written = self.out.write(buf)?;
+        self.done += written as u64;
+        let _ = self
+            .ticket
+            .report_progress(self.total, self.done.min(self.total) / 2);
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.out.flush()
     }
 }
 
