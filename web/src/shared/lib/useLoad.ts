@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
-export type Loaded<T> = { status: 'loading' } | { status: 'ready'; data: T } | { status: 'error' }
+export type Loaded<T> = { status: 'loading' } | { status: 'ready'; data: T } | { status: 'error'; error: unknown }
 
 /**
  * Lädt Daten beim ersten Rendern und bei jeder Änderung von `key` neu; `reload` lädt
@@ -20,7 +20,7 @@ export function useLoad<T>(load: () => Promise<T>, key: string): [Loaded<T>, () 
     latestLoad
       .current()
       .then((data) => current && setState({ status: 'ready', data }))
-      .catch(() => current && setState({ status: 'error' }))
+      .catch((error: unknown) => current && setState({ status: 'error', error }))
     return () => {
       current = false
     }

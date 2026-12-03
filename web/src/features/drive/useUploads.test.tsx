@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { MockAdminApi } from '../../api/mock/MockAdminApi'
+import { MockAuthApi } from '../../api/mock/MockAuthApi'
 import { MockDriveApi } from '../../api/mock/MockDriveApi'
 import { ApiProvider } from '../../app/ApiProvider'
 import { useUploads, type ReplaceChoice } from './useUploads'
@@ -15,7 +16,7 @@ function folderFile(relativePath: string): File {
 function setup(choice: ReplaceChoice = 'skip') {
   const drive = new MockDriveApi()
   const ask = vi.fn().mockResolvedValue(choice)
-  const wrapper = ({ children }: { children: ReactNode }) => <ApiProvider apis={{ drive, admin: new MockAdminApi() }}>{children}</ApiProvider>
+  const wrapper = ({ children }: { children: ReactNode }) => <ApiProvider apis={{ drive, admin: new MockAdminApi(), auth: new MockAuthApi(drive) }}>{children}</ApiProvider>
   const { result } = renderHook(() => useUploads(vi.fn(), ask), { wrapper })
   return { drive, result, ask }
 }

@@ -9,12 +9,7 @@ type WireTrashEntry = components['schemas']['TrashEntry']
 type WireSharedEntry = components['schemas']['SharedEntry']
 /** Bibliothek und Tresor haben dieselbe Form: ein benannter Bereich mit eigenem Pfad. */
 type WireArea = Pick<components['schemas']['Library'], 'id' | 'name' | 'path'>
-interface WireMe {
-  name: string
-  is_admin: boolean
-  used_bytes: number
-  quota_bytes?: number | null
-}
+type WireMe = components['schemas']['Me']
 
 /** Spricht mit dem Rust-Server nach `docs/api/openapi.yaml`. */
 export class HttpDriveApi implements DriveApi {
@@ -36,8 +31,7 @@ export class HttpDriveApi implements DriveApi {
   }
 
   async me(): Promise<Account> {
-    const me = await requestJson<WireMe>('GET', apiUrl('/me'))
-    return { name: me.name, isAdmin: me.is_admin, usedBytes: me.used_bytes, quotaBytes: me.quota_bytes ?? null }
+    return toAccount(await requestJson<WireMe>('GET', apiUrl('/me')))
   }
 
   async listLibraries() {
@@ -98,6 +92,10 @@ export class HttpDriveApi implements DriveApi {
   contentUrl(entry: DriveEntry): string {
     return apiUrl('/files/content', { path: entry.path })
   }
+}
+
+export function toAccount(me: WireMe): Account {
+  return { name: me.name, isAdmin: me.is_admin, usedBytes: me.used_bytes, quotaBytes: me.quota_bytes ?? null }
 }
 
 /** Ältere Server liefern `id` und `path` noch nicht; dann dient der Pfad als id. */
