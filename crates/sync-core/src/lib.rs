@@ -15,10 +15,13 @@
 //! 5. Aktionen einzeln ausführen; jede erfolgreiche Aktion wird sofort im
 //!    Zustand festgehalten, damit ein Abbruch an der richtigen Stelle
 //!    weitermacht.
+pub mod conflict;
 pub mod error;
+pub mod guard;
 pub mod hash;
 pub mod ignore;
 pub mod path;
+pub mod plan;
 pub mod remote;
 pub mod scan;
 pub mod state;
