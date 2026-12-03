@@ -1359,7 +1359,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Client registrieren (Dynamic Client Registration, RFC 7591), nur öffentliche Clients */
+        /**
+         * Client registrieren (Dynamic Client Registration, RFC 7591), nur öffentliche Clients
+         * @description Offen ohne Anmeldung, aber begrenzt: höchstens 100 registrierte Clients, darüber 400
+         *     `invalid_client_metadata`. Clients, die 30 Tage nach der Registrierung nie ein Token bekommen
+         *     haben, verfallen. `redirect_uris` nur `https://…` oder Loopback (`http://127.0.0.1:<port>/…`,
+         *     `http://localhost:<port>/…`), sonst 400 `invalid_redirect_uri`.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -1474,10 +1480,13 @@ export interface paths {
         put?: never;
         /**
          * Code oder Refresh-Token gegen Access-Token tauschen
-         * @description `authorization_code`: Code ist einmalig und 60 s gültig, `code_verifier` muss zur
+         * @description `client_id` muss zu dem Client gehören, für den Code bzw. Refresh-Token ausgestellt wurde,
+         *     sonst 400 `invalid_grant`.
+         *     `authorization_code`: Code ist einmalig und 60 s gültig, `code_verifier` muss zur
          *     `code_challenge` passen (S256), `redirect_uri` und `resource` wie bei /oauth/authorize.
          *     `refresh_token`: rotiert, jedes Refresh-Token gilt genau einmal; wird ein schon benutztes
          *     erneut vorgelegt, sind Access- und Refresh-Token dieser Freigabe widerrufen.
+         *     Abgelaufene Access-Tokens und verbrauchte oder widerrufene Refresh-Tokens räumt der Server auf.
          */
         post: {
             parameters: {
@@ -1545,7 +1554,9 @@ export interface paths {
         put?: never;
         /**
          * Zustimmung aus der Web-Seite; nur mit Web-Sitzung
-         * @description Die Web-Seite /oauth/zustimmung schickt die Parameter von /oauth/authorize weiter. Der Server
+         * @description Die Web-Seite /oauth/zustimmung zeigt neben `client_name` immer den Host der `redirect_uri`
+         *     (der Name ist frei wählbar, der Host nicht) und den Scope.
+         *     Sie schickt die Parameter von /oauth/authorize weiter. Der Server
          *     prüft sie erneut. `approve: false` leitet mit `error=access_denied` zurück. Mit Token statt
          *     Web-Sitzung → 403 `forbidden`.
          */
