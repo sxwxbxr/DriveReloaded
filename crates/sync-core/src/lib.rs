@@ -1,0 +1,27 @@
+//! Plattformunabhängiger Sync-Kern von DriveReloaded.
+//!
+//! Der Kern gleicht einen lokalen Ordner mit dem Server ab. Er kennt weder
+//! HTTP noch Tray oder Autostart: Der Server steckt hinter dem Trait
+//! [`Remote`], die Plattform-Clients (Windows, macOS, später iPad) binden den
+//! Kern nur ein.
+//!
+//! Ablauf eines Durchlaufs (siehe [`SyncEngine::sync`]):
+//! 1. Neue Server-Änderungen aus dem Journal holen und mit dem Cursor in der
+//!    Zustandsdatenbank vormerken ([`StateDb`]).
+//! 2. Den lokalen Ordner scannen ([`scan`]).
+//! 3. Pro Pfad lokal, Server und letzten gemeinsamen Stand vergleichen
+//!    ([`plan::decide`]).
+//! 4. Bei auffällig vielen Löschungen anhalten ([`guard`]).
+//! 5. Aktionen einzeln ausführen; jede erfolgreiche Aktion wird sofort im
+//!    Zustand festgehalten, damit ein Abbruch an der richtigen Stelle
+//!    weitermacht.
+pub mod error;
+pub mod hash;
+pub mod ignore;
+pub mod path;
+pub mod remote;
+
+pub use error::{SyncError, SyncResult};
+pub use hash::ContentHash;
+pub use path::SyncPath;
+pub use remote::{Remote, RemoteChange, RemoteChanges, RemoteError, RemoteFile, Revision};
