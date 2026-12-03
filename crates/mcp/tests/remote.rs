@@ -15,9 +15,11 @@ use serde_json::{Value, json};
 
 type Reply = Result<Json<Value>, (StatusCode, Json<ErrorBody>)>;
 
-fn check(headers: &HeaderMap) -> Result<(), (StatusCode, Json<ErrorBody>)> {
+/// `gut` ist ein Token der Art mcp, `geraet` eines der Art device.
+fn check(headers: &HeaderMap) -> Result<&'static str, (StatusCode, Json<ErrorBody>)> {
     match headers.get("authorization").and_then(|v| v.to_str().ok()) {
-        Some("Bearer gut") => Ok(()),
+        Some("Bearer gut") => Ok("mcp"),
+        Some("Bearer geraet") => Ok("device"),
         _ => Err((
             StatusCode::UNAUTHORIZED,
             Json(ErrorBody::new("unauthorized", "")),
@@ -26,9 +28,9 @@ fn check(headers: &HeaderMap) -> Result<(), (StatusCode, Json<ErrorBody>)> {
 }
 
 async fn me(headers: HeaderMap) -> Reply {
-    check(&headers)?;
+    let auth = check(&headers)?;
     Ok(Json(
-        json!({ "id": "1", "name": "seya", "is_admin": true, "used_bytes": 0 }),
+        json!({ "id": "1", "name": "seya", "is_admin": true, "used_bytes": 0, "auth": auth }),
     ))
 }
 
@@ -48,6 +50,10 @@ async fn spawn(router: Router) -> String {
 }
 
 async fn start() -> String {
+    start_with(vec!["127.0.0.1".into()]).await
+}
+
+async fn start_with(allowed_hosts: Vec<String>) -> String {
     let rest = spawn(
         Router::new()
             .route("/api/me", get(me))
@@ -57,7 +63,7 @@ async fn start() -> String {
     let remote = Remote {
         api: HttpDriveApi::new(rest, None).unwrap(),
         policy: Policy::new(Scope::Read, ["Tresor".to_owned()]),
-        allowed_hosts: vec!["127.0.0.1".into()],
+        allowed_hosts,
     };
     format!("{}/mcp", spawn(remote::router(remote)).await)
 }
@@ -94,17 +100,51 @@ async fn also_served_without_path_prefix() {
     client.cancel().await.unwrap();
 }
 
+fn initialize() -> Value {
+    json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "t", "version": "1" } } })
+}
+
 #[tokio::test]
-async fn missing_or_wrong_token_is_401() {
+async fn only_local_and_public_host_are_accepted() {
+    // `DR_ORIGIN` → Host mit Port prüft config::tests::remote_settings.
+    let public = Some("drive.sweber.dev:8443".to_owned());
+    let url = start_with(remote::allowed_hosts(public)).await;
+    let http = reqwest::Client::new();
+    let port = url.split(':').nth(2).unwrap().split('/').next().unwrap();
+    for (host, allowed) in [
+        ("evil.example".to_owned(), false),
+        ("drive.sweber.dev:8443".to_owned(), true),
+        ("drive.sweber.dev:9999".to_owned(), false),
+        (format!("localhost:{port}"), true),
+    ] {
+        let response = http
+            .post(&url)
+            .header("Host", &host)
+            .header("Authorization", "Bearer gut")
+            .header("Accept", "application/json, text/event-stream")
+            .json(&initialize())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            response.status().is_success(),
+            allowed,
+            "{host}: {}",
+            response.status()
+        );
+    }
+}
+
+#[tokio::test]
+async fn missing_wrong_or_device_token_is_401() {
     let url = start().await;
     let http = reqwest::Client::new();
-    let initialize = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-        "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "t", "version": "1" } } });
-    for auth in [None, Some("Bearer falsch")] {
+    for auth in [None, Some("Bearer falsch"), Some("Bearer geraet")] {
         let mut request = http
             .post(&url)
             .header("Accept", "application/json, text/event-stream")
-            .json(&initialize);
+            .json(&initialize());
         if let Some(auth) = auth {
             request = request.header("Authorization", auth);
         }

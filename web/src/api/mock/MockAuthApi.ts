@@ -1,5 +1,5 @@
-import type { AuthApi } from '../AuthApi'
-import { ApiError } from '../types'
+import type { AuthApi, ConsentRequest } from '../AuthApi'
+import { ApiError, type ApiToken, type NewToken } from '../types'
 import type { MockDriveApi } from './MockDriveApi'
 
 /** Gültige Einladung im Mock: /einladung/demo. */
@@ -8,6 +8,10 @@ export const MOCK_INVITE_TOKEN = 'demo'
 /** Ohne Passkey-Abfrage: der Mock meldet sofort an und ab, indem er die Sitzung der Mock-Ablage umschaltet. */
 export class MockAuthApi implements AuthApi {
   private readonly drive: MockDriveApi
+  private tokenList: ApiToken[] = [
+    { id: 't1', name: 'Laptop', kind: 'device', scope: 'write', createdAt: 1_764_000_000, lastUsedAt: 1_764_700_000, expiresAt: null },
+  ]
+  private nextTokenId = 2
 
   constructor(drive: MockDriveApi) {
     this.drive = drive
@@ -22,6 +26,14 @@ export class MockAuthApi implements AuthApi {
     this.drive.signedIn = false
   }
 
+  async consent(request: ConsentRequest, approve: boolean) {
+    if (!this.drive.signedIn) throw new ApiError('unauthorized', 'Nicht angemeldet')
+    const url = new URL(request.redirect_uri)
+    url.searchParams.set(approve ? 'code' : 'error', approve ? `mock-${request.scope}` : 'access_denied')
+    if (request.state) url.searchParams.set('state', request.state)
+    return url.toString()
+  }
+
   async invite(token: string) {
     if (token === 'abgelaufen') throw new ApiError('gone', 'Einladung abgelaufen')
     if (token !== MOCK_INVITE_TOKEN) throw new ApiError('not_found', 'Einladung unbekannt')
@@ -34,5 +46,21 @@ export class MockAuthApi implements AuthApi {
     if (!/^(?!\.)[\p{L}\p{N}._-]{1,32}$/u.test(name.trim())) throw new ApiError('invalid_input', 'Name ungültig')
     this.drive.signedIn = true
     return { ...(await this.drive.me()), name: name.trim(), isAdmin: false }
+  }
+
+  async tokens() {
+    return [...this.tokenList]
+  }
+
+  async createToken(input: NewToken) {
+    if (input.name.trim() === '') throw new ApiError('invalid_input', 'Name fehlt')
+    const token: ApiToken = { ...input, id: `t${this.nextTokenId++}`, createdAt: Math.floor(Date.now() / 1000), lastUsedAt: null, expiresAt: null }
+    this.tokenList.push(token)
+    return { token, secret: `dr_mock_${token.id}` }
+  }
+
+  async revokeToken(id: string) {
+    if (!this.tokenList.some((t) => t.id === id)) throw new ApiError('not_found', 'Token unbekannt')
+    this.tokenList = this.tokenList.filter((t) => t.id !== id)
   }
 }

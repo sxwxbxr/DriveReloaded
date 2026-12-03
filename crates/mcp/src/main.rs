@@ -30,12 +30,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     };
 
-    let mut allowed_hosts = vec!["localhost".into(), "127.0.0.1".into(), "::1".into()];
-    allowed_hosts.extend(config.public_host);
     let app = remote::router(Remote {
         api,
         policy,
-        allowed_hosts,
+        allowed_hosts: remote::allowed_hosts(config.public_host),
     });
     let listener = tokio::net::TcpListener::bind(&bind).await?;
     tracing::info!(url = %config.api_url, scope = ?config.scope, "DriveReloaded-MCP hört auf http://{bind}/mcp");

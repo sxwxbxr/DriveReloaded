@@ -25,6 +25,13 @@ pub struct Remote {
     pub allowed_hosts: Vec<String>,
 }
 
+/// Lokale Namen plus der öffentliche Host aus `DR_ORIGIN`; ohne Port dort gilt jeder Port.
+pub fn allowed_hosts(public_host: Option<String>) -> Vec<String> {
+    let mut hosts = vec!["localhost".into(), "127.0.0.1".into(), "::1".into()];
+    hosts.extend(public_host);
+    hosts
+}
+
 pub fn router(remote: Remote) -> Router {
     // Auch unter `/`, falls der Proxy das Präfix `/mcp` abschneidet (tailscale serve --set-path).
     Router::new()

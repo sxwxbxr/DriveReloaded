@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
-import { isApiError, type DriveEntry, type EntryId } from '../../api/types'
+import type { DriveEntry, EntryId } from '../../api/types'
 import { useApi } from '../../app/ApiContext'
 import { folderFromPathname, folderHref, type SectionId } from '../../app/routes'
 import { startDownload } from '../../shared/lib/download'
+import { errorMessage } from '../../shared/lib/errorMessage'
 import { joinPath, parentOf } from '../../shared/lib/paths'
 import { readSetting, writeSetting } from '../../shared/lib/storage'
 import { Menu } from '../../shared/ui/Menu'
@@ -22,6 +23,7 @@ import { LayoutToggle } from './LayoutToggle'
 import { PageHeading } from './PageHeading'
 import { PreviewOverlay } from './PreviewOverlay'
 import { SEARCH_SECTION, sectionById } from './sections'
+import { ShareDialog } from './ShareDialog'
 import { useEntries } from './useEntries'
 
 const LAYOUT_KEY = 'drivereloaded.layout'
@@ -44,6 +46,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
   const [selectedId, setSelectedId] = useState<EntryId | null>(null)
   const [menu, setMenu] = useState<{ entry: DriveEntry; at: Point } | null>(null)
   const [renaming, setRenaming] = useState<{ entry: DriveEntry; error?: string } | null>(null)
+  const [sharing, setSharing] = useState<DriveEntry | null>(null)
   const [preview, setPreview] = useState<{ entry: DriveEntry; src: string } | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
 
@@ -54,7 +57,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
       await action()
       if (success) setNotice(success)
     } catch (error) {
-      setNotice({ message: failureMessage(error) })
+      setNotice({ message: errorMessage(error, 'Aktion fehlgeschlagen') })
     }
     refresh()
   }
@@ -66,6 +69,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
     },
     download: (entry) => startDownload(api.contentUrl(entry), entry.name),
     rename: (entry) => setRenaming({ entry }),
+    share: (entry) => setSharing(entry),
     trash: (entry) =>
       run(async () => {
         const trashed = await api.moveToTrash(entry)
@@ -80,7 +84,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
       setRenaming(null)
       refresh()
     } catch (error) {
-      setRenaming({ entry, error: failureMessage(error) })
+      setRenaming({ entry, error: errorMessage(error, 'Aktion fehlgeschlagen') })
     }
   }
 
@@ -138,6 +142,16 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
           onClose={() => setRenaming(null)}
         />
       )}
+      {sharing && (
+        <ShareDialog
+          entry={sharing}
+          onShared={(user) => {
+            setSharing(null)
+            setNotice({ message: `Mit ${user} geteilt` })
+          }}
+          onClose={() => setSharing(null)}
+        />
+      )}
       {preview && (
         <PreviewOverlay
           entry={preview.entry}
@@ -156,13 +170,4 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
       )}
     </>
   )
-}
-
-/** Texte nach Fehlercode, nie nach der Servermeldung (siehe CONTRIBUTING.md). */
-function failureMessage(error: unknown): string {
-  if (isApiError(error, 'conflict')) return 'Name bereits vorhanden'
-  if (isApiError(error, 'invalid_input')) return 'Ungültiger Name'
-  if (isApiError(error, 'precondition_failed')) return 'Inzwischen geändert, bitte neu laden'
-  if (isApiError(error, 'not_found')) return 'Nicht mehr vorhanden'
-  return 'Aktion fehlgeschlagen'
 }

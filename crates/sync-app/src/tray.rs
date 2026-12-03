@@ -1,20 +1,26 @@
 //! Tray-Symbol (Windows) bzw. Menüleistensymbol (macOS) mit Statuszeile,
 //! letzten Änderungen und den Aktionen.
 
+use std::path::PathBuf;
+
 use drivereloaded_sync_agent::{AgentHandle, Status};
 use drivereloaded_sync_core::guard::MassDeletion;
-use tao::event::{Event, StartCause};
-use tao::event_loop::{ControlFlow, EventLoopBuilder};
+use tao::event::{Event, StartCause, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 use crate::config::{AppDir, Config};
+use crate::settings_page::{Form, Request, StartValues};
+use crate::settings_window::{SettingsWindow, autostart_enabled, set_autostart};
 use crate::status_view::{Badge, ICON_SIZE, RecentChanges, icon_rgba, status_line};
-use crate::{AppResult, start_agent};
+use crate::{AppResult, default_device_name, report, start_agent, token};
 
-enum UserEvent {
+pub enum UserEvent {
     Status(Status),
     Menu(MenuEvent),
+    /// Nachricht der Seite im Einstellungsfenster (JSON).
+    Settings(String),
 }
 
 struct Items {
@@ -31,14 +37,13 @@ struct Items {
 impl Items {
     fn new() -> Self {
         Self {
-            status: MenuItem::new("Wird gestartet …", false, None),
+            status: MenuItem::new("Nicht eingerichtet", false, None),
             recent: Submenu::new("Letzte Änderungen", false),
             open_folder: MenuItem::new("Ordner öffnen", true, None),
             open_web: MenuItem::new("Web öffnen", true, None),
             pause: MenuItem::new("Pause", true, None),
             allow_deletions: MenuItem::new("Löschungen trotzdem ausführen", false, None),
-            // shortcut: Einstellungen noch per `einrichten`; das Fenster mit Ordnerwahl folgt im nächsten PR.
-            settings: MenuItem::new("Einstellungen", false, None),
+            settings: MenuItem::new("Einstellungen", true, None),
             quit: MenuItem::new("Beenden", true, None),
         }
     }
@@ -61,7 +66,10 @@ impl Items {
     }
 }
 
-pub fn run(app: AppDir, config: Config) -> AppResult<()> {
+pub fn run(dir: AppDir) -> AppResult<()> {
+    let Some(_lock) = dir.lock()? else {
+        return Err("DriveReloaded läuft bereits.".into());
+    };
     #[allow(unused_mut)] // nur unter macOS verändert
     let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     #[cfg(target_os = "macos")]
@@ -70,81 +78,240 @@ pub fn run(app: AppDir, config: Config) -> AppResult<()> {
         // Nur Menüleiste, kein Dock-Symbol.
         event_loop.set_activation_policy(ActivationPolicy::Accessory);
     }
-
     let proxy = event_loop.create_proxy();
     MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |event| {
         let _ = proxy.send_event(UserEvent::Menu(event));
     })));
-    let proxy = event_loop.create_proxy();
-    let mut agent: Option<AgentHandle> = Some(start_agent(&app, &config, move |status| {
-        let _ = proxy.send_event(UserEvent::Status(status));
-    })?);
 
     let items = Items::new();
     let menu = items.menu()?;
-    let mut tray: Option<TrayIcon> = None;
-    let mut recent = RecentChanges::default();
-    let mut paused = false;
-    let mut held_back: Option<MassDeletion> = None;
+    let mut app = App {
+        config: dir.load()?,
+        dir,
+        proxy: event_loop.create_proxy(),
+        items,
+        agent: None,
+        tray: None,
+        settings: None,
+        recent: RecentChanges::default(),
+        paused: false,
+        held_back: None,
+    };
 
-    event_loop.run(move |event, _, control_flow| {
+    event_loop.run(move |event, target, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
             // Unter macOS darf das Symbol erst entstehen, wenn die Schleife läuft.
-            Event::NewEvents(StartCause::Init) => match build_tray(&menu) {
-                Ok(icon) => tray = Some(icon),
-                Err(error) => {
-                    tracing::error!(%error, "Tray-Symbol nicht erstellt");
-                    *control_flow = ControlFlow::Exit;
+            Event::NewEvents(StartCause::Init) => {
+                match build_tray(&menu) {
+                    Ok(icon) => app.tray = Some(icon),
+                    Err(error) => {
+                        report(&format!("Tray-Symbol nicht erstellt: {error}"));
+                        *control_flow = ControlFlow::Exit;
+                        return;
+                    }
                 }
-            },
-            Event::UserEvent(UserEvent::Status(status)) => {
-                if let Status::UpToDate(report) | Status::Incomplete(report) = &status {
-                    recent.record(report);
-                    show_recent(&items.recent, &recent);
-                }
-                held_back = match &status {
-                    Status::NeedsConfirmation(mass) => Some(*mass),
-                    _ => None,
-                };
-                items.allow_deletions.set_enabled(held_back.is_some());
-                if let Some(tray) = &tray {
-                    show_status(tray, &items, &status);
+                match app.config.is_some() {
+                    true => app.restart_agent(),
+                    false => app.open_settings(target),
                 }
             }
+            Event::UserEvent(UserEvent::Status(status)) => app.show(status),
             Event::UserEvent(UserEvent::Menu(event)) => {
-                let Some(handle) = &agent else { return };
-                let id = &event.id;
-                if id == items.open_folder.id() {
-                    open(&config.sync_root.to_string_lossy());
-                } else if id == items.open_web.id() {
-                    open(&config.server_url);
-                } else if id == items.pause.id() {
-                    paused = !paused;
-                    if paused {
-                        handle.pause();
-                    } else {
-                        handle.resume();
-                    }
-                    items
-                        .pause
-                        .set_text(if paused { "Fortsetzen" } else { "Pause" });
-                } else if id == items.allow_deletions.id() {
-                    // Nur die angezeigte Zahl freigeben, nicht was danach dazukommt.
-                    if let Some(confirmed) = held_back.take() {
-                        items.allow_deletions.set_enabled(false);
-                        handle.allow_mass_deletion(confirmed);
-                    }
-                } else if id == items.quit.id() {
-                    // Erst den Dienst anhalten, damit kein Abgleich mittendrin abbricht.
-                    agent = None;
-                    tray = None;
-                    *control_flow = ControlFlow::Exit;
+                if app.handle_menu(&event, target) == Flow::Quit {
+                    app.quit(control_flow);
+                }
+            }
+            Event::UserEvent(UserEvent::Settings(message)) => app.handle_settings(&message),
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                window_id,
+                ..
+            } if app.settings.as_ref().is_some_and(|w| w.id() == window_id) => {
+                app.settings = None;
+                // Ohne Einstellungen gibt es nichts abzugleichen.
+                if app.config.is_none() {
+                    app.quit(control_flow);
                 }
             }
             _ => {}
         }
     })
+}
+
+#[derive(PartialEq, Eq)]
+enum Flow {
+    Continue,
+    Quit,
+}
+
+struct App {
+    dir: AppDir,
+    config: Option<Config>,
+    proxy: EventLoopProxy<UserEvent>,
+    items: Items,
+    agent: Option<AgentHandle>,
+    tray: Option<TrayIcon>,
+    settings: Option<SettingsWindow>,
+    recent: RecentChanges,
+    paused: bool,
+    /// Zuletzt gemeldete Massenlöschung, die der Nutzer freigeben kann.
+    held_back: Option<MassDeletion>,
+}
+
+impl App {
+    fn restart_agent(&mut self) {
+        // Erst den alten Dienst beenden, er hält den Abgleichsstand offen.
+        self.agent = None;
+        self.paused = false;
+        self.items.pause.set_text("Pause");
+        let Some(config) = &self.config else { return };
+        let proxy = self.proxy.clone();
+        match start_agent(&self.dir, config, move |status| {
+            let _ = proxy.send_event(UserEvent::Status(status));
+        }) {
+            Ok(agent) => self.agent = Some(agent),
+            Err(error) => self.show(Status::Failed(error.to_string())),
+        }
+    }
+
+    fn show(&mut self, status: Status) {
+        if let Status::UpToDate(report) | Status::Incomplete(report) = &status {
+            self.recent.record(report);
+            show_recent(&self.items.recent, &self.recent);
+        }
+        self.held_back = match &status {
+            Status::NeedsConfirmation(mass) => Some(*mass),
+            _ => None,
+        };
+        self.items
+            .allow_deletions
+            .set_enabled(self.held_back.is_some());
+        if let Some(tray) = &self.tray {
+            show_status(tray, &self.items, &status);
+        }
+    }
+
+    fn handle_menu(
+        &mut self,
+        event: &MenuEvent,
+        target: &EventLoopWindowTarget<UserEvent>,
+    ) -> Flow {
+        let id = &event.id;
+        if id == self.items.quit.id() {
+            return Flow::Quit;
+        }
+        if id == self.items.settings.id() {
+            self.open_settings(target);
+            return Flow::Continue;
+        }
+        let (Some(agent), Some(config)) = (&self.agent, &self.config) else {
+            return Flow::Continue;
+        };
+        if id == self.items.open_folder.id() {
+            open(&config.sync_root.to_string_lossy());
+        } else if id == self.items.open_web.id() {
+            open(&config.server_url);
+        } else if id == self.items.pause.id() {
+            self.paused = !self.paused;
+            if self.paused {
+                agent.pause();
+            } else {
+                agent.resume();
+            }
+            let label = if self.paused { "Fortsetzen" } else { "Pause" };
+            self.items.pause.set_text(label);
+        } else if id == self.items.allow_deletions.id() {
+            // Nur die angezeigte Zahl freigeben, nicht was danach dazukommt.
+            if let Some(confirmed) = self.held_back.take() {
+                self.items.allow_deletions.set_enabled(false);
+                agent.allow_mass_deletion(confirmed);
+            }
+        }
+        Flow::Continue
+    }
+
+    fn open_settings(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
+        if let Some(window) = &self.settings {
+            window.focus();
+            return;
+        }
+        let start = StartValues::new(
+            self.config.as_ref(),
+            default_device_name(),
+            autostart_enabled(),
+        );
+        match SettingsWindow::open(target, &start, self.proxy.clone()) {
+            Ok(window) => {
+                // Menüleisten-Apps sind unter macOS nicht aktiv; Fenster nach vorn holen.
+                window.focus();
+                self.settings = Some(window);
+            }
+            Err(error) => report(&format!("Einstellungen nicht geöffnet: {error}")),
+        }
+    }
+
+    fn handle_settings(&mut self, message: &str) {
+        if self.settings.is_none() {
+            return;
+        }
+        match serde_json::from_str::<Request>(message) {
+            Ok(Request::Ordner) => {
+                if let Some(window) = &self.settings {
+                    window.pick_folder();
+                }
+            }
+            Ok(Request::Speichern(form)) => match self.save(form) {
+                Ok(()) => self.settings = None,
+                Err(error) => {
+                    if let Some(window) = &self.settings {
+                        window.show_error(&error.to_string());
+                    }
+                }
+            },
+            Err(error) => tracing::warn!(%error, "Unbekannte Nachricht des Einstellungsfensters"),
+        }
+    }
+
+    fn save(&mut self, form: Form) -> AppResult<()> {
+        let config = Config {
+            server_url: form.server_url.trim().trim_end_matches('/').to_owned(),
+            sync_root: PathBuf::from(form.sync_root.trim()),
+            device_name: form.device_name.trim().to_owned(),
+        };
+        self.dir.validate(&config)?;
+        let token = form.token.trim();
+        if token.is_empty() && token::load(&config.server_url).is_err() {
+            return Err("Bitte das Geräte-Token aus der Weboberfläche eintragen.".into());
+        }
+        if self.config.as_ref() != Some(&config) {
+            // Anhalten, bevor `save` einen veralteten Abgleichsstand löscht.
+            self.agent = None;
+            if let Err(error) = self.dir.save(&config) {
+                // Mit den bisherigen Einstellungen (und dem alten Token) weiter abgleichen.
+                self.restart_agent();
+                return Err(error.into());
+            }
+            self.config = Some(config.clone());
+        }
+        // Token und Autostart erst nach dem Speichern, damit ein Fehlschlag oben nichts halb ändert.
+        let stored = match token {
+            "" => Ok(()),
+            token => token::store(&config.server_url, token),
+        };
+        self.restart_agent();
+        stored?;
+        set_autostart(form.autostart)?;
+        Ok(())
+    }
+
+    fn quit(&mut self, control_flow: &mut ControlFlow) {
+        // Erst den Dienst anhalten, damit kein Abgleich mittendrin abbricht.
+        self.agent = None;
+        self.settings = None;
+        self.tray = None;
+        *control_flow = ControlFlow::Exit;
+    }
 }
 
 fn build_tray(menu: &Menu) -> AppResult<TrayIcon> {

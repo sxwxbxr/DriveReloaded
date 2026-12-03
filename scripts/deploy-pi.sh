@@ -11,13 +11,15 @@ tar -C web/dist -czf /tmp/dr-web.tgz .
 scp "$BIN/drivereloaded-server" "$BIN/drivereloaded-mcp" /tmp/dr-web.tgz   deploy/drivereloaded.service deploy/drivereloaded-mcp.service "$PI":/tmp/
 
 ssh "$PI" 'set -e
-  id drivereloaded >/dev/null 2>&1 || sudo useradd --system --no-create-home --shell /usr/sbin/nologin --groups media drivereloaded
+  id drivereloaded >/dev/null 2>&1 || sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin drivereloaded
   # Nie in einen fremden, schon gefüllten Ordner schreiben
   if [ -d /mnt/media/drive ] && [ "$(stat -c %U /mnt/media/drive)" != drivereloaded ] && [ -n "$(ls -A /mnt/media/drive)" ]; then
     echo "/mnt/media/drive existiert schon mit fremdem Inhalt, Abbruch" >&2; exit 1
   fi
-  # setgid: neue Dateien gehören der Gruppe media, egal ob über DriveReloaded oder Samba angelegt
-  sudo install -d -o drivereloaded -g media -m 2770 /mnt/media/drive
+  # Strikt getrennt von Samba ([media] arbeitet als swbr): nur der Dienst kommt hinein (Seya, 3.12.)
+  sudo install -d -o drivereloaded -g drivereloaded -m 0700 /mnt/media/drive
+  # Prüfung: was Samba darf, darf swbr; swbr darf nicht hinein
+  if sudo -u swbr test -r /mnt/media/drive; then echo "/mnt/media/drive für swbr lesbar, Abbruch" >&2; exit 1; fi
   sudo install -d /opt/drivereloaded/web
   sudo install -m 755 /tmp/drivereloaded-server /tmp/drivereloaded-mcp /opt/drivereloaded/
   sudo rm -rf /opt/drivereloaded/web/* && sudo tar -C /opt/drivereloaded/web -xzf /tmp/dr-web.tgz

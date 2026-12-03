@@ -1,6 +1,8 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import { MockDriveApi } from '../../api/mock/MockDriveApi'
+import { ApiError } from '../../api/types'
 import { renderApp } from '../../test/renderApp'
 
 const rowOf = async (name: string) => (await screen.findByRole('button', { name })).closest('tr')!
@@ -29,9 +31,27 @@ describe('Nutzerseite', () => {
     expect(menu).toHaveStyle({ left: '300px', top: '200px' })
     expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
       'Herunterladen',
+      'Teilen',
       'Umbenennen',
       'In den Papierkorb',
     ])
+  })
+
+  it('shares an entry with another user by name', async () => {
+    const { api } = renderApp()
+    fireEvent.contextMenu(await rowOf('Notizen.txt'), { clientX: 10, clientY: 10 })
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Teilen' }))
+    const dialog = screen.getByRole('dialog', { name: '„Notizen.txt“ teilen' })
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Nutzername' }), 'Niemand')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Teilen' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Nutzer oder Eintrag nicht gefunden')
+
+    await userEvent.clear(within(dialog).getByRole('textbox', { name: 'Nutzername' }))
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Nutzername' }), 'Mia')
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Rechte' }), 'Lesen und schreiben')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Teilen' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Mit Mia geteilt')
+    expect(api.shares).toEqual([expect.objectContaining({ path: 'Notizen.txt', userName: 'Mia', permission: 'write' })])
   })
 
   it('moves an entry to the trash and brings it back with undo', async () => {
@@ -149,6 +169,16 @@ describe('Nutzerseite', () => {
     fireEvent.dragOver(main, { dataTransfer })
     fireEvent.drop(main, { dataTransfer })
     expect(await screen.findByText('Quittung.pdf', { selector: 'td *' }, { timeout: 3000 })).toBeInTheDocument()
+  })
+
+  it('says so when the server is in maintenance', async () => {
+    const list = vi.spyOn(MockDriveApi.prototype, 'listFolder').mockRejectedValue(new ApiError('maintenance', 'Wartung'))
+    try {
+      renderApp()
+      expect(await screen.findByRole('alert')).toHaveTextContent('Wartung, bitte später erneut versuchen')
+    } finally {
+      list.mockRestore()
+    }
   })
 
   it('searches once after a typing pause, not per letter', async () => {
