@@ -1,6 +1,7 @@
 mod admin;
 mod auth;
 mod passkey;
+mod sysinfo;
 
 use std::io;
 use std::path::PathBuf;
@@ -32,6 +33,8 @@ struct AppState {
     ceremonies: passkey::Ceremonies,
     /// Öffentliche Adresse ohne `/` am Ende, z. B. `https://drive.sweber.dev`; daraus RP-ID und Einladungslinks.
     origin: String,
+    /// Wartungsmodus: nur Admins kommen rein, alle anderen 503.
+    maintenance: std::sync::atomic::AtomicBool,
     started: Instant,
 }
 
@@ -58,6 +61,7 @@ async fn main() -> io::Result<()> {
         webauthn: passkey::webauthn(&origin)?,
         ceremonies: passkey::Ceremonies::default(),
         origin,
+        maintenance: Default::default(),
         started: Instant::now(),
     });
     if let Some(url) = passkey::bootstrap_admin(&state)? {
@@ -125,8 +129,9 @@ fn router(state: Arc<AppState>, body_limit: usize) -> Router {
 }
 
 async fn health(State(s): Shared) -> Json<Value> {
+    let maintenance = s.maintenance.load(std::sync::atomic::Ordering::Relaxed);
     Json(json!({
-        "status": "ok",
+        "status": if maintenance { "maintenance" } else { "ok" },
         "version": env!("CARGO_PKG_VERSION"),
         "uptime_secs": s.started.elapsed().as_secs(),
     }))
@@ -287,6 +292,7 @@ mod tests {
             webauthn: passkey::webauthn("http://localhost:8080").unwrap(),
             ceremonies: passkey::Ceremonies::default(),
             origin: "http://localhost:8080".into(),
+            maintenance: Default::default(),
             started: Instant::now(),
         })
     }
