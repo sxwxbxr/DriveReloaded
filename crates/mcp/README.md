@@ -36,6 +36,8 @@ Endgültiges Löschen gibt es über MCP bewusst nicht. Bibliotheken (`@…`) und
 | `DR_API_TOKEN` | – | API-Token mit `kind: mcp` aus `POST /api/tokens` |
 | `DR_MCP_SCOPE` | `read` | `read` oder `write` |
 | `DR_MCP_VAULT_FOLDERS` | `Tresor` | Ordner auf oberster Ebene, kommagetrennt, nie erreichbar |
+| `DR_MCP_BIND` | – | Gesetzt (z. B. `127.0.0.1:8090`): Fernzugriff per HTTP unter `/mcp` statt stdio |
+| `DR_ORIGIN` | – | Öffentliche Adresse, z. B. `https://drive.sweber.dev`; ihr Host wird zugelassen |
 
 ## Ausprobieren auf dem Windows-PC
 
@@ -89,3 +91,11 @@ Endpunkt der Server noch nicht hat, melden „noch nicht angeboten“.
 Gegen den Pi: `DR_API_URL=https://drive.sweber.dev` (bzw. die Tailnet-Adresse) und ein dort erzeugtes Token.
 
 Logs gehen nach stderr (`RUST_LOG=info`), stdout gehört dem Protokoll.
+
+## Fernzugriff (Streamable HTTP)
+
+Mit `DR_MCP_BIND` läuft der Dienst ohne eigenes Token: jede Anfrage bringt `Authorization: Bearer <token>` mit, angenommen werden nur Tokens der Art `mcp`. Ohne gültiges Token antwortet er 401.
+
+```
+claude mcp add --transport http drivereloaded https://drive.sweber.dev/mcp --header "Authorization: Bearer <token>"
+```
