@@ -72,6 +72,8 @@ paths:
         Der Server schreibt den Körper gestreamt auf die Platte. Grösser als `max_upload_bytes`
         (Standard 50 GB) → 413 `payload_too_large`, mit Content-Length schon vor dem Hochladen.
         Bricht der Upload ab, bleibt die bisherige Fassung unverändert.
+        Reicht der Platz nicht (Platte abzüglich 1 GB Reserve, oder `quota_bytes` in der eigenen Ablage)
+        → 507 `insufficient_storage`, mit Content-Length schon vor dem Hochladen.
         Über Cloudflare (öffentliche Adresse, später) gelten höchstens 100 MB je Anfrage; dafür kommt tus (/uploads).
       parameters:
         - $ref: "#/components/parameters/Path"
@@ -984,6 +986,7 @@ components:
         - gone                 # 410, Einladung abgelaufen oder eingelöst
         - precondition_failed  # 412, rev passt nicht
         - payload_too_large    # 413
+        - insufficient_storage # 507
         - internal             # 500
         - maintenance          # 503
 

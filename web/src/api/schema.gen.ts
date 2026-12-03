@@ -88,6 +88,8 @@ export interface paths {
          *     Der Server schreibt den Körper gestreamt auf die Platte. Grösser als `max_upload_bytes`
          *     (Standard 50 GB) → 413 `payload_too_large`, mit Content-Length schon vor dem Hochladen.
          *     Bricht der Upload ab, bleibt die bisherige Fassung unverändert.
+         *     Reicht der Platz nicht (Platte abzüglich 1 GB Reserve, oder `quota_bytes` in der eigenen Ablage)
+         *     → 507 `insufficient_storage`, mit Content-Length schon vor dem Hochladen.
          *     Über Cloudflare (öffentliche Adresse, später) gelten höchstens 100 MB je Anfrage; dafür kommt tus (/uploads).
          */
         put: {
@@ -2125,7 +2127,7 @@ export interface components {
          * @description Neue Codes können dazukommen; unbekannte wie `internal` behandeln.
          * @enum {string}
          */
-        ErrorCode: "invalid_input" | "unauthorized" | "forbidden" | "vault_locked" | "not_found" | "conflict" | "cursor_expired" | "gone" | "precondition_failed" | "payload_too_large" | "internal" | "maintenance";
+        ErrorCode: "invalid_input" | "unauthorized" | "forbidden" | "vault_locked" | "not_found" | "conflict" | "cursor_expired" | "gone" | "precondition_failed" | "payload_too_large" | "insufficient_storage" | "internal" | "maintenance";
         Me: {
             id: string;
             name: string;

@@ -17,6 +17,21 @@ pub fn disk_usage(dir: &Path) -> Option<(u64, u64)> {
     parse_df(&String::from_utf8_lossy(&out.stdout))
 }
 
+/// Für den Dienstnutzer freie Bytes unter `dir` (ohne die root vorbehaltenen Blöcke).
+pub fn disk_avail(dir: &Path) -> Option<u64> {
+    let out = Command::new("df")
+        .args(["-B1", "--output=avail"])
+        .arg(dir)
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .nth(1)?
+        .trim()
+        .parse()
+        .ok()
+}
+
 fn parse_df(s: &str) -> Option<(u64, u64)> {
     let mut nums = s.lines().nth(1)?.split_whitespace().map(str::parse::<u64>);
     Some((nums.next()?.ok()?, nums.next()?.ok()?))
