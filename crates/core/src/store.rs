@@ -130,10 +130,20 @@ fn trash_key(id: i64) -> String {
 }
 
 /// Hängt ids und Hashes von `from` (und allem darunter) auf `to` um; Reste unter `to` machen Platz.
+/// Hängt ids, Hashes und Versionen von `from` (samt allem darunter) nach `to` um; im Aufrufer in einer Transaktion.
 fn move_meta(db: &Connection, from: &str, to: &str) -> io::Result<()> {
+    // Reste unter dem Ziel (z. B. über Samba gelöscht) machen Platz, sonst bricht UNIQUE
     for table in ["ids", "hashes"] {
         db.execute(&format!("DELETE FROM {table} WHERE {UNDER}"), [to])
             .map_err(db_err)?;
+    }
+    // Versionen sind Nutzerdaten: nie löschen, nur aus dem Weg hängen, damit sie keiner neuen Datei zugeordnet werden
+    db.execute(
+        &format!("UPDATE versions SET path = '{ORPHAN}' || path WHERE {UNDER}"),
+        [to],
+    )
+    .map_err(db_err)?;
+    for table in ["ids", "hashes", "versions"] {
         db.execute(
             &format!("UPDATE {table} SET path = ?2 || substr(path, length(?1) + 1) WHERE {UNDER}"),
             [from, to],
@@ -142,6 +152,9 @@ fn move_meta(db: &Connection, from: &str, to: &str) -> io::Result<()> {
     }
     Ok(())
 }
+
+/// Schlüsselpräfix für Versionen, deren Datei es nicht mehr gibt.
+const ORPHAN: &str = ":orphan/";
 
 /// Pfad und alles darunter (`?1` = Pfad), ohne LIKE-Platzhalter.
 const UNDER: &str = "(path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || '/')";
@@ -244,7 +257,7 @@ impl Store {
         }
         let is_dir = abs.is_dir();
         let deleted_at = now();
-        let db = self.lock()?;
+        let mut db = self.lock()?;
         check_rev(&abs, if_match)?;
         db.execute(
             "INSERT INTO trash (path, is_dir, deleted_at) VALUES (?1, ?2, ?3)",
@@ -258,7 +271,9 @@ impl Store {
             return Err(e);
         }
         // ids und Hashes wandern mit in den Papierkorb, damit Wiederherstellen dieselben ids zurückgibt
-        move_meta(&db, &path, &trash_key(id))?;
+        let tx = db.transaction().map_err(db_err)?;
+        move_meta(&tx, &path, &trash_key(id))?;
+        tx.commit().map_err(db_err)?;
         Ok(TrashEntry {
             id,
             path,
@@ -289,7 +304,7 @@ impl Store {
 
     /// Stellt am alten Ort wieder her. Ist der Ort belegt, bekommt die Datei einen freien Namen statt zu überschreiben.
     pub fn restore(&self, id: i64) -> io::Result<String> {
-        let db = self.lock()?;
+        let mut db = self.lock()?;
         let path: String = db
             .query_row("SELECT path FROM trash WHERE id = ?1", [id], |r| r.get(0))
             .optional()
@@ -303,7 +318,9 @@ impl Store {
         db.execute("DELETE FROM trash WHERE id = ?1", [id])
             .map_err(db_err)?;
         let restored = self.rel_of(&target.canonicalize()?);
-        move_meta(&db, &trash_key(id), &restored)?;
+        let tx = db.transaction().map_err(db_err)?;
+        move_meta(&tx, &trash_key(id), &restored)?;
+        tx.commit().map_err(db_err)?;
         Ok(restored)
     }
 
@@ -520,25 +537,14 @@ impl Store {
         std::fs::rename(&src, &dst)?;
         let to_path = self.rel_of(&dst);
         let moved = (|| {
-            let tx = db.transaction()?;
-            // Reste unter dem Ziel (z. B. über Samba gelöscht) machen Platz, sonst bricht UNIQUE
-            for table in ["ids", "hashes"] {
-                tx.execute(&format!("DELETE FROM {table} WHERE {UNDER}"), [&to_path])?;
-            }
-            for table in ["ids", "hashes", "versions"] {
-                tx.execute(
-                    &format!(
-                        "UPDATE {table} SET path = ?2 || substr(path, length(?1) + 1) WHERE {UNDER}"
-                    ),
-                    [&from_path, &to_path],
-                )?;
-            }
-            tx.commit()
+            let tx = db.transaction().map_err(db_err)?;
+            move_meta(&tx, &from_path, &to_path)?;
+            tx.commit().map_err(db_err)
         })();
         if let Err(e) = moved {
             // Platte und Datenbank sollen zusammenpassen: Verschiebung zurücknehmen
             return Err(match std::fs::rename(&dst, &src) {
-                Ok(()) => db_err(e),
+                Ok(()) => e,
                 // beides im Fehler, damit der Server es protokolliert: Platte und DB passen jetzt nicht zusammen
                 Err(back) => io::Error::other(format!(
                     "DB-Fehler beim Verschieben ({e}), Zurücknehmen gescheitert ({back}): {to_path} prüfen"
@@ -808,6 +814,42 @@ mod tests {
         }
         // nur oberste Ebene ist reserviert
         s.create_folder("Fotos/@ok").unwrap();
+    }
+
+    #[test]
+    fn versions_follow_trash_and_never_attach_to_a_new_file() {
+        let s = store("versionen-papierkorb");
+        let e = s.write("doc.txt", b"1", None).unwrap();
+        s.write("doc.txt", b"2", Some(&e.rev)).unwrap();
+        let rev = s.entry("doc.txt").unwrap().rev;
+        let trashed = s.trash("doc.txt", Some(&rev)).unwrap();
+        s.write("doc.txt", b"neu", None).unwrap();
+        assert!(s.versions("doc.txt").unwrap().is_empty(), "fremde Historie");
+        let restored = s.restore(trashed.id).unwrap();
+        assert_ne!(restored, "doc.txt");
+        assert_eq!(s.versions(&restored).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn move_parks_stale_versions_at_target_instead_of_deleting() {
+        let s = store("versionen-ziel");
+        for name in ["a.txt", "b.txt"] {
+            let e = s.write(name, b"1", None).unwrap();
+            s.write(name, b"2", Some(&e.rev)).unwrap();
+        }
+        std::fs::remove_file(s.files.join("b.txt")).unwrap(); // z. B. über Samba gelöscht
+        s.rename("a.txt", "b.txt", None).unwrap();
+        assert_eq!(s.versions("b.txt").unwrap().len(), 1);
+        let parked: i64 = s
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM versions WHERE path = ':orphan/b.txt'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(parked, 1);
     }
 
     #[test]
