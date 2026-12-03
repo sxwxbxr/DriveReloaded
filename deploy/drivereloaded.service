@@ -11,11 +11,12 @@ User=drivereloaded
 Group=media
 UMask=0002
 Environment=DR_DATA_DIR=/mnt/media/drive
-# Nur im Tailnet erreichbar, bis der Passkey-Login steht
-Environment=DR_BIND=100.73.91.22:8080
+# Nur lokal; nach aussen (HTTPS im Tailnet) über `tailscale serve`, Passkeys brauchen HTTPS
+Environment=DR_BIND=127.0.0.1:8080
+# DR_ORIGIN (https://<pi>.<tailnet>.ts.net) schreibt deploy-pi.sh hierhin, damit kein Hostname im Repo steht
+EnvironmentFile=/etc/drivereloaded.env
 Environment=DR_WEB_DIR=/opt/drivereloaded/web
 ExecStart=/opt/drivereloaded/drivereloaded-server
-# Tailscale-Adresse ist beim Booten evtl. noch nicht da: einfach erneut versuchen
 Restart=on-failure
 RestartSec=5
 
