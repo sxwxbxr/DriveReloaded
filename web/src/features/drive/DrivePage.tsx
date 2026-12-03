@@ -1,10 +1,10 @@
-import { errorMessage } from '../../shared/lib/errorMessage'
 import { useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import type { DriveEntry, EntryId } from '../../api/types'
 import { useApi } from '../../app/ApiContext'
 import { folderFromPathname, folderHref, type SectionId } from '../../app/routes'
 import { startDownload } from '../../shared/lib/download'
+import { errorMessage } from '../../shared/lib/errorMessage'
 import { joinPath, parentOf } from '../../shared/lib/paths'
 import { readSetting, writeSetting } from '../../shared/lib/storage'
 import { Menu } from '../../shared/ui/Menu'
@@ -158,5 +158,3 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
     </>
   )
 }
-
-/** Texte nach Fehlercode, nie nach der Servermeldung (siehe CONTRIBUTING.md). */

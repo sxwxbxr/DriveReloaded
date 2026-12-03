@@ -1,6 +1,9 @@
 import { isApiError } from '../../api/types'
 
-/** Kurzer Text zu einem Fehler aus der API; `fallback`, wenn kein bekannter Code passt. */
+/**
+ * Kurzer Text zu einem Fehler aus der API; `fallback`, wenn kein bekannter Code passt.
+ * Texte nach Fehlercode, nie nach der Servermeldung (siehe CONTRIBUTING.md).
+ */
 export function errorMessage(error: unknown, fallback: string): string {
   if (isApiError(error, 'maintenance')) return 'Wartung, bitte später erneut versuchen'
   if (isApiError(error, 'conflict')) return 'Name bereits vorhanden'

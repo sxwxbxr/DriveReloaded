@@ -1,7 +1,7 @@
-import { errorMessage } from '../../shared/lib/errorMessage'
 import { useEffect, useState } from 'react'
 import { isApiError, type DriveEntry } from '../../api/types'
 import { useApi } from '../../app/ApiContext'
+import { errorMessage } from '../../shared/lib/errorMessage'
 import type { Section } from './sections'
 
 type LoadState =
