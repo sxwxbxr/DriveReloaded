@@ -148,8 +148,10 @@ export class MockDriveApi implements DriveApi {
     return this.insert(parentPath, file.name, { isDir: false, size: file.size, mime: file.type || undefined })
   }
 
+  /** Liefert einen echten, herunterladbaren Platzhalter-Inhalt, damit „Herunterladen“ eine Datei erzeugt. */
   contentUrl(entry: DriveEntry): string {
-    return `#mock-content-${encodeURIComponent(entry.path)}`
+    const content = new Blob([`Mock-Inhalt von ${entry.path}\n`], { type: entry.mime ?? 'text/plain' })
+    return URL.createObjectURL(content)
   }
 
   private insert(parentPath: string, name: string, fields: Pick<DriveEntry, 'isDir' | 'size' | 'mime'>): DriveEntry {

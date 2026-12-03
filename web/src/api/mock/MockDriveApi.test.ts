@@ -78,4 +78,9 @@ describe('MockDriveApi', () => {
     expect(recent.every((e) => !e.isDir)).toBe(true)
     expect(recent[0]!.modified).toBeGreaterThanOrEqual(recent[1]!.modified)
   })
+
+  it('serves downloadable placeholder content', async () => {
+    const url = api.contentUrl(await byName('', 'Notizen.txt'))
+    expect(url).toMatch(/^blob:/)
+  })
 })
