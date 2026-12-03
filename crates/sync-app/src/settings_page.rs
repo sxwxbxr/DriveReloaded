@@ -14,6 +14,9 @@ pub struct StartValues {
     pub sync_root: String,
     pub autostart: bool,
     pub has_token: bool,
+    pub files_on_demand: bool,
+    /// Nur unter Windows gibt es Platzhalter.
+    pub on_demand_supported: bool,
 }
 
 impl StartValues {
@@ -26,6 +29,8 @@ impl StartValues {
                 .unwrap_or_default(),
             autostart,
             has_token: config.is_some(),
+            files_on_demand: config.is_some_and(|c| c.files_on_demand),
+            on_demand_supported: cfg!(windows),
         }
     }
 }
@@ -46,6 +51,8 @@ pub struct Form {
     pub device_name: String,
     pub sync_root: String,
     pub autostart: bool,
+    #[serde(default)]
+    pub files_on_demand: bool,
 }
 
 pub fn page(start: &StartValues) -> serde_json::Result<String> {
@@ -69,6 +76,8 @@ mod tests {
             sync_root: String::new(),
             autostart: false,
             has_token: false,
+            files_on_demand: false,
+            on_demand_supported: false,
         };
         let html = page(&start).unwrap();
         assert_eq!(html.matches("</script>").count(), 1);
@@ -77,11 +86,12 @@ mod tests {
 
     #[test]
     fn parses_requests_from_the_page() {
-        let save = r#"{"aktion":"speichern","server_url":"https://x","token":"","device_name":"PC","sync_root":"C:\\Drive","autostart":true}"#;
+        let save = r#"{"aktion":"speichern","server_url":"https://x","token":"","device_name":"PC","sync_root":"C:\\Drive","autostart":true,"files_on_demand":true}"#;
         match serde_json::from_str::<Request>(save).unwrap() {
             Request::Speichern(form) => {
                 assert_eq!(form.sync_root, r"C:\Drive");
                 assert!(form.autostart);
+                assert!(form.files_on_demand);
             }
             other => panic!("{other:?}"),
         }

@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use drivereloaded_sync_agent::{AgentHandle, Status};
+use drivereloaded_sync_agent::Status;
 use drivereloaded_sync_core::guard::MassDeletion;
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
@@ -14,7 +14,7 @@ use crate::config::{AppDir, Config};
 use crate::settings_page::{Form, Request, StartValues};
 use crate::settings_window::{SettingsWindow, autostart_enabled, set_autostart};
 use crate::status_view::{Badge, ICON_SIZE, RecentChanges, icon_rgba, status_line};
-use crate::{AppResult, default_device_name, report, start_agent, token};
+use crate::{AppResult, Running, default_device_name, report, start_agent, token};
 
 pub enum UserEvent {
     Status(Status),
@@ -153,7 +153,7 @@ struct App {
     config: Option<Config>,
     proxy: EventLoopProxy<UserEvent>,
     items: Items,
-    agent: Option<AgentHandle>,
+    agent: Option<Running>,
     tray: Option<TrayIcon>,
     settings: Option<SettingsWindow>,
     recent: RecentChanges,
@@ -191,7 +191,8 @@ impl App {
             .allow_deletions
             .set_enabled(self.held_back.is_some());
         if let Some(tray) = &self.tray {
-            show_status(tray, &self.items, &status);
+            let note = self.agent.as_ref().and_then(|r| r.note);
+            show_status(tray, &self.items, &status, note);
         }
     }
 
@@ -212,7 +213,7 @@ impl App {
             self.open_settings(target);
             return Flow::Continue;
         }
-        let (Some(agent), Some(config)) = (&self.agent, &self.config) else {
+        let (Some(Running { agent, .. }), Some(config)) = (&self.agent, &self.config) else {
             return Flow::Continue;
         };
         if id == self.items.open_folder.id() {
@@ -285,6 +286,7 @@ impl App {
             server_url: form.server_url.trim().trim_end_matches('/').to_owned(),
             sync_root: PathBuf::from(form.sync_root.trim()),
             device_name: form.device_name.trim().to_owned(),
+            files_on_demand: form.files_on_demand,
         };
         self.dir.validate(&config)?;
         let token = form.token.trim();
@@ -333,8 +335,11 @@ fn icon(badge: Badge) -> AppResult<Icon> {
     Ok(Icon::from_rgba(icon_rgba(badge), ICON_SIZE, ICON_SIZE)?)
 }
 
-fn show_status(tray: &TrayIcon, items: &Items, status: &Status) {
-    let line = status_line(status);
+fn show_status(tray: &TrayIcon, items: &Items, status: &Status, note: Option<&str>) {
+    let line = match note {
+        Some(note) => format!("{} · {note}", status_line(status)),
+        None => status_line(status),
+    };
     items.status.set_text(&line);
     let result = icon(Badge::of(status))
         .and_then(|icon| Ok(tray.set_icon(Some(icon))?))

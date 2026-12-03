@@ -1135,6 +1135,7 @@ version = "0.1.0"
 dependencies = [
  "auto-launch",
  "drivereloaded-sync-agent",
+ "drivereloaded-sync-cfapi",
  "drivereloaded-sync-core",
  "drivereloaded-sync-http",
  "keyring",

@@ -66,27 +66,91 @@ fn report(message: &str) {
     eprintln!("{message}");
 }
 
+/// Der laufende Abgleich. Felder enden in dieser Reihenfolge: erst der
+/// Abgleich, dann der Anbieter, der Platzhalter füllt.
+pub struct Running {
+    pub agent: AgentHandle,
+    /// Hinweis für die Statuszeile, etwa wenn Dateien bei Bedarf hier nicht gehen.
+    pub note: Option<&'static str>,
+    #[cfg(windows)]
+    _provider: Option<drivereloaded_sync_cfapi::Provider<HttpRemote>>,
+}
+
 /// Startet den Abgleich im Hintergrund; `on_status` meldet jeden Zustand.
 fn start_agent(
     app: &AppDir,
     config: &Config,
     on_status: impl FnMut(Status) + Send + 'static,
-) -> AppResult<AgentHandle> {
+) -> AppResult<Running> {
     let token = token::load(&config.server_url)
         .map_err(|_| "Kein Geräte-Token gespeichert. Bitte in den Einstellungen eintragen.")?;
-    let engine = SyncEngine::new(
+    #[allow(unused_mut)] // nur unter Windows verändert
+    let mut engine = SyncEngine::new(
         config.sync_root.clone(),
         app.trash_dir(),
         StateDb::open(&app.state_file())?,
-        HttpRemote::new(&config.server_url, token)?,
+        HttpRemote::new(&config.server_url, token.clone())?,
         SyncOptions::new(&config.device_name),
     );
-    Ok(drivereloaded_sync_agent::start(
-        engine,
-        &config.sync_root,
-        AgentOptions::default(),
-        on_status,
-    )?)
+    #[cfg(windows)]
+    let (provider, note) = files_on_demand(app, config, &token, &mut engine)?;
+    #[cfg(not(windows))]
+    let note = None;
+    Ok(Running {
+        agent: drivereloaded_sync_agent::start(
+            engine,
+            &config.sync_root,
+            AgentOptions::default(),
+            on_status,
+        )?,
+        note,
+        #[cfg(windows)]
+        _provider: provider,
+    })
+}
+
+/// Verbindet den Anbieter für Platzhalter. Auch ausgeschaltet, solange der
+/// Ordner noch angemeldet ist: sonst liessen sich vorhandene Platzhalter
+/// nicht mehr öffnen.
+#[cfg(windows)]
+fn files_on_demand(
+    app: &AppDir,
+    config: &Config,
+    token: &str,
+    engine: &mut SyncEngine<HttpRemote>,
+) -> AppResult<(
+    Option<drivereloaded_sync_cfapi::Provider<HttpRemote>>,
+    Option<&'static str>,
+)> {
+    use drivereloaded_sync_cfapi as cfapi;
+    const UNAVAILABLE: &str = "Dateien bei Bedarf hier nicht möglich";
+    let registered = if config.files_on_demand {
+        cfapi::register(&config.sync_root, "Standard").map(drop)
+    } else {
+        Ok(())
+    };
+    let provider = registered.and_then(|()| {
+        cfapi::connect(
+            &config.sync_root,
+            HttpRemote::new(&config.server_url, token).map_err(std::io::Error::other)?,
+            app.fetch_dir(),
+        )
+    });
+    match provider {
+        Ok(provider) => {
+            if config.files_on_demand {
+                engine.use_placeholders(Box::new(cfapi::CloudPlaceholders));
+            }
+            Ok((Some(provider), None))
+        }
+        // Etwa auf einem Dev Drive: dann eben alles ganz herunterladen.
+        Err(error) if config.files_on_demand => {
+            tracing::warn!(%error, "{UNAVAILABLE}, lade Dateien ganz herunter");
+            Ok((None, Some(UNAVAILABLE)))
+        }
+        // Ausgeschaltet und nie angemeldet: nichts zu tun.
+        Err(_) => Ok((None, None)),
+    }
 }
 
 fn default_device_name() -> String {

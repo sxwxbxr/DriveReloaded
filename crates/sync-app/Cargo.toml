@@ -17,6 +17,7 @@ url = "2.5"
 
 # Token im Schlüsselbund des Systems (Anmeldeinformationsverwaltung bzw. Schlüsselbund).
 [target.'cfg(windows)'.dependencies]
+drivereloaded-sync-cfapi = { path = "../sync-cfapi" }
 keyring = { version = "3.6", features = ["windows-native"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
