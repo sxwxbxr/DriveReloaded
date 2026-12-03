@@ -118,6 +118,10 @@ impl Target {
         }
     }
 
+    pub fn is_own(&self) -> bool {
+        self.mount.is_none()
+    }
+
     /// Der geteilte Eintrag oder die Bibliothek selbst, nicht etwas darin.
     pub fn is_mount_root(&self) -> bool {
         matches!(&self.mount, Some((root, _)) if *root == self.rel)
@@ -233,5 +237,12 @@ mod tests {
         assert_eq!(std::fs::read(seya.files.join("Team/n.txt")).unwrap(), b"hi");
         let (status, _) = call(&s, write("DELETE", "/api/files?path=~seya/Team", "")).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
+
+        // Gelöschtes landet beim Besitzer; der Empfänger bekommt keine id, die in seinem Papierkorb nichts bedeutet
+        let (status, body) =
+            call(&s, write("DELETE", "/api/files?path=~seya/Team/n.txt", "")).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(body, Value::Null);
+        assert_eq!(seya.list_trash().unwrap().len(), 1);
     }
 }

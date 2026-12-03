@@ -86,6 +86,10 @@ paths:
     delete:
       x-status: implemented
       summary: In den Papierkorb, nie endgültig
+      description: |
+        Eigene Einträge → 200 mit dem Papierkorb-Eintrag (wiederherstellbar über /trash).
+        Einträge unter `~<Besitzer>/…` oder `@<Bibliothek>/…` landen im Papierkorb des Besitzers
+        bzw. der Bibliothek → 204 ohne Inhalt; wiederherstellen kann nur, wem dieser Papierkorb gehört.
       parameters:
         - $ref: "#/components/parameters/Path"
         - $ref: "#/components/parameters/IfMatch"
@@ -94,6 +98,7 @@ paths:
           description: Papierkorb-Eintrag
           content:
             application/json: { schema: { $ref: "#/components/schemas/TrashEntry" } }
+        "204": { description: Gelöscht in fremder Ablage, nichts zum Wiederherstellen für mich }
         default: { $ref: "#/components/responses/Error" }
 
   /files/content:

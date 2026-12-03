@@ -118,7 +118,12 @@ export interface paths {
             };
         };
         post?: never;
-        /** In den Papierkorb, nie endgültig */
+        /**
+         * In den Papierkorb, nie endgültig
+         * @description Eigene Einträge → 200 mit dem Papierkorb-Eintrag (wiederherstellbar über /trash).
+         *     Einträge unter `~<Besitzer>/…` oder `@<Bibliothek>/…` landen im Papierkorb des Besitzers
+         *     bzw. der Bibliothek → 204 ohne Inhalt; wiederherstellen kann nur, wem dieser Papierkorb gehört.
+         */
         delete: {
             parameters: {
                 query?: {
@@ -141,6 +146,13 @@ export interface paths {
                     content: {
                         "application/json": components["schemas"]["TrashEntry"];
                     };
+                };
+                /** @description Gelöscht in fremder Ablage */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
                 };
                 default: components["responses"]["Error"];
             };

@@ -440,10 +440,7 @@ async fn file_meta(drive: Drive, Query(q): Query<PathQuery>) -> ApiResult<Json<f
     Ok(Json(t.entry(e)))
 }
 
-async fn delete_file(
-    drive: Drive,
-    Query(q): Query<PathQuery>,
-) -> ApiResult<Json<store::TrashEntry>> {
+async fn delete_file(drive: Drive, Query(q): Query<PathQuery>) -> ApiResult<Response> {
     let t = drive.at(&q.path)?.writable()?;
     // Den geteilten Eintrag selbst löscht nur der Besitzer; Gelöschtes darin landet in seinem Papierkorb
     if t.is_mount_root() {
@@ -453,9 +450,12 @@ async fn delete_file(
         )
         .into());
     }
-    let mut e = t.store.trash(&t.rel, q.if_match.as_deref())?;
-    e.path = t.client_path(&e.path);
-    Ok(Json(e))
+    let e = t.store.trash(&t.rel, q.if_match.as_deref())?;
+    // Die Papierkorb-id gilt nur in der fremden Ablage; /trash/{id}/restore arbeitet in der eigenen
+    if !t.is_own() {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+    Ok(Json(e).into_response())
 }
 
 async fn list_trash(UserStore(store): UserStore) -> ApiResult<Json<Vec<store::TrashEntry>>> {
