@@ -267,24 +267,27 @@ impl App {
         };
         self.dir.validate(&config)?;
         let token = form.token.trim();
-        if token.is_empty() {
-            token::load(&config.server_url)
-                .map_err(|_| "Bitte das Geräte-Token aus der Weboberfläche eintragen.")?;
-        } else {
-            token::store(&config.server_url, token)?;
+        if token.is_empty() && token::load(&config.server_url).is_err() {
+            return Err("Bitte das Geräte-Token aus der Weboberfläche eintragen.".into());
         }
-        set_autostart(form.autostart)?;
         if self.config.as_ref() != Some(&config) {
             // Anhalten, bevor `save` einen veralteten Abgleichsstand löscht.
             self.agent = None;
             if let Err(error) = self.dir.save(&config) {
-                // Mit den bisherigen Einstellungen weiter abgleichen.
+                // Mit den bisherigen Einstellungen (und dem alten Token) weiter abgleichen.
                 self.restart_agent();
                 return Err(error.into());
             }
-            self.config = Some(config);
+            self.config = Some(config.clone());
         }
+        // Token und Autostart erst nach dem Speichern, damit ein Fehlschlag oben nichts halb ändert.
+        let stored = match token {
+            "" => Ok(()),
+            token => token::store(&config.server_url, token),
+        };
         self.restart_agent();
+        stored?;
+        set_autostart(form.autostart)?;
         Ok(())
     }
 
