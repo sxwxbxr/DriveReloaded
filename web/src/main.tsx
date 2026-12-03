@@ -5,6 +5,7 @@ import { App } from './app/App'
 import { applyTheme, storedTheme } from './shared/lib/theme'
 import './styles/global.css'
 
+// Doppelt zu index.html, falls dort das Inline-Skript einmal gesperrt ist (CSP).
 applyTheme(storedTheme())
 
 const root = document.getElementById('root')
