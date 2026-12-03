@@ -109,13 +109,24 @@ pub fn check_user_name(name: &str) -> io::Result<()> {
     let ok_chars = name
         .chars()
         .all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-'));
-    if ok_len && ok_chars && !name.starts_with('.') {
+    // Windows (Sync-Client) kann Ordner mit diesen Namen oder mit Punkt am Ende nicht anlegen.
+    let stem = name_key(name.split('.').next().unwrap_or_default());
+    let reserved = matches!(stem.as_str(), "con" | "prn" | "aux" | "nul")
+        || (stem.len() == 4
+            && (stem.starts_with("com") || stem.starts_with("lpt"))
+            && stem.ends_with(|c: char| c.is_ascii_digit()));
+    if ok_len && ok_chars && !reserved && !name.starts_with('.') && !name.ends_with('.') {
         Ok(())
     } else {
         Err(invalid(
             "Name: 1 bis 32 Zeichen, nur Buchstaben, Ziffern, Punkt, Unterstrich, Bindestrich",
         ))
     }
+}
+
+/// Vergleichsform für die Eindeutigkeit; SQLites NOCASE kennt nur ASCII, „Jörg“ und „jörg“ wären sonst zwei Konten.
+fn name_key(name: &str) -> String {
+    name.to_lowercase()
 }
 
 fn user_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<User> {
@@ -138,8 +149,8 @@ impl Accounts {
         conn.execute_batch(
             "PRAGMA journal_mode=WAL;
              PRAGMA foreign_keys=ON;
-             CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-                 is_admin INTEGER NOT NULL, quota_bytes INTEGER, created_at INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, name TEXT NOT NULL,
+                 name_key TEXT NOT NULL UNIQUE, is_admin INTEGER NOT NULL, quota_bytes INTEGER, created_at INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS passkeys (cred_id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
                  data TEXT NOT NULL, created_at INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, secret_hash BLOB NOT NULL UNIQUE,
@@ -179,8 +190,8 @@ impl Accounts {
             quota_bytes,
         };
         let res = self.lock()?.execute(
-            "INSERT INTO users (id, name, is_admin, quota_bytes, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![user.id, user.name, is_admin, quota_bytes, now()],
+            "INSERT INTO users (id, name, name_key, is_admin, quota_bytes, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![user.id, user.name, name_key(name), is_admin, quota_bytes, now()],
         );
         match res {
             Err(rusqlite::Error::SqliteFailure(e, _))
@@ -426,7 +437,7 @@ mod tests {
         a.lock()
             .unwrap()
             .execute(
-                "INSERT INTO users (id, name, is_admin, created_at) VALUES (?1, ?2, ?3, 0)",
+                "INSERT INTO users (id, name, name_key, is_admin, created_at) VALUES (?1, ?2, ?2, ?3, 0)",
                 params![id, name, admin],
             )
             .unwrap();
@@ -527,6 +538,9 @@ mod tests {
         a.create_user("Seya", true, None).unwrap();
         let e = a.create_user("seya", false, None).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
+        a.create_user("Jörg", false, None).unwrap();
+        let e = a.create_user("JÖRG", false, None).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(
             a.create_user("a/b", false, None).unwrap_err().kind(),
             io::ErrorKind::InvalidInput
@@ -535,10 +549,24 @@ mod tests {
 
     #[test]
     fn user_names_are_checked() {
-        for ok in ["seya", "Anna-Lena", "max_1", "jörg"] {
+        for ok in ["seya", "Anna-Lena", "max_1", "jörg", "console", "com10"] {
             check_user_name(ok).unwrap();
         }
-        for bad in ["", "a/b", "@lib", "~x", ".", "..", "a b", &"x".repeat(33)] {
+        for bad in [
+            "",
+            "a/b",
+            "@lib",
+            "~x",
+            ".",
+            "..",
+            "a b",
+            "CON",
+            "nul.txt",
+            "Com1",
+            "lpt9",
+            "seya.",
+            &"x".repeat(33),
+        ] {
             assert!(check_user_name(bad).is_err(), "{bad:?}");
         }
     }
