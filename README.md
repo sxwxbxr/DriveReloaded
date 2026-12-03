@@ -18,6 +18,8 @@ Umgebungsvariablen: `DR_DATA_DIR` (Standard `data`), `DR_BIND` (Standard `127.0.
 
 Auf den Pi: `scripts/deploy-pi.sh <Ordner aus dem CI-Artefakt drivereloaded-aarch64>`, Dienste siehe `deploy/` (Server und MCP). Erreichbar per HTTPS nur im Tailnet über `tailscale serve` (`https://<pi>.<tailnet>.ts.net`, MCP unter `/mcp`); dafür müssen MagicDNS und HTTPS-Zertifikate im Tailnet aktiviert sein. SMART-Werte für die Verwaltung schreibt `deploy/drivereloaded-smart.timer` (root, stündlich) nach `/var/lib/drivereloaded/smart.json`; der Server liest sie über `DR_SMART_JSON`. Unter `DR_DATA_DIR` liegen `meta/accounts.db` (Konten, Sitzungen, Tokens) und je Nutzer `users/<id>/files/` (seine Dateien als normale Dateien) und `users/<id>/meta/` (Papierkorb, Versionen, SQLite). Jeder Nutzer sieht nur seine eigene Ablage.
 
+Plattenzustand und SMART-Kurztest von der Admin-Seite: `deploy/drivereloaded-smart.{service,timer}` und `deploy/drivereloaded-smart-test.{path,service}` nach `/etc/systemd/system/` kopieren, dann `sudo systemctl enable --now drivereloaded-smart.timer drivereloaded-smart-test.path`. Der Server legt nur eine Anfrage-Datei unter `/run/drivereloaded/` ab, `smartctl` läuft als root ausserhalb des Servers.
+
 Heute laufende Endpunkte (alle, auch die geplanten: [openapi.yaml](docs/api/openapi.yaml)):
 
 | Endpunkt | Zweck |

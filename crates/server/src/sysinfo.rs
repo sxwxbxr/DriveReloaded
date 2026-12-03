@@ -168,8 +168,27 @@ fn parse_smart(v: Option<&Value>) -> Value {
         "power_on_hours": v["power_on_time"]["hours"].as_i64(),
         "reallocated_sectors": attr(5),
         "pending_sectors": attr(197),
-        "last_test": Value::Null,
+        "last_test": last_test(v),
     })
+}
+
+/// Jüngster Selbsttest aus `smartctl -l selftest`, z. B. „Kurztest ok, bei 12000 h“.
+fn last_test(v: &Value) -> Option<String> {
+    let t = &v["ata_smart_self_test_log"]["standard"]["table"][0];
+    let kind = match t["type"]["value"].as_i64()? {
+        1 => "Kurztest",
+        2 => "Langtest",
+        _ => "Selbsttest",
+    };
+    let result = if t["status"]["passed"].as_bool()? {
+        "ok"
+    } else {
+        "fehlgeschlagen"
+    };
+    Some(format!(
+        "{kind} {result}, bei {} h",
+        t["lifetime_hours"].as_i64()?
+    ))
 }
 
 #[cfg(test)]
@@ -192,6 +211,16 @@ mod smart_tests {
         assert_eq!(
             (s["temperature_c"].as_i64(), s["pending_sectors"].as_i64()),
             (Some(38), Some(2))
+        );
+        assert_eq!(s["last_test"], Value::Null, "ohne Testprotokoll");
+        let mut tested = v.clone();
+        tested["ata_smart_self_test_log"] = json!({ "standard": { "table": [
+            { "type": { "value": 1 }, "status": { "passed": false }, "lifetime_hours": 11990 },
+            { "type": { "value": 2 }, "status": { "passed": true }, "lifetime_hours": 11000 }
+        ]}});
+        assert_eq!(
+            parse_smart(Some(&tested))["last_test"],
+            "Kurztest fehlgeschlagen, bei 11990 h"
         );
         assert_eq!(parse_smart(None)["smart_ok"], false);
         assert_eq!(smart(None)["smart_ok"], false);

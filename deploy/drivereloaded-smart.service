@@ -7,4 +7,4 @@ Description=DriveReloaded SMART-Werte lesen
 [Service]
 Type=oneshot
 StateDirectory=drivereloaded
-ExecStart=/bin/sh -c '/usr/sbin/smartctl -H -A -j -d sat /dev/disk/by-id/wwn-0x50014ee26c696802 > /var/lib/drivereloaded/smart.json.tmp; mv /var/lib/drivereloaded/smart.json.tmp /var/lib/drivereloaded/smart.json'
+ExecStart=/bin/sh -c '/usr/sbin/smartctl -H -A -l selftest -j -d sat /dev/disk/by-id/wwn-0x50014ee26c696802 > /var/lib/drivereloaded/smart.json.tmp; mv /var/lib/drivereloaded/smart.json.tmp /var/lib/drivereloaded/smart.json'

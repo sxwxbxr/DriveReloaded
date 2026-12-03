@@ -18,6 +18,10 @@ EnvironmentFile=/etc/drivereloaded.env
 Environment=DR_WEB_DIR=/opt/drivereloaded/web
 # Schreibt deploy/drivereloaded-smart.timer (root); fehlt die Datei, meldet /admin/status SMART nicht ok
 Environment=DR_SMART_JSON=/var/lib/drivereloaded/smart.json
+# SMART-Kurztest von der Admin-Seite: der Dienst legt die Anforderung ab, deploy/drivereloaded-smart-test.path startet ihn
+Environment=DR_SMART_REQUEST=/run/drivereloaded/smart-test.request
+# Eigener Ordner für Anforderungen an root-Units; nicht /var/lib/drivereloaded, das gehört dem SMART-Dienst (root)
+RuntimeDirectory=drivereloaded
 ExecStart=/opt/drivereloaded/drivereloaded-server
 Restart=on-failure
 RestartSec=5
