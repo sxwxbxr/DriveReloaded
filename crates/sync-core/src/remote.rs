@@ -23,7 +23,9 @@ pub struct RemoteFile {
     pub path: SyncPath,
     pub rev: Revision,
     pub size: u64,
-    pub hash: ContentHash,
+    /// `None`, solange der Server die Datei noch nicht gehasht hat (z. B.
+    /// per Samba gekommen). Dann entscheidet die Revision bzw. der Download.
+    pub hash: Option<ContentHash>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,6 +69,10 @@ pub enum RemoteError {
     /// Netz weg, Server nicht erreichbar oder überlastet. Später erneut versuchen.
     #[error("Server nicht erreichbar: {0}")]
     Unavailable(String),
+    /// Der Server lehnt die Anfrage ab (Fehlercode aus dem API-Vertrag, z. B.
+    /// `forbidden`). Erneutes Versuchen hilft erst nach einer Änderung.
+    #[error("Server lehnt ab: {0}")]
+    Rejected(String),
 }
 
 pub trait Remote {

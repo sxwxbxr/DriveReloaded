@@ -21,6 +21,8 @@ struct Inner {
     next_rev: u64,
     failures: Option<FailureInjection>,
     corrupt_downloads: bool,
+    hide_hashes: bool,
+    cursor_expired: bool,
 }
 
 /// Lässt Aufrufe zufällig, aber reproduzierbar scheitern.
@@ -53,6 +55,16 @@ impl FakeRemote {
     /// Liefert ab jetzt abgeschnittene Downloads, meldet aber den richtigen Stand.
     pub fn corrupt_downloads(&self, corrupt: bool) {
         self.lock().corrupt_downloads = corrupt;
+    }
+
+    /// Meldet ab jetzt keine Prüfsummen mehr, wie bei per Samba gekommenen Dateien.
+    pub fn hide_hashes(&self, hide: bool) {
+        self.lock().hide_hashes = hide;
+    }
+
+    /// Die nächste Journal-Abfrage mit Cursor antwortet mit `CursorExpired`.
+    pub fn expire_cursor(&self) {
+        self.lock().cursor_expired = true;
     }
 
     pub fn stop_failures(&self) {
@@ -104,7 +116,7 @@ impl Inner {
             path: path.clone(),
             rev: Revision(self.next_rev.to_string()),
             size: bytes.len() as u64,
-            hash: ContentHash::of_bytes(&bytes),
+            hash: Some(ContentHash::of_bytes(&bytes)),
         };
         self.files.insert(path, (file.clone(), bytes));
         self.journal.push(RemoteChange::Upsert(file.clone()));
@@ -122,8 +134,11 @@ impl Remote for FakeRemote {
         if inner.roll_failure().is_some() {
             return Err(unavailable());
         }
+        if cursor.is_some() && std::mem::take(&mut inner.cursor_expired) {
+            return Err(RemoteError::CursorExpired);
+        }
         let end = inner.journal.len() as u64;
-        Ok(match cursor {
+        let mut changes = match cursor {
             Some(cursor) => RemoteChanges {
                 cursor: end,
                 changes: inner.journal[cursor as usize..].to_vec(),
@@ -138,7 +153,15 @@ impl Remote for FakeRemote {
                     .collect(),
                 is_full_listing: true,
             },
-        })
+        };
+        if inner.hide_hashes {
+            for change in &mut changes.changes {
+                if let RemoteChange::Upsert(file) = change {
+                    file.hash = None;
+                }
+            }
+        }
+        Ok(changes)
     }
 
     fn download(&self, path: &SyncPath, out: &mut dyn Write) -> Result<RemoteFile, RemoteError> {
@@ -155,7 +178,11 @@ impl Remote for FakeRemote {
         out.write_all(bytes)
             .and_then(|()| out.flush())
             .map_err(|e| RemoteError::Unavailable(e.to_string()))?;
-        Ok(file.clone())
+        let hash = if inner.hide_hashes { None } else { file.hash };
+        Ok(RemoteFile {
+            hash,
+            ..file.clone()
+        })
     }
 
     fn upload(

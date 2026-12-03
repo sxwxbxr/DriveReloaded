@@ -103,8 +103,10 @@ fn decide_both_changed(local: Option<&LocalFile>, remote: Option<&RemoteFile>) -
     }
 }
 
+/// Ohne Prüfsumme vom Server klärt erst die Konfliktbehandlung (Download und
+/// Vergleich), ob die Fassungen gleich sind.
 fn same_or_conflict(local: &LocalFile, remote: &RemoteFile) -> Action {
-    if local.hash == remote.hash {
+    if remote.hash == Some(local.hash) {
         Action::RecordSynced {
             local: *local,
             remote: remote.clone(),
@@ -182,7 +184,7 @@ mod tests {
             path: path(),
             rev: rev(revision),
             size: content.len() as u64,
-            hash: ContentHash::of_bytes(content.as_bytes()),
+            hash: Some(ContentHash::of_bytes(content.as_bytes())),
         }
     }
 
@@ -303,6 +305,18 @@ mod tests {
         assert_eq!(
             decide(None, Some(&local("y")), Some(&remote("z", "2"))),
             Some(Action::Conflict { local: local("y") })
+        );
+    }
+
+    #[test]
+    fn unknown_server_hash_is_settled_by_the_conflict_handling() {
+        let unhashed = RemoteFile {
+            hash: None,
+            ..remote("x", "2")
+        };
+        assert_eq!(
+            decide(None, Some(&local("x")), Some(&unhashed)),
+            Some(Action::Conflict { local: local("x") })
         );
     }
 

@@ -71,6 +71,8 @@ enum Outcome {
     /// Lokal oder auf dem Server hat sich inzwischen etwas geändert. Der
     /// nächste Durchlauf plant neu.
     Superseded,
+    /// Beide Seiten waren schon gleich, nur der Stand wurde festgehalten.
+    AlreadyEqual,
 }
 
 pub struct SyncEngine<R> {
@@ -157,6 +159,7 @@ impl<R: Remote> SyncEngine<R> {
             }
             match self.execute(planned, &remote, &local) {
                 Ok(Outcome::Done) => record(report, planned),
+                Ok(Outcome::AlreadyEqual) => {}
                 Ok(Outcome::Superseded) => {
                     tracing::debug!(path = %planned.path, "inzwischen geändert, wird neu geplant")
                 }
@@ -196,8 +199,13 @@ impl<R: Remote> SyncEngine<R> {
             Action::DeleteRemote { expected } => self.delete_remote(path, expected),
             Action::Conflict { local } => self.resolve_conflict(path, local, remote),
             Action::RecordSynced { local, remote } => {
-                self.state
-                    .record_synced(&synced_file(path, remote, local.size, local.mtime_ns))?;
+                self.state.record_synced(&synced_file(
+                    path,
+                    &remote.rev,
+                    local.hash,
+                    local.size,
+                    local.mtime_ns,
+                ))?;
                 Ok(Outcome::Done)
             }
             Action::Forget => {
@@ -225,9 +233,11 @@ impl<R: Remote> SyncEngine<R> {
         // Größe und Zeit aus dem Scan festhalten, nicht neu lesen: Hat sich
         // die Datei während des Hochladens geändert, stimmt die Zeit nicht
         // mehr, und der nächste Scan liest sie neu ein.
+        let hash = uploaded.hash.unwrap_or(scanned.hash);
         self.state.record_synced(&synced_file(
             path,
-            &uploaded,
+            &uploaded.rev,
+            hash,
             scanned.size,
             scanned.mtime_ns,
         ))?;
@@ -236,31 +246,59 @@ impl<R: Remote> SyncEngine<R> {
 
     fn download(&mut self, path: &SyncPath, replaces: Option<ContentHash>) -> SyncResult<Outcome> {
         let target = checked_target(&self.root, path, true)?;
-        let parent = target
-            .parent()
-            .expect("checked_target liefert immer eine Datei in einem Ordner");
-        let temp = TempFile::create(parent)?;
-        let mut writer = temp.writer()?;
-        let downloaded = match self.remote.download(path, &mut writer) {
-            Err(RemoteError::NotFound) => return Ok(Outcome::Superseded),
-            result => result?,
+        let Some((temp, downloaded)) = self.fetch(path, &target)? else {
+            return Ok(Outcome::Superseded);
         };
-        // Nie eine Prüfsumme übernehmen, die nur der Server behauptet: Ein
-        // abgeschnittener Download würde sonst als abgeglichen gelten und
-        // im Zweifel als neue Fassung wieder hochgeladen.
-        if writer.finish()? != downloaded.hash {
-            return Err(SyncError::ChecksumMismatch(path.clone()));
-        }
         // shortcut: Zwischen dieser Prüfung und dem Umbenennen kann der Nutzer
         // die Datei noch ändern (Millisekunden). Schliessen lässt sich das erst
         // mit plattformeigenen Sperren im Windows- bzw. Mac-Client.
         if local_hash(&target)? != replaces {
             return Ok(Outcome::Superseded);
         }
-        temp.persist(&target)?;
-        let stat = FileStat::read(&target)?;
-        self.state
-            .record_synced(&synced_file(path, &downloaded, stat.size, stat.mtime_ns))?;
+        self.install(path, temp, &target, &downloaded)
+    }
+
+    /// Lädt die Server-Fassung in eine Zwischendatei neben `target`. Die
+    /// zurückgegebene Fassung trägt die Prüfsumme der geschriebenen Bytes;
+    /// `None`, wenn es die Datei auf dem Server nicht mehr gibt.
+    fn fetch(&self, path: &SyncPath, target: &Path) -> SyncResult<Option<(TempFile, RemoteFile)>> {
+        let parent = target
+            .parent()
+            .expect("checked_target liefert immer eine Datei in einem Ordner");
+        let temp = TempFile::create(parent)?;
+        let mut writer = temp.writer()?;
+        let mut downloaded = match self.remote.download(path, &mut writer) {
+            Err(RemoteError::NotFound) => return Ok(None),
+            result => result?,
+        };
+        let written = writer.finish()?;
+        // Nie eine Prüfsumme übernehmen, die nur der Server behauptet: Ein
+        // abgeschnittener Download würde sonst als abgeglichen gelten und
+        // im Zweifel als neue Fassung wieder hochgeladen.
+        if downloaded.hash.is_some_and(|claimed| claimed != written) {
+            return Err(SyncError::ChecksumMismatch(path.clone()));
+        }
+        downloaded.hash = Some(written);
+        Ok(Some((temp, downloaded)))
+    }
+
+    fn install(
+        &mut self,
+        path: &SyncPath,
+        temp: TempFile,
+        target: &Path,
+        downloaded: &RemoteFile,
+    ) -> SyncResult<Outcome> {
+        temp.persist(target)?;
+        let stat = FileStat::read(target)?;
+        let hash = downloaded.hash.expect("fetch setzt immer die Prüfsumme");
+        self.state.record_synced(&synced_file(
+            path,
+            &downloaded.rev,
+            hash,
+            stat.size,
+            stat.mtime_ns,
+        ))?;
         Ok(Outcome::Done)
     }
 
@@ -304,14 +342,28 @@ impl<R: Remote> SyncEngine<R> {
         if local_hash(&target)? != Some(local.hash) {
             return Ok(Outcome::Superseded);
         }
+        let Some((temp, downloaded)) = self.fetch(path, &target)? else {
+            return Ok(Outcome::Superseded);
+        };
+        // Kennt der Server die Prüfsumme nicht (z. B. per Samba gekommen),
+        // zeigt erst der Download, ob überhaupt ein Konflikt besteht.
+        if downloaded.hash == Some(local.hash) {
+            self.state.record_synced(&synced_file(
+                path,
+                &downloaded.rev,
+                local.hash,
+                local.size,
+                local.mtime_ns,
+            ))?;
+            return Ok(Outcome::AlreadyEqual);
+        }
         let date = utc_date(SystemTime::now());
         let copy = conflict_copy_path(path, &self.options.device_name, &date, |candidate| {
             remote.contains_key(candidate) || candidate.to_local(&self.root).exists()
         })?;
         std::fs::rename(&target, copy.to_local(&self.root))?;
         tracing::info!(%path, copy = %copy, "Konflikt, lokale Fassung als Kopie behalten");
-        self.download(path, None)?;
-        Ok(Outcome::Done)
+        self.install(path, temp, &target, &downloaded)
     }
 }
 
@@ -327,11 +379,17 @@ fn record(report: &mut SyncReport, planned: &PlannedAction) {
     }
 }
 
-fn synced_file(path: &SyncPath, remote: &RemoteFile, size: u64, mtime_ns: i64) -> SyncedFile {
+fn synced_file(
+    path: &SyncPath,
+    rev: &Revision,
+    hash: ContentHash,
+    size: u64,
+    mtime_ns: i64,
+) -> SyncedFile {
     SyncedFile {
         path: path.clone(),
-        rev: remote.rev.clone(),
-        hash: remote.hash,
+        rev: rev.clone(),
+        hash,
         size,
         mtime_ns,
     }

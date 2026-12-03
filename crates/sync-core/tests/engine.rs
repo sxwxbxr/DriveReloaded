@@ -211,3 +211,37 @@ fn a_corrupted_download_is_rejected_and_never_uploaded() {
         Some(&b"vollstaendiger Inhalt"[..])
     );
 }
+
+#[test]
+fn files_without_server_hash_are_compared_after_download() {
+    let (remote, mut laptop, _) = setup();
+    remote.put("gleich.txt", b"gleich");
+    remote.put("anders.txt", b"Server");
+    remote.hide_hashes(true);
+    laptop.write("gleich.txt", b"gleich");
+    laptop.write("anders.txt", b"lokal");
+
+    let report = laptop.sync().unwrap();
+
+    assert_eq!(report.conflict_copies, vec![path("anders.txt")]);
+    assert_eq!(laptop.read("anders.txt").as_deref(), Some(&b"Server"[..]));
+    assert_eq!(
+        remote.contents().len(),
+        3,
+        "nur die Konfliktkopie kommt dazu"
+    );
+}
+
+#[test]
+fn a_full_listing_keeps_synced_files_the_server_has_not_hashed() {
+    let (remote, mut laptop, _) = setup();
+    remote.put("samba.txt", b"x");
+    laptop.sync().unwrap();
+    remote.hide_hashes(true);
+    remote.expire_cursor();
+
+    let report = laptop.sync().unwrap();
+
+    assert!(report.deleted_local.is_empty());
+    assert_eq!(laptop.read("samba.txt").as_deref(), Some(&b"x"[..]));
+}
