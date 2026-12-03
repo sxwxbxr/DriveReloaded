@@ -47,12 +47,42 @@ pub(crate) fn dir_size(dir: &std::path::Path) -> u64 {
         .sum()
 }
 
+/// Wie lange eine ermittelte Ordnergrösse gilt; Ablagen auf der USB-Platte abzulaufen dauert bei grossen Ablagen lange.
+const SIZE_TTL: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// Ordnergrössen für Anzeigen (GET /me, /admin/usage), höchstens [`SIZE_TTL`] alt.
+/// Nicht für die Kontingentprüfung beim Hochladen, die rechnet genau.
+// shortcut: erste Anzeige nach Ablauf läuft die Ablage noch ab; bei sehr grossen Ablagen die Belegung im Store mitführen
+#[derive(Default)]
+pub(crate) struct SizeCache(
+    std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, (std::time::Instant, u64)>>,
+);
+
+impl SizeCache {
+    pub(crate) fn size(&self, dir: &std::path::Path) -> u64 {
+        let cached = self.0.lock().ok().and_then(|m| m.get(dir).copied());
+        if let Some((at, bytes)) = cached
+            && at.elapsed() < SIZE_TTL
+        {
+            return bytes;
+        }
+        // Ohne Sperre zählen, damit eine grosse Ablage die anderen nicht aufhält
+        let bytes = dir_size(dir);
+        if let Ok(mut m) = self.0.lock() {
+            m.insert(dir.to_owned(), (std::time::Instant::now(), bytes));
+        }
+        bytes
+    }
+}
+
 /// Belegung je Nutzer, Bibliothek, Papierkorb und Versionen, grösste zuerst.
 async fn usage(State(s): Shared) -> ApiResult<Json<Value>> {
     let users = s.accounts.users()?;
     let libraries = s.accounts.all_libraries()?;
     let dir = s.data_dir.clone();
+    let st = s.clone();
     let rows = tokio::task::spawn_blocking(move || {
+        let dir_size = |d: &std::path::Path| st.sizes.size(d);
         let mut rows: Vec<(&str, String, u64)> = Vec::new();
         let (mut trash, mut versions) = (0, 0);
         for (id, name) in users {
@@ -322,6 +352,19 @@ mod tests {
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(body.to_owned()))
             .unwrap()
+    }
+
+    #[test]
+    fn size_cache_reuses_a_recent_count() {
+        let dir = std::env::temp_dir().join(format!("dr-groesse-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("sub/a"), b"123").unwrap();
+        let cache = super::SizeCache::default();
+        assert_eq!(cache.size(&dir), 3);
+        std::fs::write(dir.join("b"), b"45").unwrap();
+        assert_eq!(cache.size(&dir), 3, "innerhalb der Frist aus dem Cache");
+        assert_eq!(super::SizeCache::default().size(&dir), 5);
     }
 
     #[tokio::test]
