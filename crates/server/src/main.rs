@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use axum::body::Bytes;
+use axum::extract::rejection::BytesRejection;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -35,7 +36,18 @@ async fn main() -> io::Result<()> {
         store: Store::open(&data_dir)?,
         started: Instant::now(),
     });
-    let app = Router::new()
+    let app = router(state, 100 * 1024 * 1024);
+
+    let listener = tokio::net::TcpListener::bind(&bind).await?;
+    tracing::info!(
+        "DriveReloaded hört auf {bind}, Daten in {}",
+        data_dir.display()
+    );
+    axum::serve(listener, app).await
+}
+
+fn router(state: Arc<AppState>, body_limit: usize) -> Router {
+    Router::new()
         .route("/api/health", get(health))
         .route(
             "/api/files",
@@ -45,15 +57,8 @@ async fn main() -> io::Result<()> {
         .route("/api/trash/{id}/restore", post(restore))
         .route("/api/versions", get(versions))
         // shortcut: ganze Datei im Speicher, bis 100 MB (Cloudflare-Grenze); große Dateien kommen mit tus in Stücken
-        .layer(DefaultBodyLimit::max(100 * 1024 * 1024))
-        .with_state(state);
-
-    let listener = tokio::net::TcpListener::bind(&bind).await?;
-    tracing::info!(
-        "DriveReloaded hört auf {bind}, Daten in {}",
-        data_dir.display()
-    );
-    axum::serve(listener, app).await
+        .layer(DefaultBodyLimit::max(body_limit))
+        .with_state(state)
 }
 
 async fn health(State(s): Shared) -> Json<Value> {
@@ -83,8 +88,10 @@ async fn list_files(
 async fn put_file(
     State(s): Shared,
     Query(q): Query<PathQuery>,
-    body: Bytes,
+    body: Result<Bytes, BytesRejection>,
 ) -> ApiResult<StatusCode> {
+    // Ablehnungen von axum (z. B. zu gross) bekämen sonst nicht unser Fehlerformat
+    let body = body?;
     s.store.write(&q.path, &body)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -148,6 +155,22 @@ impl From<io::Error> for ApiError {
     }
 }
 
+impl From<BytesRejection> for ApiError {
+    fn from(r: BytesRejection) -> Self {
+        let status = r.status();
+        let code = if status == StatusCode::PAYLOAD_TOO_LARGE {
+            "payload_too_large"
+        } else {
+            "invalid_input"
+        };
+        Self {
+            status,
+            code,
+            message: r.body_text(),
+        }
+    }
+}
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         (self.status, Json(ErrorBody::new(self.code, self.message))).into_response()
@@ -157,6 +180,28 @@ impl IntoResponse for ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn too_large_upload_answers_in_api_error_format() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt;
+
+        let dir = std::env::temp_dir().join(format!("dr-server-limit-{}", std::process::id()));
+        let state = Arc::new(AppState {
+            store: Store::open(&dir).unwrap(),
+            started: Instant::now(),
+        });
+        let req = Request::put("/api/files?path=gross.bin")
+            .body(Body::from(vec![0u8; 32]))
+            .unwrap();
+        let res = router(state, 16).oneshot(req).await.unwrap();
+
+        assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        let bytes = axum::body::to_bytes(res.into_body(), 1024).await.unwrap();
+        let body: ErrorBody = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body.error.code, "payload_too_large");
+    }
 
     #[test]
     fn io_errors_map_to_stable_codes() {

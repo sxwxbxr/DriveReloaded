@@ -5,6 +5,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -16,6 +17,8 @@ pub struct Store {
     pub files: PathBuf,
     meta: PathBuf,
     db: Mutex<Connection>,
+    /// Zähler für eindeutige Zwischendateien in `meta/tmp`.
+    tmp_seq: AtomicU64,
 }
 
 #[derive(Debug, Serialize)]
@@ -48,7 +51,14 @@ impl Store {
     pub fn open(data_dir: &Path) -> io::Result<Self> {
         let files = data_dir.join("files");
         let meta = data_dir.join("meta");
-        for d in [&files, &meta.join("trash"), &meta.join("versions")] {
+        // Reste abgebrochener Uploads: gehörten nie zu einer gültigen Fassung, nur der Server schreibt dorthin
+        let _ = std::fs::remove_dir_all(meta.join("tmp"));
+        for d in [
+            &files,
+            &meta.join("trash"),
+            &meta.join("versions"),
+            &meta.join("tmp"),
+        ] {
             std::fs::create_dir_all(d)?;
         }
         let conn = Connection::open(meta.join("drive.db")).map_err(db_err)?;
@@ -63,7 +73,15 @@ impl Store {
             files,
             meta,
             db: Mutex::new(conn),
+            tmp_seq: AtomicU64::new(0),
         })
+    }
+
+    /// Eine vergiftete Sperre (ein anderer Aufruf ist mittendrin abgestürzt) wird zum Fehler statt zum Absturz.
+    fn lock(&self) -> io::Result<std::sync::MutexGuard<'_, Connection>> {
+        self.db
+            .lock()
+            .map_err(|_| io::Error::other("Datenbanksperre nach Absturz unbrauchbar"))
     }
 
     fn rel_of(&self, abs: &Path) -> String {
@@ -89,7 +107,7 @@ impl Store {
         }
         let is_dir = abs.is_dir();
         let deleted_at = now();
-        let db = self.db.lock().unwrap();
+        let db = self.lock()?;
         db.execute(
             "INSERT INTO trash (path, is_dir, deleted_at) VALUES (?1, ?2, ?3)",
             params![path, is_dir, deleted_at],
@@ -110,7 +128,7 @@ impl Store {
     }
 
     pub fn list_trash(&self) -> io::Result<Vec<TrashEntry>> {
-        let db = self.db.lock().unwrap();
+        let db = self.lock()?;
         let mut stmt = db
             .prepare(
                 "SELECT id, path, is_dir, deleted_at FROM trash ORDER BY deleted_at DESC, id DESC",
@@ -131,7 +149,7 @@ impl Store {
 
     /// Stellt am alten Ort wieder her. Ist der Ort belegt, bekommt die Datei einen freien Namen statt zu überschreiben.
     pub fn restore(&self, id: i64) -> io::Result<String> {
-        let db = self.db.lock().unwrap();
+        let db = self.lock()?;
         let path: String = db
             .query_row("SELECT path FROM trash WHERE id = ?1", [id], |r| r.get(0))
             .optional()
@@ -168,33 +186,49 @@ impl Store {
                 "Ziel ist ein Ordner",
             ));
         }
-        // erst vollständig in eine Temp-Datei schreiben, dann umbenennen: ein Abbruch hinterlässt nie eine halbe Datei
-        let tmp = parent.join(format!(".{name}.upload"));
-        std::fs::write(&tmp, data)?;
+        // Erst vollständig in eine eigene Zwischendatei unter meta/ schreiben (gleiche Platte, also atomares rename).
+        // Eindeutig je Aufruf, damit gleichzeitige Uploads sich nicht gegenseitig die Datei überschreiben,
+        // und ausserhalb von files/, damit keine Nutzerdatei gleichen Namens getroffen wird.
+        let seq = self.tmp_seq.fetch_add(1, Ordering::Relaxed);
+        let tmp = self.meta.join("tmp").join(seq.to_string());
+        if let Err(e) = std::fs::write(&tmp, data) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+        // Sperre über die ganze Übernahme: Version ablegen und neue Fassung einsetzen geschieht für
+        // gleichzeitige Schreiber nacheinander, jede überschriebene Fassung landet in den Versionen.
+        // Das Schreiben der Daten oben läuft bewusst ohne Sperre, sonst blockiert ein grosser Upload alle.
+        let db = self.lock()?;
+        let result = self.commit_write(&db, &tmp, &target);
+        if result.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        result
+    }
+
+    /// Setzt `tmp` als `target` ein; eine bestehende Fassung wird vorher Version. Aufrufer hält die DB-Sperre.
+    fn commit_write(&self, db: &Connection, tmp: &Path, target: &Path) -> io::Result<()> {
         if target.exists() {
-            let path = self.rel_of(&target);
+            let path = self.rel_of(target);
             let size = target.metadata()?.len() as i64;
-            let db = self.db.lock().unwrap();
             db.execute(
                 "INSERT INTO versions (path, size, created_at) VALUES (?1, ?2, ?3)",
                 params![path, size, now()],
             )
             .map_err(db_err)?;
             let id = db.last_insert_rowid();
-            if let Err(e) =
-                std::fs::rename(&target, self.meta.join("versions").join(id.to_string()))
+            if let Err(e) = std::fs::rename(target, self.meta.join("versions").join(id.to_string()))
             {
                 let _ = db.execute("DELETE FROM versions WHERE id = ?1", [id]);
-                let _ = std::fs::remove_file(&tmp);
                 return Err(e);
             }
         }
-        std::fs::rename(&tmp, &target)
+        std::fs::rename(tmp, target)
     }
 
     pub fn versions(&self, rel: &str) -> io::Result<Vec<Version>> {
         let path = self.rel_of(&fs::resolve(&self.files, rel)?);
-        let db = self.db.lock().unwrap();
+        let db = self.lock()?;
         let mut stmt = db
             .prepare("SELECT id, size, created_at FROM versions WHERE path = ?1 ORDER BY created_at DESC, id DESC")
             .map_err(db_err)?;
@@ -224,7 +258,7 @@ fn free_name(p: &Path) -> PathBuf {
     (2..)
         .map(|n| p.with_file_name(format!("{stem} ({n}){ext}")))
         .find(|c| !c.exists())
-        .unwrap()
+        .expect("unendlicher Zähler findet immer einen freien Namen")
 }
 
 #[cfg(test)]
@@ -287,5 +321,42 @@ mod tests {
             s.write("..\\ausbruch.txt", b"x").unwrap_err().kind(),
             io::ErrorKind::InvalidInput
         );
+    }
+
+    #[test]
+    fn user_file_named_like_old_temp_file_survives() {
+        let s = store("tmpname");
+        s.write(".bericht.txt.upload", b"meins").unwrap();
+        s.write("bericht.txt", b"neu").unwrap();
+        assert_eq!(
+            std::fs::read(s.files.join(".bericht.txt.upload")).unwrap(),
+            b"meins"
+        );
+        assert!(
+            std::fs::read_dir(s.meta.join("tmp"))
+                .unwrap()
+                .next()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn concurrent_writes_never_lose_a_version() {
+        let s = std::sync::Arc::new(store("parallel"));
+        let writers: Vec<_> = (0..8u8)
+            .map(|i| {
+                let s = s.clone();
+                std::thread::spawn(move || s.write("x.bin", &vec![i; 64 * 1024]).unwrap())
+            })
+            .collect();
+        for w in writers {
+            w.join().unwrap();
+        }
+        // Aktuelle Fassung ist genau eine der geschriebenen, vollständig, nie gemischt
+        let current = std::fs::read(s.files.join("x.bin")).unwrap();
+        assert_eq!(current.len(), 64 * 1024);
+        assert!(current.iter().all(|b| *b == current[0]));
+        // Jede überschriebene Fassung liegt als Version vor
+        assert_eq!(s.versions("x.bin").unwrap().len(), 7);
     }
 }
