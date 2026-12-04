@@ -1391,7 +1391,9 @@ dependencies = [
 name = "drivereloaded-vault-wasm"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "drivereloaded-vault-crypto",
+ "serde_json",
  "wasm-bindgen",
 ]
 

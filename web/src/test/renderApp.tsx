@@ -11,11 +11,12 @@ import { appRoutes } from '../app/appRoutes'
 export function renderApp(path = '/ablage') {
   const api = new MockDriveApi()
   const admin = new MockAdminApi(undefined, api)
+  const vault = new MockVaultApi()
   const router = createMemoryRouter(appRoutes(), { initialEntries: [path] })
   render(
-    <ApiProvider apis={{ drive: api, admin, auth: new MockAuthApi(api), vault: new MockVaultApi() }}>
+    <ApiProvider apis={{ drive: api, admin, auth: new MockAuthApi(api), vault }}>
       <RouterProvider router={router} />
     </ApiProvider>,
   )
-  return { api, admin, router }
+  return { api, admin, router, vault }
 }

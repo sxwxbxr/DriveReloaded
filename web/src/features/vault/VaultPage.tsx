@@ -4,10 +4,11 @@ import { useVaultApi } from '../../app/VaultApiContext'
 import { Button } from '../../shared/ui/Button'
 import { Card } from '../../shared/ui/Card'
 import formStyles from '../../shared/ui/NameDialog.module.css'
-import { loadVaultCrypto } from '../../vault/crypto'
+import { loadVaultCrypto, type VaultCrypto } from '../../vault/crypto'
 import { passkeyPrf } from '../../vault/passkeyPrf'
 import { lockVault, setUnlockedVault, useUnlockedVault } from '../../vault/session'
 import { CreateVaultCard } from './CreateVaultCard'
+import { VaultBrowser } from './VaultBrowser'
 import styles from './VaultPage.module.css'
 import { vaultErrorMessage } from './vaultErrors'
 
@@ -32,8 +33,24 @@ export function VaultPage() {
   if (unlocked?.vaultId !== vault.id) return <UnlockCard vault={vault} />
   return (
     <Card title="Tresor" wide aside={<Button onClick={lockVault}>Sperren</Button>}>
-      <AddPasskey vault={vault} />
+      <UnlockedVaultView vault={vault} />
     </Card>
+  )
+}
+
+function UnlockedVaultView({ vault }: { vault: Vault }) {
+  const unlocked = useUnlockedVault()
+  const [crypto, setCrypto] = useState<VaultCrypto>()
+  useEffect(() => {
+    // Schon geladen, sonst wäre der Tresor nicht entsperrt.
+    void loadVaultCrypto().then(setCrypto)
+  }, [])
+  if (!unlocked || !crypto) return null
+  return (
+    <>
+      <VaultBrowser unlocked={unlocked} crypto={crypto} />
+      <AddPasskey vault={vault} />
+    </>
   )
 }
 

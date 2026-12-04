@@ -40,6 +40,8 @@ export function DriveLayout() {
   // Neues landet im geöffneten Ordner; ausserhalb der Ablage in ihrer Wurzel.
   const inDrive = sectionFromPathname(pathname) === 'drive'
   const targetFolder = inDrive ? folderFromPathname(pathname) : ''
+  // Im Tresor nie unverschlüsselt in die Ablage hochladen: dort lädt die Tresor-Seite selbst hoch.
+  const inVault = sectionFromPathname(pathname) === 'vault'
 
   const createFolder = async (name: string) => {
     try {
@@ -100,12 +102,13 @@ export function DriveLayout() {
           onNewFolder={() => setFolderDialog({})}
           onUploadFiles={() => fileInput.current?.click()}
           onUploadFolder={() => folderInput.current?.click()}
+          showNew={!inVault}
         />
         <main
           className={dragging ? `${styles.main} ${styles.dropTarget}` : styles.main}
-          onDragOver={onDragOver}
-          onDragLeave={onDragLeave}
-          onDrop={onDrop}
+          onDragOver={inVault ? undefined : onDragOver}
+          onDragLeave={inVault ? undefined : onDragLeave}
+          onDrop={inVault ? undefined : onDrop}
         >
           <Outlet context={{ revision, refresh, account } satisfies DriveOutletContext} />
         </main>

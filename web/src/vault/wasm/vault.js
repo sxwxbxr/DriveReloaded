@@ -283,6 +283,26 @@ export class WrappingInfo {
 if (Symbol.dispose) WrappingInfo.prototype[Symbol.dispose] = WrappingInfo.prototype.free;
 
 /**
+ * BLAKE3 des Klartexts als Hex, für `blake3` im Verzeichnis.
+ * @param {Uint8Array | number[]} plain
+ * @returns {string}
+ */
+export function blake3Hex(plain) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const ptr0 = passArray8ToWasm0(plain, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.blake3Hex(ptr0, len0);
+        deferred2_0 = ret[0];
+        deferred2_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
  * Grössen für Aufrufer, die Stücke selbst schneiden.
  * @returns {number}
  */
@@ -343,6 +363,32 @@ export function encryptFile(vault, plain) {
 }
 
 /**
+ * Wert für `header` eines Verzeichniseintrags aus dem Anfang des verschlüsselten Blobs.
+ * @param {Uint8Array | number[]} sealed
+ * @returns {string}
+ */
+export function headerDigest(sealed) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const ptr0 = passArray8ToWasm0(sealed, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.headerDigest(ptr0, len0);
+        var ptr2 = ret[0];
+        var len2 = ret[1];
+        if (ret[3]) {
+            ptr2 = 0; len2 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
  * @returns {number}
  */
 export function headerLen() {
@@ -361,6 +407,54 @@ export function newPrfSalt() {
     var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
     return v1;
+}
+
+/**
+ * Entschlüsselt das Verzeichnis (`GET …/directory`) und gibt es als JSON zurück, mit allen
+ * unbekannten Feldern. Pfade sind dann schon geprüft (`Directory::validate`).
+ * @param {VaultKey} vault
+ * @param {Uint8Array | number[]} sealed
+ * @returns {string}
+ */
+export function openDirectory(vault, sealed) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        _assertClass(vault, VaultKey);
+        const ptr0 = passArray8ToWasm0(sealed, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.openDirectory(vault.__wbg_ptr, ptr0, len0);
+        var ptr2 = ret[0];
+        var len2 = ret[1];
+        if (ret[3]) {
+            ptr2 = 0; len2 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * Prüft und verschlüsselt das Verzeichnis für `PUT …/directory`.
+ * @param {VaultKey} vault
+ * @param {string} json
+ * @returns {Uint8Array}
+ */
+export function sealDirectory(vault, json) {
+    _assertClass(vault, VaultKey);
+    const ptr0 = passStringToWasm0(json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.sealDirectory(vault.__wbg_ptr, ptr0, len0);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v2;
 }
 
 /**

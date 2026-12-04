@@ -56,6 +56,11 @@ export class WrappingInfo {
 }
 
 /**
+ * BLAKE3 des Klartexts als Hex, für `blake3` im Verzeichnis.
+ */
+export function blake3Hex(plain: Uint8Array | number[]): string;
+
+/**
  * Grössen für Aufrufer, die Stücke selbst schneiden.
  */
 export function chunkLen(): number;
@@ -69,9 +74,25 @@ export function describeWrapping(data: Uint8Array | number[]): WrappingInfo;
  */
 export function encryptFile(vault: VaultKey, plain: Uint8Array | number[]): Uint8Array;
 
+/**
+ * Wert für `header` eines Verzeichniseintrags aus dem Anfang des verschlüsselten Blobs.
+ */
+export function headerDigest(sealed: Uint8Array | number[]): string;
+
 export function headerLen(): number;
 
 export function newPrfSalt(): Uint8Array;
+
+/**
+ * Entschlüsselt das Verzeichnis (`GET …/directory`) und gibt es als JSON zurück, mit allen
+ * unbekannten Feldern. Pfade sind dann schon geprüft (`Directory::validate`).
+ */
+export function openDirectory(vault: VaultKey, sealed: Uint8Array | number[]): string;
+
+/**
+ * Prüft und verschlüsselt das Verzeichnis für `PUT …/directory`.
+ */
+export function sealDirectory(vault: VaultKey, json: string): Uint8Array;
 
 export function tagLen(): number;
 
@@ -106,6 +127,7 @@ export interface InitOutput {
     readonly __wbg_set_wrappinginfo_prfSalt: (a: number, b: number, c: number) => void;
     readonly __wbg_vaultkey_free: (a: number, b: number) => void;
     readonly __wbg_wrappinginfo_free: (a: number, b: number) => void;
+    readonly blake3Hex: (a: number, b: number) => [number, number];
     readonly chunkLen: () => number;
     readonly decryptFile: (a: number, b: number, c: number) => [number, number, number, number];
     readonly describeWrapping: (a: number, b: number) => [number, number, number];
@@ -115,8 +137,11 @@ export interface InitOutput {
     readonly fileencryptor_encryptChunk: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly fileencryptor_header: (a: number) => [number, number];
     readonly fileencryptor_new: (a: number) => [number, number, number];
+    readonly headerDigest: (a: number, b: number) => [number, number, number, number];
     readonly headerLen: () => number;
     readonly newPrfSalt: () => [number, number, number, number];
+    readonly openDirectory: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly sealDirectory: (a: number, b: number, c: number) => [number, number, number, number];
     readonly tagLen: () => number;
     readonly unlockWithPassphrase: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly unlockWithPrf: (a: number, b: number, c: number, d: number) => [number, number, number];

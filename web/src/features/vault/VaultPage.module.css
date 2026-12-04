@@ -45,3 +45,14 @@
   color: var(--color-accent);
   cursor: pointer;
 }
+
+.browser {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 240px;
+}
+
+.spacer {
+  flex: 1;
+}

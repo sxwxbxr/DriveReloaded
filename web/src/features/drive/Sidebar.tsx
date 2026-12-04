@@ -14,9 +14,11 @@ interface SidebarProps {
   onNewFolder: () => void
   onUploadFiles: () => void
   onUploadFolder: () => void
+  /** Aus im Tresor, der seine Dateien selbst verschlüsselt hochlädt. */
+  showNew: boolean
 }
 
-export function Sidebar({ account, onNewFolder, onUploadFiles, onUploadFolder }: SidebarProps) {
+export function Sidebar({ account, onNewFolder, onUploadFiles, onUploadFolder, showNew }: SidebarProps) {
   const newButton = useRef<HTMLButtonElement>(null)
   const [menuAt, setMenuAt] = useState<Point | null>(null)
   const active = navSectionFromPathname(useLocation().pathname)
@@ -28,10 +30,12 @@ export function Sidebar({ account, onNewFolder, onUploadFiles, onUploadFolder }:
 
   return (
     <nav aria-label="Bereiche" className={styles.sidebar}>
-      <button ref={newButton} type="button" className={styles.newButton} aria-haspopup="menu" onClick={openNewMenu}>
-        <Icon name="plus" size={22} strokeWidth={2} />
-        Neu
-      </button>
+      {showNew && (
+        <button ref={newButton} type="button" className={styles.newButton} aria-haspopup="menu" onClick={openNewMenu}>
+          <Icon name="plus" size={22} strokeWidth={2} />
+          Neu
+        </button>
+      )}
       {menuAt && (
         <Menu
           anchor={menuAt}
