@@ -60,7 +60,7 @@ export function InvitesCard() {
                 <tr key={invite.id}>
                   {/* Ohne Vorschlag wählt die eingeladene Person ihren Namen selbst. */}
                   <th scope="row">{invite.name ?? 'Wählt die Person selbst'}</th>
-                  <td>{invite.isAdmin ? 'Admin' : 'Nutzer'}</td>
+                  <td>{invite.existingAccount ? 'Passkey für Konto' : invite.isAdmin ? 'Admin' : 'Nutzer'}</td>
                   <td>{invite.quotaBytes === null ? 'Unbegrenzt' : formatBytes(invite.quotaBytes)}</td>
                   <td className={styles.muted}>
                     {formatModified(invite.createdAt)} {formatTime(invite.createdAt)}

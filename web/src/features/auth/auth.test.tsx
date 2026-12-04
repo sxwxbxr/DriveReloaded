@@ -41,6 +41,15 @@ describe('Einladung', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/ablage'))
   })
 
+  it('adds a passkey to an existing account without asking for a name', async () => {
+    const { router } = renderApp('/einladung/umzug')
+    expect(await screen.findByRole('heading', { name: 'Passkey hinzufügen' })).toBeInTheDocument()
+    expect(screen.getByText('Für das Konto Seya')).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: 'Name' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Passkey erstellen' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/ablage'))
+  })
+
   it('rejects an unknown or expired link', async () => {
     renderApp('/einladung/alt')
     expect(await screen.findByRole('alert')).toHaveTextContent('Einladung ungültig oder abgelaufen')

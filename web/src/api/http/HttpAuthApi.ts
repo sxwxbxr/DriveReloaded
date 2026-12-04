@@ -26,7 +26,7 @@ export class HttpAuthApi implements AuthApi {
 
   async invite(token: string): Promise<InviteInfo> {
     const wire = await requestJson<WireInvite>('GET', apiUrl(`/invites/${encodeURIComponent(token)}`))
-    return { name: wire.name, expiresAt: wire.expires_at }
+    return { name: wire.name, expiresAt: wire.expires_at, existingAccount: wire.existing_account ?? false }
   }
 
   async consent(request: ConsentRequest, approve: boolean): Promise<string> {
@@ -34,9 +34,9 @@ export class HttpAuthApi implements AuthApi {
     return redirect
   }
 
-  async acceptInvite(token: string, name: string): Promise<Account> {
+  async acceptInvite(token: string, name: string | null): Promise<Account> {
     const base = `/invites/${encodeURIComponent(token)}/register`
-    const { options } = await requestJson<{ options: PublicKeyCredentialCreationOptionsJSON }>('POST', apiUrl(`${base}/start`), { name })
+    const { options } = await requestJson<{ options: PublicKeyCredentialCreationOptionsJSON }>('POST', apiUrl(`${base}/start`), name === null ? {} : { name })
     const credential = await ceremony('parseCreationOptionsFromJSON', () =>
       navigator.credentials.create({ publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options) }),
     )

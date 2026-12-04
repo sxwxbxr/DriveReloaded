@@ -146,11 +146,13 @@ describe('Admin-Seite', () => {
 
   it('marks admin invites', async () => {
     vi.spyOn(MockAdminApi.prototype, 'invites').mockResolvedValue([
-      { id: 'i9', name: null, quotaBytes: null, isAdmin: true, createdAt: 1_764_700_000, expiresAt: 1_764_786_400 },
+      { id: 'i9', name: null, quotaBytes: null, isAdmin: true, existingAccount: false, createdAt: 1_764_700_000, expiresAt: 1_764_786_400 },
+      { id: 'i8', name: 'Mia', quotaBytes: null, isAdmin: false, existingAccount: true, createdAt: 1_764_700_000, expiresAt: 1_764_786_400 },
     ])
     renderApp('/verwaltung')
     const row = await within(card('Einladungen')).findByRole('row', { name: /Wählt die Person selbst/ })
     expect(row).toHaveTextContent('Admin')
     expect(row).toHaveTextContent('Unbegrenzt')
+    expect(within(card('Einladungen')).getByRole('row', { name: /Mia/ })).toHaveTextContent('Passkey für Konto')
   })
 })
