@@ -367,7 +367,7 @@ paths:
 
   /photos:
     get:
-      x-status: planned
+      x-status: implemented
       summary: Fotos der eigenen Ablage für die Zeitleiste, neueste zuerst
       description: |
         Nur die eigene Ablage, ohne Papierkorb. Endungen jpg/jpeg/png/gif/webp/heic/heif.
