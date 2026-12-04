@@ -71,6 +71,15 @@ describe('HttpDriveApi', () => {
     expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['/api/photos?offset=0&limit=1000', '/api/photos?offset=1000&limit=1000'])
   })
 
+  it('keeps the snippet of content hits and drops hits without a path', async () => {
+    const fetchMock = respond(200, [
+      { entry: { name: 'a.pdf', is_dir: false, size: 1, modified: 1 }, snippet: 'x' },
+      { entry: { name: 'b.pdf', path: 'X/b.pdf', is_dir: false, size: 1, modified: 1 }, snippet: 'mit «Velo»' },
+    ])
+    expect(await api.searchContent('velo')).toMatchObject([{ path: 'X/b.pdf', snippet: 'mit «Velo»' }])
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/search/content?q=velo')
+  })
+
   it('shows libraries as folders without a modification time', async () => {
     const fetchMock = respond(200, [{ id: 'l1', name: 'Documents', path: '@Documents', permission: 'read' }])
     expect(await api.listLibraries()).toEqual([{ id: 'l1', name: 'Documents', path: '@Documents', isDir: true, size: 0, modified: 0 }])
@@ -97,6 +106,7 @@ describe('HttpDriveApi', () => {
     const photo = { id: 'p', name: 'a b.jpg', path: 'Fotos/a b.jpg', isDir: false, size: 1, modified: 1, rev: 'r7', mime: 'image/jpeg' }
     expect(api.thumbnailUrl(photo, 256)).toBe('/api/files/thumbnail?path=Fotos%2Fa+b.jpg&size=256&rev=r7')
     expect(api.thumbnailUrl({ ...photo, mime: 'image/heic' }, 256)).toBeNull()
+    expect(api.thumbnailUrl({ ...photo, vault: true }, 256)).toBeNull()
     expect(api.thumbnailUrl({ ...photo, mime: 'application/pdf' }, 1024)).toBeNull()
   })
 

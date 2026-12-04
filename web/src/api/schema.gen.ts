@@ -834,7 +834,7 @@ export interface paths {
         /**
          * Fotos der eigenen Ablage für die Zeitleiste, neueste zuerst
          * @description Nur die eigene Ablage, ohne Papierkorb. Endungen jpg/jpeg/png/gif/webp/heic/heif.
-         *     `taken_on` stammt aus EXIF DateTimeOriginal, sonst aus dem Kalendertag von `modified` (Serverzeit).
+         *     `taken_on` stammt aus EXIF DateTimeOriginal, sonst aus dem Kalendertag von `modified` (UTC).
          *     Sortiert nach `taken_on`, dann `modified`, beide absteigend. Blättern mit offset/limit.
          */
         get: {
@@ -1374,8 +1374,10 @@ export interface paths {
          *     Ohne Upgrade-Header 426 `upgrade_required`.
          *     Server → Client, JSON-Text-Frames (Typ SyncEvent in crates/protocol):
          *     `{"type":"hello","cursor":n}` direkt nach dem Verbinden mit dem aktuellen Journal-Cursor;
-         *     `{"type":"changed","cursor":n}` nach Journal-Einträgen, die für diesen Nutzer sichtbar sind
-         *     (eigene Ablage, Bibliotheken, Geteiltes), höchstens eins pro Sekunde, zusammengefasst, der letzte Cursor zählt.
+         *     `{"type":"changed","cursor":n}` nach neuen Einträgen im Journal von /sync/changes, also nur der
+         *     eigenen Ablage (Bibliotheken haben eigene Journale und kommen später mit einem eigenen Feld `area`),
+         *     höchstens eins pro Sekunde, zusammengefasst, der letzte Cursor zählt.
+         *     Höchstens 64 Verbindungen gleichzeitig, darüber Close 1013.
          *     Keine Inhalte, nur der Cursor; Änderungen holt der Client über /sync/changes.
          *     Unbekannte `type` ignorieren. Ping alle 30 s; Clients verbinden nach 75 s Stille neu
          *     (Backoff 1 s … 60 s mit Zufallsanteil). Überlast: Close 1013, Client wartet mindestens 60 s.
@@ -3006,6 +3008,14 @@ export interface paths {
          * Bibliothek anlegen; der anlegende Admin wird Mitglied mit `write`
          * @description Name: 1–32 Zeichen aus Buchstaben, Ziffern, `.`, `_` und `-` (keine Leerzeichen), sonst
          *     400 `invalid_input`. Name schon vergeben → 409 `conflict`.
+         *
+         *     `from` (x-status: planned, S10 „Ordner in Bibliothek umwandeln“): Pfad eines Ordners der
+         *     **eigenen** Ablage. Sein Inhalt wird samt Versionen zur neuen Bibliothek (Wurzel = Ordnerinhalt),
+         *     der Ordner verschwindet aus der eigenen Ablage (Journal: ein `delete`). Freigaben auf den Ordner
+         *     oder darin werden entfernt, Favoriten darin wandern nach `@<name>/…`. Der Papierkorb bleibt in der
+         *     eigenen Ablage. Kein Ordner, Wurzel, Pfad mit `@` oder im Tresor → 400 `invalid_input`;
+         *     nicht gefunden → 404 `not_found`; zu wenig Platz → 507 `insufficient_storage`.
+         *     Danach berechtigen über PUT /admin/libraries/{id}/members/{user}, neue Leute über /admin/invites.
          */
         post: {
             parameters: {
@@ -3018,6 +3028,8 @@ export interface paths {
                 content: {
                     "application/json": {
                         name: string;
+                        /** @description Ordner der eigenen Ablage, der zur Bibliothek wird (planned) */
+                        from?: string;
                     };
                 };
             };

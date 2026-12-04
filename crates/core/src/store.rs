@@ -14,6 +14,7 @@ use serde::Serialize;
 use drivereloaded_protocol::{Change, ChangeKind, ChangesPage};
 
 use crate::fs;
+use crate::photo;
 use crate::text;
 
 pub struct Store {
@@ -261,7 +262,8 @@ impl Store {
              CREATE TABLE IF NOT EXISTS hashes (path TEXT PRIMARY KEY, rev TEXT NOT NULL, blake3 TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS journal (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, path TEXT NOT NULL, kind TEXT NOT NULL, is_dir INTEGER NOT NULL, rev TEXT NOT NULL, size INTEGER NOT NULL, blake3 TEXT, modified INTEGER NOT NULL);
              CREATE VIRTUAL TABLE IF NOT EXISTS text USING fts5(body, tokenize = 'unicode61 remove_diacritics 2');
-             CREATE TABLE IF NOT EXISTS text_state (id INTEGER PRIMARY KEY, rev TEXT NOT NULL);",
+             CREATE TABLE IF NOT EXISTS text_state (id INTEGER PRIMARY KEY, rev TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS photo_dates (id INTEGER PRIMARY KEY, rev TEXT NOT NULL, taken_on TEXT NOT NULL);",
         )
         .map_err(db_err)?;
         // Versionen benennen und behalten; ältere Datenbanken bekommen die Spalten nachgereicht
@@ -659,6 +661,15 @@ impl Store {
         Ok(())
     }
 
+    /// Neuester Journal-Stand (0 = leer); Push vergleicht nur diesen Wert.
+    pub fn cursor(&self) -> io::Result<i64> {
+        self.lock()?
+            .query_row("SELECT COALESCE(MAX(seq), 0) FROM journal", [], |r| {
+                r.get(0)
+            })
+            .map_err(db_err)
+    }
+
     /// Änderungen nach `since`. `since = 0`: Vollstand aller Einträge als upsert, Cursor = neuester Stand.
     // shortcut: Änderungen an der API vorbei (Samba) stehen nicht im Journal, nur im Vollstand; später per Abgleich-Scan nachtragen
     pub fn changes(&self, since: i64, limit: usize) -> io::Result<ChangesPage> {
@@ -862,6 +873,72 @@ impl Store {
             }
         }
         Ok(out)
+    }
+
+    /// Fotos mit Aufnahmetag, neueste zuerst (Tag, dann Änderungszeit). Der Tag wird je id und rev gemerkt,
+    /// EXIF also nur bei neuen oder geänderten Dateien gelesen.
+    // shortcut: durchläuft je Aufruf die ganze Ablage (wie recent); bei sehr vielen Dateien einen Index wie beim Volltext führen
+    pub fn photos(&self, offset: usize, limit: usize) -> io::Result<Vec<(fs::Entry, String)>> {
+        let all = self.entries(
+            files_only(fs::walk(&self.files, false)?).filter(|(_, name)| photo::is_photo(name)),
+        )?;
+        let known: std::collections::HashMap<i64, (String, String)> = {
+            let db = self.lock()?;
+            let mut stmt = db
+                .prepare("SELECT id, rev, taken_on FROM photo_dates")
+                .map_err(db_err)?;
+            stmt.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))
+                .map_err(db_err)?
+                .collect::<Result<_, _>>()
+                .map_err(db_err)?
+        };
+        let mut out = Vec::new();
+        let mut fresh = Vec::new();
+        for e in all {
+            let Ok(id) = e.id.parse::<i64>() else {
+                continue;
+            };
+            let day = match known.get(&id) {
+                Some((rev, day)) if *rev == e.rev => day.clone(),
+                _ => {
+                    // ohne Sperre lesen, gemerkt wird unten in einem Zug
+                    let day = photo::taken_on(&self.files.join(&e.path))
+                        .unwrap_or_else(|| photo::day(e.modified));
+                    fresh.push((id, e.rev.clone(), day.clone()));
+                    day
+                }
+            };
+            out.push((e, day));
+        }
+        let live: std::collections::HashSet<i64> =
+            out.iter().filter_map(|(e, _)| e.id.parse().ok()).collect();
+        let gone: Vec<i64> = known
+            .keys()
+            .filter(|id| !live.contains(id))
+            .copied()
+            .collect();
+        if !fresh.is_empty() || !gone.is_empty() {
+            let mut db = self.lock()?;
+            let tx = db.transaction().map_err(db_err)?;
+            for (id, rev, day) in fresh {
+                tx.execute(
+                    "INSERT OR REPLACE INTO photo_dates (id, rev, taken_on) VALUES (?1, ?2, ?3)",
+                    params![id, rev, day],
+                )
+                .map_err(db_err)?;
+            }
+            for id in gone {
+                tx.execute("DELETE FROM photo_dates WHERE id = ?1", [id])
+                    .map_err(db_err)?;
+            }
+            tx.commit().map_err(db_err)?;
+        }
+        out.sort_by(|a, b| {
+            b.1.cmp(&a.1)
+                .then(b.0.modified.cmp(&a.0.modified))
+                .then_with(|| a.0.path.cmp(&b.0.path))
+        });
+        Ok(out.into_iter().skip(offset).take(limit).collect())
     }
 
     /// Zuletzt geänderte Dateien, ordnerübergreifend, neueste zuerst.
@@ -1482,6 +1559,43 @@ mod tests {
             s.restore_version(9999).unwrap_err().kind(),
             io::ErrorKind::NotFound
         );
+    }
+
+    #[test]
+    fn photos_take_exif_day_else_modified_newest_first() {
+        let s = store("fotos");
+        // kleinstes JPEG mit EXIF DateTimeOriginal 2019:07:14 (TIFF big-endian, IFD0 → Exif-IFD)
+        let mut tiff = b"MM *   ".to_vec();
+        tiff.extend([0, 1, 0x87, 0x69, 0, 4, 0, 0, 0, 1, 0, 0, 0, 26, 0, 0, 0, 0]);
+        tiff.extend([0, 1, 0x90, 0x03, 0, 2, 0, 0, 0, 20, 0, 0, 0, 44, 0, 0, 0, 0]);
+        tiff.extend(b"2019:07:14 10:00:00 ");
+        let mut jpg = vec![0xFF, 0xD8, 0xFF, 0xE1, 0, (tiff.len() + 8) as u8];
+        jpg.extend(b"Exif  ");
+        jpg.extend(&tiff);
+        jpg.extend([0xFF, 0xD9]);
+        s.write("strand.jpg", &jpg, None).unwrap();
+        s.write("heute.png", b"kein exif", None).unwrap();
+        s.write("notiz.txt", b"x", None).unwrap();
+
+        let list = |s: &Store| -> Vec<(String, String)> {
+            s.photos(0, 10)
+                .unwrap()
+                .into_iter()
+                .map(|(e, d)| (e.path, d))
+                .collect()
+        };
+        let today = photo::day(s.entry("heute.png").unwrap().modified);
+        assert_eq!(
+            list(&s),
+            [
+                ("heute.png".into(), today.clone()),
+                ("strand.jpg".into(), "2019-07-14".into())
+            ]
+        );
+        assert_eq!(s.photos(1, 10).unwrap().len(), 1, "offset");
+        // umbenannt: Tag bleibt gemerkt, Pfad folgt
+        s.rename("strand.jpg", "meer.jpg", None).unwrap();
+        assert_eq!(list(&s)[1], ("meer.jpg".into(), "2019-07-14".into()));
     }
 
     #[test]

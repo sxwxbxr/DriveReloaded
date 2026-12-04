@@ -60,7 +60,16 @@ export const SECTIONS: readonly Section[] = [
 /** Suchergebnisse: kein Menüpunkt, erscheint, sobald etwas im Suchfeld steht. */
 export const SEARCH_SECTION: Section = {
   id: 'search', title: 'Suchergebnisse', icon: 'search', route: ROUTES.drive,
-  load: (api, query) => api.search(query),
+  load: async (api, query) => {
+    // Fällt die Inhaltssuche aus (Index kaputt, älterer Server), bleiben die Namenstreffer.
+    const [names, contents] = await Promise.allSettled([api.search(query), api.searchContent(query)])
+    if (names.status === 'rejected') throw names.reason
+    const byName = names.value
+    const byContent = contents.status === 'fulfilled' ? contents.value : []
+    const snippets = new Map(byContent.map((e) => [e.path, e.snippet]))
+    const named = new Set(byName.map((e) => e.path))
+    return [...byName.map((e) => ({ ...e, snippet: snippets.get(e.path) })), ...byContent.filter((e) => !named.has(e.path))]
+  },
   capabilities: { browse: true, edit: true, restore: false },
 }
 

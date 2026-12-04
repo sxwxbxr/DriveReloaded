@@ -17,7 +17,9 @@ export function PhotoTimeline({ photos, ...grid }: PhotoTimelineProps) {
   const months = new Map<string, DriveEntry[]>()
   for (const photo of photos) {
     const month = (photo.takenOn ?? '').slice(0, 7)
-    months.set(month, [...(months.get(month) ?? []), photo])
+    const group = months.get(month)
+    if (group) group.push(photo)
+    else months.set(month, [photo])
   }
   return [...months].map(([month, entries]) => (
     <section key={month} className={styles.month} aria-labelledby={`monat-${month}`}>

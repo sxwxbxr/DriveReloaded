@@ -24,6 +24,8 @@ export interface DriveEntry {
   vault?: boolean
   /** Nur in der Fotoansicht: Aufnahmetag `YYYY-MM-DD` (EXIF, sonst Änderungstag). */
   takenOn?: string
+  /** Nur in Suchergebnissen: Ausschnitt um die Fundstelle im Inhalt, Treffer in « ». */
+  snippet?: string
 }
 
 export interface TrashedEntry {

@@ -808,7 +808,7 @@ impl Accounts {
         let db = self.lock()?;
         let mut stmt = db
             .prepare(
-                "SELECT id, name, scope, kind, created_at, last_used_at, expires_at FROM tokens WHERE user_id = ?1 ORDER BY created_at DESC",
+                "SELECT id, name, scope, kind, created_at, last_used_at, expires_at FROM tokens WHERE user_id = ?1 ORDER BY created_at DESC, rowid DESC",
             )
             .map_err(db_err)?;
         stmt.query_map([user_id], |r| {

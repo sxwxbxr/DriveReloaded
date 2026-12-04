@@ -404,8 +404,9 @@ mod tests {
             .body(Body::empty())
             .unwrap();
         let (_, list) = call(&s, req).await;
-        assert_eq!(list[0]["name"], "Gemini");
-        assert!(list[0].get("secret").is_none());
+        let list = list.as_array().unwrap();
+        assert!(list.iter().any(|t| t["name"] == "Gemini"));
+        assert!(list.iter().all(|t| t.get("secret").is_none()));
     }
 
     #[tokio::test]

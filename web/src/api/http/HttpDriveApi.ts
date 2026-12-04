@@ -7,6 +7,7 @@ import { TUS_FROM_BYTES, tusSupported, tusUpload } from './tus'
 
 type WireEntry = components['schemas']['Entry']
 type WireTrashEntry = components['schemas']['TrashEntry']
+type WireContentHit = components['schemas']['ContentHit']
 type WireSharedEntry = components['schemas']['SharedEntry']
 /** Bibliothek und Tresor haben dieselbe Form: ein benannter Bereich mit eigenem Pfad. */
 type WireArea = Pick<components['schemas']['Library'], 'id' | 'name' | 'path'>
@@ -44,6 +45,11 @@ export class HttpDriveApi implements DriveApi {
       photos.push(...page.filter((p) => p.entry.path !== undefined).map((p) => ({ ...toEntry(p.entry), takenOn: p.taken_on })))
       if (page.length < PHOTO_PAGE_SIZE) return photos
     }
+  }
+
+  async searchContent(query: string) {
+    const hits = await requestJson<WireContentHit[]>('GET', apiUrl('/search/content', { q: query }))
+    return hits.filter((hit) => hit.entry.path !== undefined).map((hit) => ({ ...toEntry(hit.entry), snippet: hit.snippet }))
   }
 
   async listTrash() {
@@ -171,7 +177,8 @@ export class HttpDriveApi implements DriveApi {
   }
 
   thumbnailUrl(entry: DriveEntry, size: 256 | 1024): string | null {
-    if (entry.isDir || !THUMBNAIL_TYPES.has(entry.mime ?? '')) return null
+    // Tresor-Inhalte sind verschlüsselt, der Server kann sie nicht verkleinern.
+    if (entry.isDir || entry.vault || !THUMBNAIL_TYPES.has(entry.mime ?? '')) return null
     return apiUrl('/files/thumbnail', { path: entry.path, size, rev: entry.rev })
   }
 
