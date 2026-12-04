@@ -1,3 +1,4 @@
+import { MockVaultApi } from '../../api/mock/MockVaultApi'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -17,7 +18,7 @@ function folderFile(relativePath: string): File {
 function setup(choice: ReplaceChoice = 'skip') {
   const drive = new MockDriveApi()
   const ask = vi.fn().mockResolvedValue({ choice, forAll: false })
-  const wrapper = ({ children }: { children: ReactNode }) => <ApiProvider apis={{ drive, admin: new MockAdminApi(), auth: new MockAuthApi(drive) }}>{children}</ApiProvider>
+  const wrapper = ({ children }: { children: ReactNode }) => <ApiProvider apis={{ drive, admin: new MockAdminApi(), auth: new MockAuthApi(drive), vault: new MockVaultApi() }}>{children}</ApiProvider>
   const { result } = renderHook(() => useUploads(vi.fn(), ask, [0, 0]), { wrapper })
   return { drive, result, ask }
 }
