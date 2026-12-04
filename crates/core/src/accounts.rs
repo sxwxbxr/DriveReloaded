@@ -32,6 +32,8 @@ pub struct User {
     pub name: String,
     pub is_admin: bool,
     pub quota_bytes: Option<i64>,
+    /// Frei wählbar, nur zur Anzeige; angemeldet wird weiter mit `name`
+    pub display_name: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -158,6 +160,7 @@ fn user_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<User> {
         name: r.get(1)?,
         is_admin: r.get(2)?,
         quota_bytes: r.get(3)?,
+        display_name: r.get(4)?,
     })
 }
 
@@ -227,7 +230,10 @@ fn open_invite(db: &Connection, secret: &str) -> io::Result<(Invite, bool)> {
     }
 }
 
-const USER_COLS: &str = "users.id, users.name, users.is_admin, users.quota_bytes";
+const USER_COLS: &str =
+    "users.id, users.name, users.is_admin, users.quota_bytes, users.display_name";
+/// Erste Spalte nach `USER_COLS`
+const AFTER_USER: usize = 5;
 
 impl Accounts {
     /// Eigene Datenbank `data_dir/meta/accounts.db`, getrennt von der Dateiablage.
@@ -294,6 +300,13 @@ impl Accounts {
             )
             .map_err(db_err)?;
         }
+        if conn
+            .prepare("SELECT display_name FROM users LIMIT 0")
+            .is_err()
+        {
+            conn.execute("ALTER TABLE users ADD COLUMN display_name TEXT", [])
+                .map_err(db_err)?;
+        }
         conn.execute_batch(
             "CREATE UNIQUE INDEX IF NOT EXISTS tokens_refresh ON tokens(refresh_hash);
              CREATE INDEX IF NOT EXISTS tokens_prev_refresh ON tokens(prev_refresh_hash);",
@@ -308,6 +321,25 @@ impl Accounts {
         self.db
             .lock()
             .map_err(|_| io::Error::other("Datenbanksperre nach Absturz unbrauchbar"))
+    }
+
+    /// Anzeigename setzen; leer entfernt ihn. Höchstens 60 Zeichen.
+    pub fn set_display_name(&self, user_id: &str, name: &str) -> io::Result<Option<String>> {
+        let name = name.trim();
+        if name.chars().count() > 60 || name.chars().any(char::is_control) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Anzeigename höchstens 60 Zeichen, ohne Steuerzeichen",
+            ));
+        }
+        let name = (!name.is_empty()).then(|| name.to_owned());
+        self.lock()?
+            .execute(
+                "UPDATE users SET display_name = ?2 WHERE id = ?1",
+                params![user_id, name],
+            )
+            .map_err(db_err)?;
+        Ok(name)
     }
 
     /// Alle Konten (id, Name) nach Name, für Auswahllisten der Verwaltung.
@@ -334,6 +366,7 @@ impl Accounts {
             name: name.to_owned(),
             is_admin,
             quota_bytes,
+            display_name: None,
         };
         insert_user(&*self.lock()?, &user)?;
         Ok(user)
@@ -365,7 +398,9 @@ impl Accounts {
             "SELECT {USER_COLS}, passkeys.data FROM passkeys JOIN users ON users.id = passkeys.user_id WHERE cred_id = ?1"
         );
         self.lock()?
-            .query_row(&sql, [cred_id], |r| Ok((user_from_row(r)?, r.get(4)?)))
+            .query_row(&sql, [cred_id], |r| {
+                Ok((user_from_row(r)?, r.get(AFTER_USER)?))
+            })
             .optional()
             .map_err(db_err)
     }
@@ -493,6 +528,7 @@ impl Accounts {
             name: name.to_owned(),
             is_admin,
             quota_bytes: invite.quota_bytes,
+            display_name: None,
         };
         insert_user(&tx, &user)?;
         revoke_bootstrap_invites(&tx)?;
@@ -541,7 +577,13 @@ impl Accounts {
                      JOIN users ON users.id = sessions.user_id WHERE secret_hash = ?1 AND expires_at > ?2"
                 ),
                 params![h, now],
-                |r| Ok((user_from_row(r)?, r.get::<_, String>(4)?, r.get::<_, i64>(5)?)),
+                |r| {
+                    Ok((
+                        user_from_row(r)?,
+                        r.get::<_, String>(AFTER_USER)?,
+                        r.get::<_, i64>(AFTER_USER + 1)?,
+                    ))
+                },
             )
             .optional()
             .map_err(db_err)?;
@@ -569,10 +611,10 @@ impl Accounts {
                 |r| {
                     Ok((
                         user_from_row(r)?,
-                        r.get::<_, String>(4)?,
-                        r.get::<_, String>(5)?,
-                        r.get::<_, String>(6)?,
-                        r.get::<_, Option<i64>>(7)?,
+                        r.get::<_, String>(AFTER_USER)?,
+                        r.get::<_, String>(AFTER_USER + 1)?,
+                        r.get::<_, String>(AFTER_USER + 2)?,
+                        r.get::<_, Option<i64>>(AFTER_USER + 3)?,
                     ))
                 },
             )

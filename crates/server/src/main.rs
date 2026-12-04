@@ -791,6 +791,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn display_name_is_set_trimmed_and_cleared() {
+        use axum::body::Body;
+        use axum::http::Request;
+
+        let s = state("anzeigename");
+        let (cookie, _) = login(&s, "seya");
+        let patch = |name: &str| {
+            Request::patch("/api/me")
+                .header("cookie", &cookie)
+                .header("content-type", "application/json")
+                .body(Body::from(json!({ "display_name": name }).to_string()))
+                .unwrap()
+        };
+        let (st, me) = call(&s, patch("  Seya Weber ")).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(me["display_name"], "Seya Weber");
+        assert_eq!(me["name"], "seya");
+        let get = Request::get("/api/me")
+            .header("cookie", &cookie)
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(call(&s, get).await.1["display_name"], "Seya Weber");
+        assert_eq!(
+            call(&s, patch(&"x".repeat(61))).await.0,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(call(&s, patch("")).await.1["display_name"], Value::Null);
+    }
+
+    #[tokio::test]
     async fn version_gets_a_name_and_is_kept_only_in_own_store() {
         use axum::body::Body;
         use axum::http::Request;

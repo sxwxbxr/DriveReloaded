@@ -230,7 +230,7 @@ paths:
       parameters: [{ $ref: "#/components/parameters/Path" }]
       responses:
         "200":
-          description: ZIP mit `Content-Disposition: attachment; filename*=UTF-8''<Ordner>.zip`
+          description: "ZIP mit `Content-Disposition: attachment; filename*=UTF-8''<Ordner>.zip`"
           content:
             application/zip: { schema: { type: string, format: binary } }
         "400": { description: Pfad ist eine Datei, kein Ordner }
@@ -648,6 +648,26 @@ paths:
     get:
       x-status: planned
       summary: Angemeldeter Nutzer und Speicherbelegung
+      responses:
+        "200":
+          description: Nutzer
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      x-status: implemented
+      summary: Eigenen Anzeigenamen setzen (leer entfernt ihn)
+      description: Höchstens 60 Zeichen, ohne Steuerzeichen, wird getrimmt. Angemeldet wird weiter mit `name`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [display_name]
+              properties:
+                display_name: { type: string }
       responses:
         "200":
           description: Nutzer
@@ -1237,10 +1257,11 @@ components:
 
     Me:
       type: object
-      required: [id, name, is_admin, used_bytes, max_upload_bytes, auth]
+      required: [id, name, display_name, is_admin, used_bytes, max_upload_bytes, auth]
       properties:
         id: { type: string }
         name: { type: string }
+        display_name: { type: [string, "null"], description: "Frei gewählt; Oberflächen zeigen ihn statt `name`, wenn gesetzt." }
         is_admin: { type: boolean }
         used_bytes: { type: integer, description: "Belegung der eigenen Ablage (ohne Papierkorb und Versionen)." }
         quota_bytes: { type: [integer, "null"] }

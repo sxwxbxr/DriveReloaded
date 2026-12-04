@@ -29,6 +29,7 @@ Heute laufende Endpunkte (alle, auch die geplanten: [openapi.yaml](docs/api/open
 | `PUT /api/files?path=&if_match=` | Datei anlegen (gestreamt, bis `DR_MAX_UPLOAD`); Ersetzen nur mit `if_match` (sonst 409), alte Fassung wird Version (bis 100 MB) |
 | `GET /api/files/meta?path=` | ein Eintrag mit id, rev, mime, blake3 |
 | `GET /api/files/content?path=` | herunterladen, mit Range, ETag und `X-Content-Blake3` |
+| `GET /api/files/zip?path=` | Ordner als ZIP, beim Senden erzeugt |
 | `POST /api/folders` | Ordner anlegen `{path}` |
 | `POST /api/files/move` | verschieben/umbenennen `{from, to, if_match}` |
 | `DELETE /api/files?path=&if_match=` | in den Papierkorb, nie endgültig |
@@ -36,6 +37,9 @@ Heute laufende Endpunkte (alle, auch die geplanten: [openapi.yaml](docs/api/open
 | `POST /api/trash/{id}/restore` | wiederherstellen, belegter Name wird zu `Name (2)` |
 | `GET /api/versions?path=` | frühere Fassungen einer Datei |
 | `POST /api/versions/{id}/restore` | Version wieder aktuell machen, die jetzige wird Version |
+| `PATCH /api/versions/{id}` | Version benennen (`label`) oder behalten (`keep`) |
+| `GET/PUT/DELETE /api/favorites?path=` | Favoriten, wandern beim Verschieben mit |
+| `PATCH /api/me` | eigenen Anzeigenamen setzen |
 | `GET /api/search?q=&limit=` | Dateien nach Name suchen |
 | `GET /api/recent?limit=` | zuletzt geänderte Dateien |
 
