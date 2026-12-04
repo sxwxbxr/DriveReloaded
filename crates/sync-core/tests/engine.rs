@@ -546,3 +546,23 @@ fn a_folder_deleted_on_the_server_keeps_new_local_files() {
     );
     assert_eq!(remote.contents(), laptop.contents());
 }
+
+#[test]
+fn case_only_rename_on_the_computer_is_moved_on_the_server() {
+    let (remote, mut laptop, _) = setup();
+    laptop.write("bericht.txt", b"Inhalt");
+    laptop.sync().unwrap();
+
+    std::fs::rename(
+        laptop.root.join("bericht.txt"),
+        laptop.root.join("Bericht.txt"),
+    )
+    .unwrap();
+    let report = laptop.sync().unwrap();
+
+    assert_eq!(report.moved, vec![path("Bericht.txt")]);
+    assert_eq!(
+        remote.contents().keys().collect::<Vec<_>>(),
+        vec![&path("Bericht.txt")]
+    );
+}
