@@ -4008,6 +4008,7 @@ export interface components {
                 /**
                  * @description skipped: Ziel nicht erreichbar (z. B. PC aus), der nächste Lauf holt nach.
                  *     never: eingerichtet, aber noch kein Lauf. not_configured: keine Sicherung eingerichtet.
+                 *     failed auch, wenn die letzte erfolgreiche Sicherung über 2 Tage her ist (oder es keine gibt).
                  * @enum {string}
                  */
                 result: "ok" | "failed" | "skipped" | "running" | "never" | "not_configured";

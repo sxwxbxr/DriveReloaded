@@ -1921,6 +1921,7 @@ components:
               description: |
                 skipped: Ziel nicht erreichbar (z. B. PC aus), der nächste Lauf holt nach.
                 never: eingerichtet, aber noch kein Lauf. not_configured: keine Sicherung eingerichtet.
+                failed auch, wenn die letzte erfolgreiche Sicherung über 2 Tage her ist (oder es keine gibt).
             last_run_at: { type: [integer, "null"], description: "Letzter Lauf, auch skipped/failed" }
             last_ok_at: { type: [integer, "null"], description: "Letzte erfolgreiche Sicherung" }
             duration_secs: { type: [integer, "null"] }
