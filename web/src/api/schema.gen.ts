@@ -1374,8 +1374,9 @@ export interface paths {
          *     Ohne Upgrade-Header 426 `upgrade_required`.
          *     Server → Client, JSON-Text-Frames (Typ SyncEvent in crates/protocol):
          *     `{"type":"hello","cursor":n}` direkt nach dem Verbinden mit dem aktuellen Journal-Cursor;
-         *     `{"type":"changed","cursor":n}` nach Journal-Einträgen, die für diesen Nutzer sichtbar sind
-         *     (eigene Ablage, Bibliotheken, Geteiltes), höchstens eins pro Sekunde, zusammengefasst, der letzte Cursor zählt.
+         *     `{"type":"changed","cursor":n}` nach neuen Einträgen im Journal von /sync/changes (eigene Ablage),
+         *     höchstens eins pro Sekunde, zusammengefasst, der letzte Cursor zählt.
+         *     Höchstens 64 Verbindungen gleichzeitig, darüber Close 1013.
          *     Keine Inhalte, nur der Cursor; Änderungen holt der Client über /sync/changes.
          *     Unbekannte `type` ignorieren. Ping alle 30 s; Clients verbinden nach 75 s Stille neu
          *     (Backoff 1 s … 60 s mit Zufallsanteil). Überlast: Close 1013, Client wartet mindestens 60 s.
