@@ -4,6 +4,8 @@
 //! gemeldeten [`Status`] an.
 
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -18,8 +20,12 @@ pub struct AgentOptions {
     /// Wartezeit nach der letzten lokalen Änderung, damit ein Kopiervorgang
     /// nicht in vielen Einzel-Abgleichen endet.
     pub debounce: Duration,
-    /// shortcut: Server-Änderungen kommen per Abfrage in diesem Takt; mit dem WebSocket-Push des Servers auf Ereignisse umstellen.
+    /// Takt, in dem der Server nach Änderungen gefragt wird, solange kein
+    /// Push ([`PushNotifier`]) verbunden ist.
     pub poll_interval: Duration,
+    /// Takt mit verbundenem Push: nur noch zur Sicherheit, etwa für
+    /// Änderungen per Samba, die nicht im Journal stehen.
+    pub poll_interval_with_push: Duration,
 }
 
 impl Default for AgentOptions {
@@ -27,6 +33,7 @@ impl Default for AgentOptions {
         Self {
             debounce: Duration::from_secs(2),
             poll_interval: Duration::from_secs(60),
+            poll_interval_with_push: Duration::from_secs(15 * 60),
         }
     }
 }
@@ -53,6 +60,9 @@ pub enum Status {
 
 enum Message {
     LocalChange,
+    /// Der Server meldet Journal-Einträge bis zu diesem Cursor.
+    RemoteChange(i64),
+    PushConnected(bool),
     SyncNow,
     Pause,
     Resume,
@@ -63,11 +73,46 @@ enum Message {
 /// Steuert den laufenden Dienst. Beim Verwerfen hält er an.
 pub struct AgentHandle {
     messages: Sender<Message>,
+    stopped: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     _watcher: RecommendedWatcher,
 }
 
+/// Reicht den Push des Servers an den Dienst weiter, aus einem anderen Thread.
+#[derive(Clone)]
+pub struct PushNotifier {
+    messages: Sender<Message>,
+    stopped: Arc<AtomicBool>,
+}
+
+impl PushNotifier {
+    /// Alle Methoden geben `false` zurück, sobald der Dienst beendet ist;
+    /// dann soll der Push aufhören.
+    pub fn remote_changed(&self, cursor: i64) -> bool {
+        self.send(Message::RemoteChange(cursor))
+    }
+
+    pub fn connected(&self, connected: bool) -> bool {
+        self.send(Message::PushConnected(connected))
+    }
+
+    pub fn is_alive(&self) -> bool {
+        !self.stopped.load(Ordering::Relaxed)
+    }
+
+    fn send(&self, message: Message) -> bool {
+        self.is_alive() && self.messages.send(message).is_ok()
+    }
+}
+
 impl AgentHandle {
+    pub fn push_notifier(&self) -> PushNotifier {
+        PushNotifier {
+            messages: self.messages.clone(),
+            stopped: Arc::clone(&self.stopped),
+        }
+    }
+
     pub fn sync_now(&self) {
         let _ = self.messages.send(Message::SyncNow);
     }
@@ -89,6 +134,7 @@ impl AgentHandle {
 
 impl Drop for AgentHandle {
     fn drop(&mut self) {
+        self.stopped.store(true, Ordering::Relaxed);
         let _ = self.messages.send(Message::Stop);
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
@@ -120,10 +166,12 @@ where
         options,
         on_status,
         backoff: Backoff::default(),
+        push_connected: false,
     };
     let thread = std::thread::spawn(move || agent.run(&inbox));
     Ok(AgentHandle {
         messages,
+        stopped: Arc::new(AtomicBool::new(false)),
         thread: Some(thread),
         _watcher: watcher,
     })
@@ -145,6 +193,7 @@ struct Agent<R, F> {
     options: AgentOptions,
     on_status: F,
     backoff: Backoff,
+    push_connected: bool,
 }
 
 impl<R: Remote, F: FnMut(Status)> Agent<R, F> {
@@ -166,6 +215,17 @@ impl<R: Remote, F: FnMut(Status)> Agent<R, F> {
                     let first = *first_unsynced_change.get_or_insert(now);
                     debounced(now, first, &self.options)
                 }),
+                // Eigene Uploads kommen als Push zurück; was schon abgeholt ist, löst nichts aus.
+                Ok(Message::RemoteChange(cursor)) if self.knows(cursor) => next_sync,
+                Ok(Message::RemoteChange(_)) => next_sync.map(|_| {
+                    let first = *first_unsynced_change.get_or_insert(now);
+                    debounced(now, first, &self.options)
+                }),
+                Ok(Message::PushConnected(connected)) => {
+                    self.push_connected = connected;
+                    // Ohne Push wieder im kurzen Takt fragen.
+                    next_sync.map(|at| at.min(now + self.poll_interval()))
+                }
                 Ok(Message::SyncNow | Message::Resume) => Some(now),
                 Ok(Message::AllowMassDeletion(confirmed)) => {
                     self.engine.options_mut().allow_mass_deletion = Some(confirmed);
@@ -199,7 +259,7 @@ impl<R: Remote, F: FnMut(Status)> Agent<R, F> {
                     }
                     None => Status::UpToDate(report),
                 };
-                (status, self.options.poll_interval)
+                (status, self.poll_interval())
             }
             Err(SyncError::Remote(RemoteError::Unavailable(reason))) => {
                 let retry_in = self.backoff.next_delay();
@@ -217,6 +277,20 @@ impl<R: Remote, F: FnMut(Status)> Agent<R, F> {
         };
         (self.on_status)(status);
         wait
+    }
+}
+
+impl<R: Remote, F> Agent<R, F> {
+    fn poll_interval(&self) -> Duration {
+        match self.push_connected {
+            true => self.options.poll_interval_with_push,
+            false => self.options.poll_interval,
+        }
+    }
+
+    fn knows(&self, cursor: i64) -> bool {
+        let known = self.engine.cursor().ok().flatten();
+        known.is_some_and(|known| u64::try_from(cursor).is_ok_and(|cursor| cursor <= known))
     }
 }
 
@@ -269,6 +343,7 @@ mod tests {
         let options = AgentOptions {
             debounce: Duration::from_secs(2),
             poll_interval: Duration::from_secs(60),
+            ..AgentOptions::default()
         };
         let first = Instant::now();
         assert_eq!(

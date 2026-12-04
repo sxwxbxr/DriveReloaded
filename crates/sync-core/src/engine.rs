@@ -149,6 +149,11 @@ impl<R: Remote> SyncEngine<R> {
         self.placeholders = Some(placeholders);
     }
 
+    /// Stand des Server-Journals, bis zu dem alles abgeholt ist.
+    pub fn cursor(&self) -> SyncResult<Option<u64>> {
+        self.state.cursor()
+    }
+
     pub fn options_mut(&mut self) -> &mut SyncOptions {
         &mut self.options
     }

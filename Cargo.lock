@@ -1340,10 +1340,13 @@ dependencies = [
  "drivereloaded-protocol",
  "drivereloaded-sync-core",
  "reqwest",
+ "rustls",
+ "rustls-platform-verifier",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
+ "tungstenite",
 ]
 
 [[package]]
