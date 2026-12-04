@@ -174,8 +174,14 @@ async fn create_library(
             Err(e) => Err(e),
         };
         if let Err(e) = moved {
-            // die Bibliothek ist noch leer: weg damit, sonst ist der Name für einen zweiten Versuch belegt
-            s.accounts.delete_library(&lib.id)?;
+            // Nur eine leere Bibliothek zurückbauen (sonst wäre der Name für einen zweiten Versuch belegt).
+            // Scheiterte es erst nach dem rename, liegt der Ordner schon dort: dann bleibt sie, sichtbar für den Admin.
+            let files = s.data_dir.join("libraries").join(&lib.id).join("files");
+            let empty =
+                !files.exists() || std::fs::read_dir(&files).is_ok_and(|mut d| d.next().is_none());
+            if empty {
+                s.accounts.delete_library(&lib.id)?;
+            }
             return Err(e.into());
         }
         // dort entscheidet jetzt die Mitgliedschaft
