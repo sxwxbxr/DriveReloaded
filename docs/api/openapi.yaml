@@ -129,7 +129,7 @@ paths:
           description: |
             tus-Format: kommagetrennte Paare `schlüssel base64(wert)`. Pflicht: `path` (wie bei PUT /files).
             Optional: `if_match` (rev, wie bei PUT /files). Andere Schlüssel (z. B. `filename`) ignoriert der Server.
-            Tresor-Blob statt Datei: `vault` und `blob` statt `path` (planned); dann gelten die Regeln von
+            Tresor-Blob statt Datei: `vault` und `blob` statt `path`; dann gelten die Regeln von
             PUT /vaults/{id}/blobs/{blob}, und das letzte PATCH antwortet 200 mit `VaultBlob`.
           schema: { type: string }
       responses:
@@ -584,7 +584,7 @@ paths:
         `{"type":"changed","cursor":n}` nach neuen Einträgen im Journal von /sync/changes, also nur der
         eigenen Ablage (Bibliotheken haben eigene Journale und kommen später mit einem eigenen Feld `area`),
         höchstens eins pro Sekunde, zusammengefasst, der letzte Cursor zählt.
-        `{"type":"vault","id":"…","directory_rev":"…"|null}` (planned) nach jedem PUT/DELETE am
+        `{"type":"vault","id":"…","directory_rev":"…"|null}` nach jedem PUT/DELETE am
         Verzeichnis eines Tresors, auch direkt nach `hello` je Tresor; nicht an Tokens mit `kind: mcp`.
         Höchstens 64 Verbindungen gleichzeitig, darüber Close 1013.
         Keine Inhalte, nur der Cursor; Änderungen holt der Client über /sync/changes.
@@ -677,7 +677,7 @@ paths:
   # Neues Verzeichnis meldet /sync/events als `{"type":"vault",…}` mit `directory_rev`.
   /vaults:
     get:
-      x-status: planned
+      x-status: implemented
       summary: Tresore des Nutzers
       responses:
         "200":
@@ -687,7 +687,7 @@ paths:
               schema: { type: array, items: { $ref: "#/components/schemas/Vault" } }
         default: { $ref: "#/components/responses/Error" }
     post:
-      x-status: planned
+      x-status: implemented
       summary: Tresor anlegen
       description: |
         Der Client erzeugt den Tresor-Schlüssel und schickt nur Hüllen. Mindestens eine Hülle,
@@ -711,7 +711,7 @@ paths:
   /vaults/{id}:
     parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
     delete:
-      x-status: planned
+      x-status: implemented
       summary: Tresor endgültig löschen, mit Hüllen, Verzeichnis und allen Blobs
       description: Nur mit Web-Sitzung jünger als 5 Minuten, sonst 403 `reauth_required`. Kein Papierkorb.
       responses:
@@ -721,7 +721,7 @@ paths:
   /vaults/{id}/wrappings:
     parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
     get:
-      x-status: planned
+      x-status: implemented
       summary: Hüllen des Tresor-Schlüssels, eine je Entsperrweg
       description: Mit jeder Sitzung und jedem Gerät-Token lesbar, ohne frische Anmeldung (nötig zum Entsperren).
       responses:
@@ -732,7 +732,7 @@ paths:
               schema: { type: array, items: { $ref: "#/components/schemas/Wrapping" } }
         default: { $ref: "#/components/responses/Error" }
     post:
-      x-status: planned
+      x-status: implemented
       summary: Entsperrweg hinzufügen (Passkey, neue Passphrase, neuer Wiederherstellungsschlüssel)
       description: Passphrase ändern = neue Hülle anlegen, dann die alte löschen. Höchstens 16 Hüllen (409 `conflict`).
       requestBody:
@@ -750,7 +750,7 @@ paths:
       - { name: id, in: path, required: true, schema: { type: string } }
       - { name: wrapping, in: path, required: true, schema: { type: string } }
     delete:
-      x-status: planned
+      x-status: implemented
       summary: Entsperrweg entfernen
       description: |
         Nur mit Web-Sitzung jünger als 5 Minuten (403 `reauth_required`), damit eine gestohlene
@@ -762,7 +762,7 @@ paths:
   /vaults/{id}/directory:
     parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
     get:
-      x-status: planned
+      x-status: implemented
       summary: Verschlüsseltes Verzeichnis (Namen, Ordner, Blob-IDs, Dateischlüssel) als ein Blob
       description: |
         `ETag` = Stand. Mit `If-None-Match` und gleichem Stand 304. Noch keins → 404.
@@ -777,7 +777,7 @@ paths:
         "304": { description: Unverändert }
         default: { $ref: "#/components/responses/Error" }
     put:
-      x-status: planned
+      x-status: implemented
       summary: Verzeichnis ersetzen
       description: |
         Ganzes Verzeichnis je Änderung, höchstens 16 MB (413). Ohne `if_match` nur, wenn noch keins
@@ -800,7 +800,7 @@ paths:
   /vaults/{id}/directory/versions:
     parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
     get:
-      x-status: planned
+      x-status: implemented
       summary: Verzeichnisstände, neuster (aktueller) zuerst
       description: |
         Der Server behält immer die letzten 10 Stände, dazu den jüngsten je Stunde der letzten 24 h und
@@ -818,7 +818,7 @@ paths:
   /vaults/{id}/blobs:
     parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
     get:
-      x-status: planned
+      x-status: implemented
       summary: Alle Blobs, damit Clients verwaiste aufräumen können
       description: |
         Verwaist ist ein Blob, den das aktuelle Verzeichnis nicht nennt. Clients löschen ihn erst, wenn
@@ -840,7 +840,7 @@ paths:
         description: Vom Client gewählte Zufalls-ID, damit das Verzeichnis sie vor dem Hochladen kennt.
         schema: { type: string, pattern: "^[A-Za-z0-9_-]{16,64}$" }
     get:
-      x-status: planned
+      x-status: implemented
       summary: Blob lesen, mit Range (Stücke einzeln entschlüsseln)
       description: "Immer `application/octet-stream`, `Content-Disposition: attachment`, `Cache-Control: private, immutable`."
       responses:
@@ -851,7 +851,7 @@ paths:
         "206": { description: Teil }
         default: { $ref: "#/components/responses/Error" }
     put:
-      x-status: planned
+      x-status: implemented
       summary: Blob ablegen (bis `max_upload_bytes`; grössere per /uploads mit `vault` und `blob`)
       description: |
         Blobs sind unveränderlich: gibt es die ID schon, auch im Papierkorb → 409 `conflict`.
@@ -867,7 +867,7 @@ paths:
             application/json: { schema: { $ref: "#/components/schemas/VaultBlob" } }
         default: { $ref: "#/components/responses/Error" }
     delete:
-      x-status: planned
+      x-status: implemented
       summary: Blob in den Papierkorb des Tresors legen; nach 30 Tagen endgültig weg
       responses:
         "204": { description: Im Papierkorb }
@@ -876,7 +876,7 @@ paths:
   /vaults/{id}/trash:
     parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
     get:
-      x-status: planned
+      x-status: implemented
       summary: Gelöschte Blobs, zuletzt gelöschte zuerst
       description: "`created_at` ist hier der Löschzeitpunkt. Zählt zu `trash_bytes`."
       responses:
@@ -891,7 +891,7 @@ paths:
       - { name: id, in: path, required: true, schema: { type: string } }
       - { name: blob, in: path, required: true, schema: { type: string } }
     post:
-      x-status: planned
+      x-status: implemented
       summary: Blob zurückholen
       description: "`created_at` wird jetzt, damit kein Client ihn gleich wieder als verwaist aufräumt."
       responses:

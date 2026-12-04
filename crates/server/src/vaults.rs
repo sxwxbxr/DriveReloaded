@@ -52,7 +52,7 @@ fn is_mcp(auth: &Auth) -> bool {
 }
 
 /// Jeder Tresor-Aufruf ausser der Liste prüft das zuerst.
-fn allowed(auth: &Auth) -> ApiResult<&str> {
+pub(crate) fn allowed(auth: &Auth) -> ApiResult<&str> {
     if is_mcp(auth) {
         return Err(error(
             StatusCode::FORBIDDEN,
@@ -65,18 +65,20 @@ fn allowed(auth: &Auth) -> ApiResult<&str> {
 
 /// Platz für ein Schreiben in den Tresor: Platte abzüglich Reserve und Rest des Kontingents.
 /// Blockiert (df, Ordner zählen), also nur in `spawn_blocking`.
-fn room(s: &AppState, auth: &Auth) -> io::Result<Option<u64>> {
+pub(crate) fn room(s: &AppState, auth: &Auth) -> io::Result<Option<u64>> {
     let disk =
         crate::sysinfo::disk_avail(&s.data_dir).map(|a| a.saturating_sub(crate::DISK_RESERVE));
-    let quota = match auth.user.quota_bytes {
-        Some(q) => {
-            let used = crate::admin::dir_size(&s.store_for(&auth.user.id)?.files)
-                + s.vaults.quota_bytes(&auth.user.id)?;
-            Some(u64::try_from(q).unwrap_or(0).saturating_sub(used))
-        }
-        None => None,
+    Ok(disk.into_iter().chain(quota_left(s, auth)?).min())
+}
+
+/// Rest des Kontingents (eigene Ablage plus Tresore samt Papierkorb), `None` ohne Kontingent.
+pub(crate) fn quota_left(s: &AppState, auth: &Auth) -> io::Result<Option<u64>> {
+    let Some(q) = auth.user.quota_bytes else {
+        return Ok(None);
     };
-    Ok(disk.into_iter().chain(quota).min())
+    let used = crate::admin::dir_size(&s.store_for(&auth.user.id)?.files)
+        + s.vaults.quota_bytes(&auth.user.id)?;
+    Ok(Some(u64::try_from(q).unwrap_or(0).saturating_sub(used)))
 }
 
 /// Körper gestreamt und begrenzt: höchstens `max` (413), höchstens der freie Platz (507).
