@@ -124,6 +124,11 @@
   $("form").addEventListener("submit", (event) => {
     event.preventDefault();
     $("fehler").textContent = "";
+    // Ohne Wahl verschwänden alle Ordner lokal, das wirkt wie „alles weg“.
+    if (start.folders_supported && $("auswahl").checked && gewaehlt.size === 0) {
+      $("fehler").textContent = "Bitte mindestens einen Ordner wählen oder den Haken entfernen.";
+      return;
+    }
     window.ipc.postMessage(JSON.stringify({
       aktion: "speichern",
       server_url: $("server").value,
