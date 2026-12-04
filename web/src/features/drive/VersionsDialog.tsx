@@ -42,21 +42,26 @@ export function VersionsDialog({ entry, onRestore, onClose }: VersionsDialogProp
           {versions.data.map((version) => {
             const when = formatDateTime(version.createdAt)
             return (
-              <li key={`${version.id}:${version.label ?? ''}`} className={styles.version}>
+              <li key={version.id} className={styles.version}>
                 <input
                   aria-label={`Name der Version vom ${when}`}
                   className={formStyles.input}
                   defaultValue={version.label ?? ''}
                   placeholder={when}
                   maxLength={200}
-                  onBlur={(e) => void label(version, e.target.value)}
+                  onBlur={(e) => {
+                    e.target.value = e.target.value.trim()
+                    void label(version, e.target.value)
+                  }}
                   onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
                 />
                 <span className={styles.meta}>
                   {version.label ? `${when}, ` : ''}
                   {formatBytes(version.size)}
                 </span>
-                <Button onClick={() => onRestore(version)}>Wiederherstellen</Button>
+                <Button aria-label={`Version vom ${when} wiederherstellen`} onClick={() => onRestore(version)}>
+                  Wiederherstellen
+                </Button>
               </li>
             )
           })}

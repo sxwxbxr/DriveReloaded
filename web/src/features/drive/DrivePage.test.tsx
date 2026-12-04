@@ -46,11 +46,14 @@ describe('Nutzerseite', () => {
     await userEvent.click(screen.getByRole('menuitem', { name: 'Versionen' }))
     const dialog = screen.getByRole('dialog', { name: 'Versionen von „Notizen.txt“' })
     const name = await within(dialog).findByRole('textbox', { name: /^Name der Version vom / })
-    await userEvent.type(name, ' Entwurf {Enter}')
-    expect(await within(dialog).findByDisplayValue('Entwurf')).toBeInTheDocument()
-    expect(within(dialog).getByText(/, 3 KB$/)).toBeInTheDocument()
+    await userEvent.type(name, ' Entwurf ')
+    await userEvent.tab()
+    // Nach dem Speichern bleibt die Zeile stehen, der Fokus also auf dem Knopf daneben.
+    await waitFor(() => expect(within(dialog).getByText(/^.+, 3 KB$/)).toBeInTheDocument())
+    expect(name).toHaveValue('Entwurf')
+    expect(within(dialog).getByRole('button', { name: /^Version vom .* wiederherstellen$/ })).toHaveFocus()
 
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Wiederherstellen' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Version vom .* wiederherstellen$/ }))
     expect(await screen.findByText('Version wiederhergestellt')).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     fireEvent.contextMenu(await rowOf('Notizen.txt'), { clientX: 10, clientY: 10 })

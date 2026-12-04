@@ -1,7 +1,7 @@
 import { joinPath, parentOf } from '../../shared/lib/paths'
 import type { DriveApi } from '../DriveApi'
 import type { components } from '../schema.gen'
-import { ApiError, NetworkError, type Account, type DriveEntry, type EntryId, type FileVersion, type OutgoingShare, type TokenScope, type TrashedEntry, type UploadProgress } from '../types'
+import { ACTIVITY_PAGE_SIZE, ApiError, NetworkError, type Account, type Activity, type DriveEntry, type EntryId, type FileVersion, type OutgoingShare, type TokenScope, type TrashedEntry, type UploadProgress } from '../types'
 import { apiUrl, parseXhrError, requestJson } from './request'
 import { TUS_FROM_BYTES, tusSupported, tusUpload } from './tus'
 
@@ -12,6 +12,7 @@ type WireSharedEntry = components['schemas']['SharedEntry']
 type WireArea = Pick<components['schemas']['Library'], 'id' | 'name' | 'path'>
 type WireMe = components['schemas']['Me']
 type WireShare = components['schemas']['Share']
+type WireActivity = components['schemas']['Activity']
 type WireVersion = components['schemas']['Version']
 
 /** Spricht mit dem Rust-Server nach `docs/api/openapi.yaml`. */
@@ -133,6 +134,11 @@ export class HttpDriveApi implements DriveApi {
       }
       xhr.send(file)
     })
+  }
+
+  async listActivity(before?: number): Promise<Activity[]> {
+    const wire = await requestJson<WireActivity[]>('GET', apiUrl('/activity', { before, limit: ACTIVITY_PAGE_SIZE }))
+    return wire.map(({ id, at, via, action, path, to }) => ({ id, at, via, action, path, to }))
   }
 
   async listVersions(entry: DriveEntry) {
