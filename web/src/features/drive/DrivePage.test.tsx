@@ -192,6 +192,15 @@ describe('Nutzerseite', () => {
     expect(await screen.findByRole('button', { name: 'Quittung Velo.pdf' })).toBeInTheDocument()
   })
 
+  it('finds files by their content and shows where the word occurs', async () => {
+    renderApp()
+    await userEvent.type(await screen.findByRole('searchbox', { name: 'In Drive suchen' }), 'belege')
+    const hit = (await screen.findByRole('button', { name: 'Krankenkasse November.pdf' })).closest('tr')!
+    expect(hit).toHaveTextContent('Mock-Inhalt von Belege/Krankenkasse November.pdf')
+    expect(within(hit).getByText('Belege', { selector: 'mark' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Belege' }).closest('tr')!.querySelector('p')).toBeNull()
+  })
+
   it('creates a folder in the open folder', async () => {
     renderApp('/ablage/Belege')
     await userEvent.click(await screen.findByRole('button', { name: 'Neu' }))

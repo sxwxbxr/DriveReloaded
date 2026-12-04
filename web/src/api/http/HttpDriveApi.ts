@@ -7,6 +7,7 @@ import { TUS_FROM_BYTES, tusSupported, tusUpload } from './tus'
 
 type WireEntry = components['schemas']['Entry']
 type WireTrashEntry = components['schemas']['TrashEntry']
+type WireContentHit = components['schemas']['ContentHit']
 type WireSharedEntry = components['schemas']['SharedEntry']
 /** Bibliothek und Tresor haben dieselbe Form: ein benannter Bereich mit eigenem Pfad. */
 type WireArea = Pick<components['schemas']['Library'], 'id' | 'name' | 'path'>
@@ -28,6 +29,11 @@ export class HttpDriveApi implements DriveApi {
 
   async search(query: string) {
     return withPathOnly(await requestJson<WireEntry[]>('GET', apiUrl('/search', { q: query })))
+  }
+
+  async searchContent(query: string) {
+    const hits = await requestJson<WireContentHit[]>('GET', apiUrl('/search/content', { q: query }))
+    return hits.filter((hit) => hit.entry.path !== undefined).map((hit) => ({ ...toEntry(hit.entry), snippet: hit.snippet }))
   }
 
   async listTrash() {

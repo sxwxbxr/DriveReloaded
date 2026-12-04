@@ -22,6 +22,8 @@ export interface DriveEntry {
   rev?: string
   mime?: string
   vault?: boolean
+  /** Nur in Suchergebnissen: Ausschnitt um die Fundstelle im Inhalt, Treffer in « ». */
+  snippet?: string
 }
 
 export interface TrashedEntry {

@@ -66,6 +66,21 @@ export class MockDriveApi implements DriveApi {
     })
   }
 
+  /** Der Mock-Inhalt jeder Datei ist `Mock-Inhalt von <Pfad>`, siehe `contentUrl`. */
+  searchContent(query: string) {
+    return this.respond(() => {
+      const needle = query.trim().toLowerCase()
+      if (!needle) throw new ApiError('invalid_input', 'Suchbegriff fehlt')
+      return [...this.entries.values()]
+        .filter((e) => !e.isDir && e.path.toLowerCase().includes(needle))
+        .slice(0, LIST_LIMIT)
+        .map((e) => {
+          const at = e.path.toLowerCase().indexOf(needle)
+          return { ...e, snippet: `Mock-Inhalt von ${e.path.slice(0, at)}«${e.path.slice(at, at + needle.length)}»${e.path.slice(at + needle.length)}` }
+        })
+    })
+  }
+
   listTrash() {
     return this.respond(() => [...this.trash.values()].map((r) => r.entry).sort((a, b) => b.deletedAt - a.deletedAt))
   }

@@ -58,6 +58,15 @@ describe('HttpDriveApi', () => {
     expect((await api.search('pdf')).map((e) => e.path)).toEqual(['X/b.pdf'])
   })
 
+  it('keeps the snippet of content hits and drops hits without a path', async () => {
+    const fetchMock = respond(200, [
+      { entry: { name: 'a.pdf', is_dir: false, size: 1, modified: 1 }, snippet: 'x' },
+      { entry: { name: 'b.pdf', path: 'X/b.pdf', is_dir: false, size: 1, modified: 1 }, snippet: 'mit «Velo»' },
+    ])
+    expect(await api.searchContent('velo')).toMatchObject([{ path: 'X/b.pdf', snippet: 'mit «Velo»' }])
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/search/content?q=velo')
+  })
+
   it('shows libraries as folders without a modification time', async () => {
     const fetchMock = respond(200, [{ id: 'l1', name: 'Documents', path: '@Documents', permission: 'read' }])
     expect(await api.listLibraries()).toEqual([{ id: 'l1', name: 'Documents', path: '@Documents', isDir: true, size: 0, modified: 0 }])

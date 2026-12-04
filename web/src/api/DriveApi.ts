@@ -12,6 +12,8 @@ export interface DriveApi {
   listRecent(): Promise<DriveEntry[]>
   /** GET /search */
   search(query: string): Promise<DriveEntry[]>
+  /** GET /search/content, beste zuerst, jeweils mit `snippet` */
+  searchContent(query: string): Promise<DriveEntry[]>
   /** GET /trash */
   listTrash(): Promise<TrashedEntry[]>
   /** GET /me */

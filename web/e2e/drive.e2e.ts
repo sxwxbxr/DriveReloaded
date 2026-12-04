@@ -95,6 +95,14 @@ test('Einladung annehmen, Datei hochladen und ansehen, ab- und wieder anmelden',
     expect(bytes.includes('Notiz.txt')).toBe(true)
   })
 
+  await test.step('Datei über ihren Inhalt finden', async () => {
+    // Der Index läuft im Hintergrund; neu suchen, bis er die Datei kennt.
+    await expect(async () => {
+      await page.goto('/ablage?q=hallo')
+      await expect(page.getByRole('row').filter({ hasText: 'Notiz.txt' }).locator('mark')).toHaveText('Hallo', { timeout: 1000 })
+    }).toPass({ timeout: 20_000 })
+  })
+
   await test.step('Abmelden und mit dem Passkey zurück in den Ordner', async () => {
     await page.getByRole('button', { name: 'Konto seya' }).click()
     await page.getByRole('menuitem', { name: 'Abmelden' }).click()
