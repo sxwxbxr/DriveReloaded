@@ -235,6 +235,23 @@ paths:
             application/zip: { schema: { type: string, format: binary } }
         "400": { description: Pfad ist eine Datei, kein Ordner }
         default: { $ref: "#/components/responses/Error" }
+  /files/thumbnail:
+    get:
+      x-status: implemented
+      summary: Vorschaubild einer Bilddatei (JPEG, höchstens `size` Pixel je Seite, nie vergrössert)
+      description: |
+        Für JPEG, PNG, GIF und WebP bis 64 MB; EXIF-Ausrichtung ist schon angewandt. Für alles andere
+        (Ordner, andere Typen, unlesbare oder zu grosse Bilder) 404 `not_found`: der Client zeigt dann sein Symbol.
+        Das Bild wird beim ersten Abruf erzeugt und zwischengespeichert; `ETag` enthält die rev.
+      parameters:
+        - { $ref: "#/components/parameters/Path" }
+        - { name: size, in: query, schema: { type: integer, enum: [256, 1024], default: 256 }, description: "256 für Kacheln, 1024 für die Fotoansicht; andere Werte → 400" }
+      responses:
+        "200":
+          description: Vorschaubild
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+        default: { $ref: "#/components/responses/Error" }
   /files/move:
     post:
       x-status: implemented

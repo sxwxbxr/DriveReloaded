@@ -508,6 +508,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/files/thumbnail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Vorschaubild einer Bilddatei (JPEG, höchstens `size` Pixel je Seite, nie vergrössert)
+         * @description Für JPEG, PNG, GIF und WebP bis 64 MB; EXIF-Ausrichtung ist schon angewandt. Für alles andere
+         *     (Ordner, andere Typen, unlesbare oder zu grosse Bilder) 404 `not_found`: der Client zeigt dann sein Symbol.
+         *     Das Bild wird beim ersten Abruf erzeugt und zwischengespeichert; `ETag` enthält die rev.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Relativer Pfad, `""` = Wurzel. */
+                    path?: components["parameters"]["Path"];
+                    /** @description 256 für Kacheln, 1024 für die Fotoansicht; andere Werte → 400 */
+                    size?: 256 | 1024;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Vorschaubild */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/jpeg": string;
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/files/move": {
         parameters: {
             query?: never;
