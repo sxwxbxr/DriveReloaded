@@ -1,11 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { DriveEntry } from '../../api/types'
+import { ApiError, type DriveEntry } from '../../api/types'
 import { PreviewOverlay } from './PreviewOverlay'
 import { TEXT_PREVIEW_BYTES, previewKind } from './preview'
 
 function entry(name: string, mime?: string): DriveEntry {
-  return { id: name, name, path: name, isDir: false, size: 1, modified: 0, mime }
+  return { id: name, name, path: name, isDir: false, size: 1, modified: 0, mime, rev: 'r1' }
 }
 
 function show(file: DriveEntry) {
@@ -72,6 +73,41 @@ describe('PreviewOverlay', () => {
     const { container } = show(entry('Notiz.txt', 'text/plain'))
     await vi.waitFor(() => expect(container.querySelector('[class*="placeholder"]')).not.toBeNull())
     expect(container.querySelector('pre')).toBeNull()
+  })
+
+  it('edits text and saves it', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('alt')))
+    const onSave = vi.fn().mockRejectedValueOnce(new ApiError('precondition_failed', 'x')).mockResolvedValue(undefined)
+    render(<PreviewOverlay entry={entry('Notiz.md', 'text/markdown')} src="/c" onDownload={vi.fn()} onClose={vi.fn()} onSave={onSave} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Bearbeiten' }))
+    const box = screen.getByRole('textbox', { name: 'Notiz.md bearbeiten' })
+    await userEvent.clear(box)
+    await userEvent.type(box, 'neu')
+    await userEvent.click(screen.getByRole('button', { name: 'Speichern' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Inzwischen geändert')
+    await userEvent.click(screen.getByRole('button', { name: 'Speichern' }))
+    expect(onSave).toHaveBeenLastCalledWith('neu')
+    await vi.waitFor(() => expect(screen.queryByRole('textbox')).not.toBeInTheDocument())
+  })
+
+  it('does not offer editing for a text that was cut off', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('a')))
+    const big = { ...entry('Log.txt', 'text/plain'), size: TEXT_PREVIEW_BYTES + 1 }
+    render(<PreviewOverlay entry={big} src="/c" onDownload={vi.fn()} onClose={vi.fn()} onSave={vi.fn()} />)
+    await screen.findByLabelText('Log.txt', { selector: 'pre' })
+    expect(screen.queryByRole('button', { name: 'Bearbeiten' })).not.toBeInTheDocument()
+  })
+
+  it('asks before closing with unsaved changes', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('alt')))
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const onClose = vi.fn()
+    render(<PreviewOverlay entry={entry('Notiz.txt', 'text/plain')} src="/c" onDownload={vi.fn()} onClose={onClose} onSave={vi.fn()} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Bearbeiten' }))
+    await userEvent.type(screen.getByRole('textbox'), '!')
+    await userEvent.click(screen.getByRole('button', { name: 'Schliessen' }))
+    expect(confirm).toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it('shows Word documents in a sandboxed frame', async () => {

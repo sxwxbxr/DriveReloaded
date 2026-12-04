@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { DriveEntry } from '../../api/types'
+import { errorMessage } from '../../shared/lib/errorMessage'
 import { useLoad } from '../../shared/lib/useLoad'
+import { Button } from '../../shared/ui/Button'
 import { IconButton } from '../../shared/ui/IconButton'
 import { EntryIcon } from './EntryIcon'
 import styles from './PreviewOverlay.module.css'
-import { loadSheets, loadText, OFFICE_PREVIEW_BYTES, previewKind, renderWord } from './preview'
+import { loadSheets, loadText, OFFICE_PREVIEW_BYTES, previewKind, renderWord, TEXT_PREVIEW_BYTES } from './preview'
 import { SheetView } from './SheetView'
 
 interface PreviewOverlayProps {
@@ -12,31 +14,49 @@ interface PreviewOverlayProps {
   src: string
   onDownload: () => void
   onClose: () => void
+  /** Speichert neuen Text als neue Fassung; fehlt, wenn der Eintrag hier nicht geändert werden darf. */
+  onSave?: (text: string) => Promise<void>
 }
 
 /** Vollbild-Vorschau für Bilder, Video, Audio, PDF und Text; alles andere zeigt das Symbol. */
-export function PreviewOverlay({ entry, src, onDownload, onClose }: PreviewOverlayProps) {
+export function PreviewOverlay({ entry, src, onDownload, onClose, onSave }: PreviewOverlayProps) {
+  // Ungespeicherte Änderungen gehen beim Schliessen nicht still verloren.
+  const dirty = useRef(false)
+  const close = () => {
+    if (!dirty.current || window.confirm('Änderungen verwerfen?')) onClose()
+  }
+  const closeRef = useRef(close)
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose()
+    closeRef.current = close
+  })
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && closeRef.current()
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [])
 
   return (
     <div role="dialog" aria-modal="true" aria-label={entry.name} className={styles.overlay}>
       <div className={styles.bar}>
-        <IconButton icon="close" label="Schliessen" size="l" className={styles.button} onClick={onClose} autoFocus />
+        <IconButton icon="close" label="Schliessen" size="l" className={styles.button} onClick={close} autoFocus />
         <span className={styles.name}>{entry.name}</span>
         <IconButton icon="download" label="Herunterladen" size="l" className={styles.download} onClick={onDownload} />
       </div>
       <div className={styles.stage}>
-        <Content entry={entry} src={src} />
+        <Content entry={entry} src={src} onSave={onSave} onDirty={(value) => (dirty.current = value)} />
       </div>
     </div>
   )
 }
 
-function Content({ entry, src }: { entry: DriveEntry; src: string }) {
+interface ContentProps {
+  entry: DriveEntry
+  src: string
+  onSave?: (text: string) => Promise<void>
+  onDirty: (dirty: boolean) => void
+}
+
+function Content({ entry, src, onSave, onDirty }: ContentProps) {
   const [failed, setFailed] = useState(false)
   const kind = failed ? 'none' : previewKind(entry.mime)
   if (kind === 'image') return <img className={styles.image} src={src} alt={entry.name} onError={() => setFailed(true)} />
@@ -46,7 +66,9 @@ function Content({ entry, src }: { entry: DriveEntry; src: string }) {
   if (kind === 'word' && entry.size <= OFFICE_PREVIEW_BYTES) return <WordContent entry={entry} src={src} />
   if (kind === 'excel' && entry.size <= OFFICE_PREVIEW_BYTES) return <ExcelContent entry={entry} src={src} />
   if (kind === 'pdf') return <iframe className={styles.frame} src={src} title={entry.name} />
-  if (kind === 'text') return <TextContent entry={entry} src={src} />
+  // Nur ganz geladene Texte sind bearbeitbar, sonst würde der abgeschnittene Rest beim Speichern fehlen.
+  const editable = onSave && entry.rev && entry.size <= TEXT_PREVIEW_BYTES ? onSave : undefined
+  if (kind === 'text') return <TextContent entry={entry} src={src} onSave={editable} onDirty={onDirty} />
   return <Placeholder entry={entry} />
 }
 
@@ -58,14 +80,63 @@ function Placeholder({ entry }: { entry: DriveEntry }) {
   )
 }
 
-function TextContent({ entry, src }: { entry: DriveEntry; src: string }) {
+function TextContent({ entry, src, onSave, onDirty }: ContentProps) {
   const [text] = useLoad(() => loadText(src), src)
+  const [draft, setDraft] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string>()
   if (text.status === 'error') return <Placeholder entry={entry} />
   if (text.status !== 'ready') return null
+
+  const edit = (value: string | null) => {
+    setDraft(value)
+    setError(undefined)
+    onDirty(value !== null && value !== text.data)
+  }
+  const save = async () => {
+    if (draft === null || !onSave) return
+    setSaving(true)
+    try {
+      await onSave(draft)
+      edit(null)
+    } catch (failure) {
+      setError(errorMessage(failure, 'Speichern fehlgeschlagen'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
   return (
-    <pre className={styles.text} tabIndex={0} aria-label={entry.name}>
-      {text.data}
-    </pre>
+    <div className={styles.textPane}>
+      {draft === null ? (
+        <pre className={styles.text} tabIndex={0} aria-label={entry.name}>
+          {text.data}
+        </pre>
+      ) : (
+        <textarea className={styles.text} aria-label={`${entry.name} bearbeiten`} value={draft} autoFocus spellCheck={false} onChange={(e) => edit(e.target.value)} />
+      )}
+      {onSave && (
+        <div className={styles.editBar}>
+          {error && (
+            <p role="alert" className={styles.error}>
+              {error}
+            </p>
+          )}
+          {draft === null ? (
+            <Button onClick={() => edit(text.data)}>Bearbeiten</Button>
+          ) : (
+            <>
+              <Button disabled={saving} onClick={() => edit(null)}>
+                Abbrechen
+              </Button>
+              <Button variant="primary" disabled={saving || draft === text.data} onClick={save}>
+                Speichern
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
   )
 }
 
