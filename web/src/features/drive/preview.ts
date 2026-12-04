@@ -1,11 +1,13 @@
 /** Mehr Text zeigt die Vorschau nicht, der Rest steht im Download. */
 export const TEXT_PREVIEW_BYTES = 256 * 1024
 
-type Kind = 'image' | 'pdf' | 'text' | 'none'
+type Kind = 'image' | 'video' | 'audio' | 'pdf' | 'text' | 'none'
 
 export function previewKind(mime: string | undefined): Kind {
   if (!mime) return 'none'
   if (mime.startsWith('image/')) return 'image'
+  if (mime.startsWith('video/')) return 'video'
+  if (mime.startsWith('audio/')) return 'audio'
   if (mime === 'application/pdf') return 'pdf'
   if (mime.startsWith('text/') || mime === 'application/json') return 'text'
   return 'none'

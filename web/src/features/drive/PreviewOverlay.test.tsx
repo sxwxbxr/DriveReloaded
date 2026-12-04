@@ -15,6 +15,8 @@ function show(file: DriveEntry) {
 describe('previewKind', () => {
   it('maps mime types to the preview', () => {
     expect(previewKind('image/png')).toBe('image')
+    expect(previewKind('video/mp4')).toBe('video')
+    expect(previewKind('audio/mpeg')).toBe('audio')
     expect(previewKind('application/pdf')).toBe('pdf')
     expect(previewKind('text/markdown')).toBe('text')
     expect(previewKind('application/json')).toBe('text')
@@ -33,6 +35,20 @@ describe('PreviewOverlay', () => {
     fireEvent.error(image)
     expect(container.querySelector('img[src]')).toBeNull()
     expect(container.querySelector('[class*="placeholder"]')).not.toBeNull()
+  })
+
+  it('plays video and falls back to the icon for unknown formats', () => {
+    const { container } = show(entry('Film.mkv', 'video/x-matroska'))
+    const video = container.querySelector('video')!
+    expect(video).toHaveAttribute('src', '/api/files/content')
+    expect(video).toHaveAttribute('controls')
+    fireEvent.error(video)
+    expect(container.querySelector('video')).toBeNull()
+  })
+
+  it('plays audio', () => {
+    const { container } = show(entry('Lied.mp3', 'audio/mpeg'))
+    expect(container.querySelector('audio')).toHaveAttribute('src', '/api/files/content')
   })
 
   it('embeds PDFs', () => {
