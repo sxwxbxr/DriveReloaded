@@ -824,6 +824,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fotos der eigenen Ablage für die Zeitleiste, neueste zuerst
+         * @description Nur die eigene Ablage, ohne Papierkorb. Endungen jpg/jpeg/png/gif/webp/heic/heif.
+         *     `taken_on` stammt aus EXIF DateTimeOriginal, sonst aus dem Kalendertag von `modified` (Serverzeit).
+         *     Sortiert nach `taken_on`, dann `modified`, beide absteigend. Blättern mit offset/limit.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    offset?: number;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Fotos */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Photo"][];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/favorites": {
         parameters: {
             query?: never;
@@ -1277,7 +1322,7 @@ export interface paths {
          *     Ist `since` älter als das aufbewahrte Journal oder neuer als der Server kennt (z. B. nach
          *     Neuaufsetzen) → 410 `cursor_expired`, Client holt dann den Vollstand.
          *     Änderungen an der API vorbei (Samba) stehen vorerst nur im Vollstand, nicht im Journal.
-         *     Bei `more: true` sofort mit `cursor` weiterfragen. Später zusätzlich WebSocket-Push.
+         *     Bei `more: true` sofort mit `cursor` weiterfragen. Push bei neuen Einträgen: /sync/events.
          *     Ordner löschen: genau ein `delete` für den Ordner, der Inhalt gilt als mitgelöscht.
          *     Ordner verschieben/umbenennen: ein `delete` für den alten Pfad, danach je ein `upsert` für den
          *     Ordner und jeden enthaltenen Eintrag unter dem neuen Pfad, mit unveränderter `id` und `blake3`.
@@ -1303,6 +1348,55 @@ export interface paths {
                     content: {
                         "application/json": components["schemas"]["ChangesPage"];
                     };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sync/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Push bei neuen Journal-Einträgen (WebSocket)
+         * @description WebSocket-Upgrade (RFC 6455). Auth wie überall: Bearer oder Sitzung. Bei Sitzung muss `Origin`
+         *     gleich DR_ORIGIN sein, sonst 403 `forbidden`; bei Bearer wird `Origin` nicht geprüft.
+         *     Ohne Upgrade-Header 426 `upgrade_required`.
+         *     Server → Client, JSON-Text-Frames (Typ SyncEvent in crates/protocol):
+         *     `{"type":"hello","cursor":n}` direkt nach dem Verbinden mit dem aktuellen Journal-Cursor;
+         *     `{"type":"changed","cursor":n}` nach Journal-Einträgen, die für diesen Nutzer sichtbar sind
+         *     (eigene Ablage, Bibliotheken, Geteiltes), höchstens eins pro Sekunde, zusammengefasst, der letzte Cursor zählt.
+         *     Keine Inhalte, nur der Cursor; Änderungen holt der Client über /sync/changes.
+         *     Unbekannte `type` ignorieren. Ping alle 30 s; Clients verbinden nach 75 s Stille neu
+         *     (Backoff 1 s … 60 s mit Zufallsanteil). Überlast: Close 1013, Client wartet mindestens 60 s.
+         *     Nachrichten vom Client werden ignoriert, Frames über 1 KB beenden die Verbindung.
+         *     Änderungen an der API vorbei (Samba) stehen nicht im Journal und lösen keinen Push aus.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Upgrade auf WebSocket */
+                101: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
                 };
                 default: components["responses"]["Error"];
             };
@@ -3081,7 +3175,7 @@ export interface components {
          * @description Neue Codes können dazukommen; unbekannte wie `internal` behandeln.
          * @enum {string}
          */
-        ErrorCode: "invalid_input" | "unauthorized" | "forbidden" | "vault_locked" | "reauth_required" | "not_found" | "conflict" | "cursor_expired" | "gone" | "precondition_failed" | "payload_too_large" | "insufficient_storage" | "internal" | "maintenance";
+        ErrorCode: "invalid_input" | "unauthorized" | "forbidden" | "vault_locked" | "reauth_required" | "not_found" | "conflict" | "cursor_expired" | "gone" | "precondition_failed" | "payload_too_large" | "upgrade_required" | "insufficient_storage" | "internal" | "maintenance";
         Me: {
             id: string;
             name: string;
@@ -3141,6 +3235,14 @@ export interface components {
             path: string;
             is_dir: boolean;
             deleted_at: number;
+        };
+        Photo: {
+            entry: components["schemas"]["Entry"];
+            /**
+             * Format: date
+             * @description YYYY-MM-DD
+             */
+            taken_on: string;
         };
         ContentHit: {
             entry: components["schemas"]["Entry"];

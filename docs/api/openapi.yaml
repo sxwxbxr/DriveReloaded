@@ -365,6 +365,25 @@ paths:
               schema: { type: array, items: { $ref: "#/components/schemas/Entry" } }
         default: { $ref: "#/components/responses/Error" }
 
+  /photos:
+    get:
+      x-status: planned
+      summary: Fotos der eigenen Ablage für die Zeitleiste, neueste zuerst
+      description: |
+        Nur die eigene Ablage, ohne Papierkorb. Endungen jpg/jpeg/png/gif/webp/heic/heif.
+        `taken_on` stammt aus EXIF DateTimeOriginal, sonst aus dem Kalendertag von `modified` (Serverzeit).
+        Sortiert nach `taken_on`, dann `modified`, beide absteigend. Blättern mit offset/limit.
+      parameters:
+        - { name: offset, in: query, schema: { type: integer, default: 0, minimum: 0 } }
+        - { name: limit, in: query, schema: { type: integer, default: 200, maximum: 1000 } }
+      responses:
+        "200":
+          description: Fotos
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Photo" } }
+        default: { $ref: "#/components/responses/Error" }
+
   /favorites:
     get:
       x-status: implemented
@@ -534,7 +553,7 @@ paths:
         Ist `since` älter als das aufbewahrte Journal oder neuer als der Server kennt (z. B. nach
         Neuaufsetzen) → 410 `cursor_expired`, Client holt dann den Vollstand.
         Änderungen an der API vorbei (Samba) stehen vorerst nur im Vollstand, nicht im Journal.
-        Bei `more: true` sofort mit `cursor` weiterfragen. Später zusätzlich WebSocket-Push.
+        Bei `more: true` sofort mit `cursor` weiterfragen. Push bei neuen Einträgen: /sync/events.
         Ordner löschen: genau ein `delete` für den Ordner, der Inhalt gilt als mitgelöscht.
         Ordner verschieben/umbenennen: ein `delete` für den alten Pfad, danach je ein `upsert` für den
         Ordner und jeden enthaltenen Eintrag unter dem neuen Pfad, mit unveränderter `id` und `blake3`.
@@ -547,6 +566,27 @@ paths:
           description: Änderungen (Typ ChangesPage in crates/protocol)
           content:
             application/json: { schema: { $ref: "#/components/schemas/ChangesPage" } }
+        default: { $ref: "#/components/responses/Error" }
+
+  /sync/events:
+    get:
+      x-status: planned
+      summary: Push bei neuen Journal-Einträgen (WebSocket)
+      description: |
+        WebSocket-Upgrade (RFC 6455). Auth wie überall: Bearer oder Sitzung. Bei Sitzung muss `Origin`
+        gleich DR_ORIGIN sein, sonst 403 `forbidden`; bei Bearer wird `Origin` nicht geprüft.
+        Ohne Upgrade-Header 426 `upgrade_required`.
+        Server → Client, JSON-Text-Frames (Typ SyncEvent in crates/protocol):
+        `{"type":"hello","cursor":n}` direkt nach dem Verbinden mit dem aktuellen Journal-Cursor;
+        `{"type":"changed","cursor":n}` nach Journal-Einträgen, die für diesen Nutzer sichtbar sind
+        (eigene Ablage, Bibliotheken, Geteiltes), höchstens eins pro Sekunde, zusammengefasst, der letzte Cursor zählt.
+        Keine Inhalte, nur der Cursor; Änderungen holt der Client über /sync/changes.
+        Unbekannte `type` ignorieren. Ping alle 30 s; Clients verbinden nach 75 s Stille neu
+        (Backoff 1 s … 60 s mit Zufallsanteil). Überlast: Close 1013, Client wartet mindestens 60 s.
+        Nachrichten vom Client werden ignoriert, Frames über 1 KB beenden die Verbindung.
+        Änderungen an der API vorbei (Samba) stehen nicht im Journal und lösen keinen Push aus.
+      responses:
+        "101": { description: Upgrade auf WebSocket }
         default: { $ref: "#/components/responses/Error" }
 
   # ---------- Bibliotheken, Geteilt, Tresor ----------
@@ -1375,6 +1415,7 @@ components:
         - gone                 # 410, Einladung abgelaufen oder eingelöst
         - precondition_failed  # 412, rev passt nicht
         - payload_too_large    # 413
+        - upgrade_required     # 426, /sync/events ohne WebSocket-Upgrade
         - insufficient_storage # 507
         - internal             # 500
         - maintenance          # 503
@@ -1431,6 +1472,12 @@ components:
         path: { type: string }
         is_dir: { type: boolean }
         deleted_at: { type: integer }
+    Photo:
+      type: object
+      required: [entry, taken_on]
+      properties:
+        entry: { $ref: "#/components/schemas/Entry" }
+        taken_on: { type: string, format: date, description: "YYYY-MM-DD" }
     ContentHit:
       type: object
       required: [entry, snippet]
