@@ -750,15 +750,6 @@ impl Store {
         Ok(())
     }
 
-    /// Neuester Journal-Stand (0 = leer); Push vergleicht nur diesen Wert.
-    pub fn cursor(&self) -> io::Result<i64> {
-        self.lock()?
-            .query_row("SELECT COALESCE(MAX(seq), 0) FROM journal", [], |r| {
-                r.get(0)
-            })
-            .map_err(db_err)
-    }
-
     /// Änderungen nach `since`. `since = 0`: Vollstand aller Einträge als upsert, Cursor = neuester Stand.
     // shortcut: Änderungen an der API vorbei (Samba) stehen nicht im Journal, nur im Vollstand; später per Abgleich-Scan nachtragen
     pub fn changes(&self, since: i64, limit: usize) -> io::Result<ChangesPage> {
@@ -1593,7 +1584,7 @@ mod tests {
         let rev = s.entry("Verein/Protokoll.txt").unwrap().rev;
         s.write("Verein/Protokoll.txt", b"v2", Some(&rev)).unwrap();
         s.write("bleibt.txt", b"x", None).unwrap();
-        let since = s.cursor().unwrap();
+        let since = s.changes(0, 1).unwrap().cursor;
         assert!(s.move_into("", &lib).is_err(), "nie die Wurzel");
         assert!(s.move_into("bleibt.txt", &lib).is_err(), "nur Ordner");
 
