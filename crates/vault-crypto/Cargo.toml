@@ -1,0 +1,19 @@
+[package]
+name = "drivereloaded-vault-crypto"
+version = "0.1.0"
+edition = "2024"
+description = "Ende-zu-Ende-Verschlüsselung des Tresors: Schlüssel und Inhalt. Ohne I/O, für Sync-Client und Browser (WASM)."
+publish = false
+
+[dependencies]
+aes-gcm = "0.11"
+argon2 = "0.6"
+bip39 = { version = "2", default-features = false, features = ["std"] }
+getrandom = "0.4"
+hkdf = "0.13"
+sha2 = "0.11"
+zeroize = "1"
+
+# Im Browser kommt der Zufall aus crypto.getRandomValues.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }
