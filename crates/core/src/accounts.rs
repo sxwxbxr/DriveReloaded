@@ -316,7 +316,7 @@ impl Accounts {
         // Einladungen können einen Passkey an ein bestehendes Konto hängen
         if conn.prepare("SELECT user_id FROM invites LIMIT 0").is_err() {
             conn.execute(
-                "ALTER TABLE invites ADD COLUMN user_id TEXT REFERENCES users(id)",
+                "ALTER TABLE invites ADD COLUMN user_id TEXT REFERENCES users(id) ON DELETE CASCADE",
                 [],
             )
             .map_err(db_err)?;

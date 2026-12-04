@@ -1103,7 +1103,6 @@ paths:
                 name: { type: [string, "null"], description: "Vorschlag für den Nutzernamen" }
                 quota_bytes: { type: [integer, "null"], description: "null = ohne Kontingent" }
                 valid_hours: { type: integer, minimum: 1, maximum: 720 }
-                user: { type: [string, "null"], description: "Nutzername eines bestehenden Kontos: Link fügt diesem Konto einen Passkey hinzu (`name`, `quota_bytes` werden ignoriert). Unbekannt → 404 `not_found`." }
       responses:
         "201":
           description: Angelegt; `url` wird nur hier einmal geliefert
@@ -1431,7 +1430,7 @@ components:
         name: { type: [string, "null"] }
         quota_bytes: { type: [integer, "null"] }
         is_admin: { type: boolean, description: "Admin-Einladung. Ohne Namen meist die automatische vom ersten Start; sie verfällt, sobald das erste Konto existiert." }
-        existing_account: { type: boolean, description: "Passkey-Einladung für das Konto `name`" }
+        existing_account: { type: boolean, description: "Passkey-Einladung für das Konto `name` (nur per CLI `passkey-einladung` auf dem Server)" }
         created_at: { type: integer }
         expires_at: { type: integer }
 

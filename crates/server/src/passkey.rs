@@ -377,7 +377,10 @@ async fn register_start(
                 Some(exclude),
             )
         }
-        _ => {
+        (Some(_), None) => {
+            return Err(io::Error::other("Konto-Einladung ohne Kontonamen").into());
+        }
+        (None, _) => {
             drivereloaded_core::accounts::check_user_name(&b.name)?;
             if s.accounts.name_taken(&b.name)? {
                 return Err(io::Error::new(

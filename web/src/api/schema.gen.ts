@@ -2536,8 +2536,6 @@ export interface paths {
                         /** @description null = ohne Kontingent */
                         quota_bytes?: number | null;
                         valid_hours: number;
-                        /** @description Nutzername eines bestehenden Kontos: Link fügt diesem Konto einen Passkey hinzu (`name`, `quota_bytes` werden ignoriert). Unbekannt → 404 `not_found`. */
-                        user?: string | null;
                     };
                 };
             };
@@ -2975,7 +2973,7 @@ export interface components {
             quota_bytes?: number | null;
             /** @description Admin-Einladung. Ohne Namen meist die automatische vom ersten Start; sie verfällt, sobald das erste Konto existiert. */
             is_admin: boolean;
-            /** @description Passkey-Einladung für das Konto `name` */
+            /** @description Passkey-Einladung für das Konto `name` (nur per CLI `passkey-einladung` auf dem Server) */
             existing_account: boolean;
             created_at: number;
             expires_at: number;
