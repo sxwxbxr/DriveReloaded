@@ -52,10 +52,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * Ordnerinhalt, Ordner zuerst, dann Name
-         * @description Heute ohne vault; das Feld kommt mit den Tresoren.
-         */
+        /** Ordnerinhalt, Ordner zuerst, dann Name */
         get: {
             parameters: {
                 query?: {
@@ -198,6 +195,8 @@ export interface paths {
                     /**
                      * @description tus-Format: kommagetrennte Paare `schlüssel base64(wert)`. Pflicht: `path` (wie bei PUT /files).
                      *     Optional: `if_match` (rev, wie bei PUT /files). Andere Schlüssel (z. B. `filename`) ignoriert der Server.
+                     *     Tresor-Blob statt Datei: `vault` und `blob` statt `path` (planned); dann gelten die Regeln von
+                     *     PUT /vaults/{id}/blobs/{blob}, und das letzte PATCH antwortet 200 mit `VaultBlob`.
                      */
                     "Upload-Metadata": string;
                 };
@@ -1379,6 +1378,8 @@ export interface paths {
          *     `{"type":"changed","cursor":n}` nach neuen Einträgen im Journal von /sync/changes, also nur der
          *     eigenen Ablage (Bibliotheken haben eigene Journale und kommen später mit einem eigenen Feld `area`),
          *     höchstens eins pro Sekunde, zusammengefasst, der letzte Cursor zählt.
+         *     `{"type":"vault","id":"…","directory_rev":"…"|null}` (planned) nach jedem PUT/DELETE am
+         *     Verzeichnis eines Tresors, auch direkt nach `hello` je Tresor; nicht an Tokens mit `kind: mcp`.
          *     Höchstens 64 Verbindungen gleichzeitig, darüber Close 1013.
          *     Keine Inhalte, nur der Cursor; Änderungen holt der Client über /sync/changes.
          *     Unbekannte `type` ignorieren. Ping alle 30 s; Clients verbinden nach 75 s Stille neu
@@ -1525,7 +1526,7 @@ export interface paths {
         put?: never;
         /**
          * Eigenen Ordner oder Datei mit einem anderen Nutzer teilen
-         * @description `user` ist der Nutzername. Einträge im Tresor sind nicht teilbar (403 `vault_locked`).
+         * @description `user` ist der Nutzername. Tresor-Inhalt liegt nicht unter /files und ist darum nicht teilbar.
          */
         post: {
             parameters: {
@@ -1608,10 +1609,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * Tresor-Bereiche des Nutzers
-         * @description Für Tokens mit `kind: mcp` immer leer. Inhalt über /files mit `path`.
-         */
+        /** Tresore des Nutzers */
         get: {
             parameters: {
                 query?: never;
@@ -1621,7 +1619,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Tresore */
+                /** @description Tresore, älteste zuerst */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -1634,7 +1632,584 @@ export interface paths {
             };
         };
         put?: never;
+        /**
+         * Tresor anlegen
+         * @description Der Client erzeugt den Tresor-Schlüssel und schickt nur Hüllen. Mindestens eine Hülle,
+         *     sonst 400 `invalid_input`. Ein Verzeichnis gibt es erst mit dem ersten PUT .../directory.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description Für den Server lesbar, 1–64 Zeichen, eindeutig je Nutzer (sonst 409 `conflict`) */
+                        name: string;
+                        wrappings: components["schemas"]["NewWrapping"][];
+                    };
+                };
+            };
+            responses: {
+                /** @description Angelegt */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Vault"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vaults/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
         post?: never;
+        /**
+         * Tresor endgültig löschen, mit Hüllen, Verzeichnis und allen Blobs
+         * @description Nur mit Web-Sitzung jünger als 5 Minuten, sonst 403 `reauth_required`. Kein Papierkorb.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Gelöscht */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vaults/{id}/wrappings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Hüllen des Tresor-Schlüssels, eine je Entsperrweg
+         * @description Mit jeder Sitzung und jedem Gerät-Token lesbar, ohne frische Anmeldung (nötig zum Entsperren).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Hüllen, älteste zuerst */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Wrapping"][];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        /**
+         * Entsperrweg hinzufügen (Passkey, neue Passphrase, neuer Wiederherstellungsschlüssel)
+         * @description Passphrase ändern = neue Hülle anlegen, dann die alte löschen. Höchstens 16 Hüllen (409 `conflict`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["NewWrapping"];
+                };
+            };
+            responses: {
+                /** @description Angelegt */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Wrapping"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vaults/{id}/wrappings/{wrapping}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                wrapping: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Entsperrweg entfernen
+         * @description Nur mit Web-Sitzung jünger als 5 Minuten (403 `reauth_required`), damit eine gestohlene
+         *     Sitzung niemanden aussperrt. Die letzte Hülle bleibt: 409 `conflict`.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    wrapping: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Entfernt */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vaults/{id}/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Verschlüsseltes Verzeichnis (Namen, Ordner, Blob-IDs, Dateischlüssel) als ein Blob
+         * @description `ETag` = Stand. Mit `If-None-Match` und gleichem Stand 304. Noch keins → 404.
+         *     Mit `rev` ein früherer Stand aus …/directory/versions (404, wenn er schon weg ist).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    rev?: string;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Chiffrat */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/octet-stream": string;
+                    };
+                };
+                /** @description Unverändert */
+                304: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        /**
+         * Verzeichnis ersetzen
+         * @description Ganzes Verzeichnis je Änderung, höchstens 16 MB (413). Ohne `if_match` nur, wenn noch keins
+         *     existiert (sonst 409 `conflict`); mit `if_match` nur über genau diesen Stand (sonst 412).
+         *     So überschreiben Browser und Sync-Client einander nie: bei 412 neu laden, zusammenführen, wiederholen.
+         *     Der alte Stand bleibt als Version. Wiederherstellen: alten Stand mit `rev` lesen und mit
+         *     `if_match` = aktueller Stand wieder hochladen.
+         */
+        put: {
+            parameters: {
+                query?: {
+                    /** @description Erwartete rev; bei Abweichung 412 `precondition_failed`. */
+                    if_match?: components["parameters"]["IfMatch"];
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            responses: {
+                /** @description Gespeichert */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Vault"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vaults/{id}/directory/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Verzeichnisstände, neuster (aktueller) zuerst
+         * @description Der Server behält alle Stände der letzten 30 Tage, höchstens 200, immer mindestens die letzten 10.
+         *     Frühere Stände zählen zu `trash_bytes`, nicht zu `used_bytes`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Stände */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["VaultBlob"][];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vaults/{id}/blobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Alle Blobs, damit Clients verwaiste aufräumen können
+         * @description Verwaist ist ein Blob, den das aktuelle Verzeichnis nicht nennt. Clients löschen ihn erst, wenn
+         *     `created_at` älter als 24 h ist: ein anderes Gerät kann ihn gerade hochgeladen haben und sein
+         *     Verzeichnis noch nicht geschrieben.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Blobs, nach `id` */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["VaultBlob"][];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vaults/{id}/blobs/{blob}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                /** @description Vom Client gewählte Zufalls-ID, damit das Verzeichnis sie vor dem Hochladen kennt. */
+                blob: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Blob lesen, mit Range (Stücke einzeln entschlüsseln)
+         * @description Immer `application/octet-stream`, `Content-Disposition: attachment`, `Cache-Control: private, immutable`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    /** @description Vom Client gewählte Zufalls-ID, damit das Verzeichnis sie vor dem Hochladen kennt. */
+                    blob: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Chiffrat */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/octet-stream": string;
+                    };
+                };
+                /** @description Teil */
+                206: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        /**
+         * Blob ablegen (bis `max_upload_bytes`; grössere per /uploads mit `vault` und `blob`)
+         * @description Blobs sind unveränderlich: gibt es die ID schon, auch im Papierkorb → 409 `conflict`.
+         *     Geänderte Datei = neuer Blob, neues Verzeichnis, dann den alten Blob löschen.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    /** @description Vom Client gewählte Zufalls-ID, damit das Verzeichnis sie vor dem Hochladen kennt. */
+                    blob: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            responses: {
+                /** @description Abgelegt */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["VaultBlob"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        /** Blob in den Papierkorb des Tresors legen; nach 30 Tagen endgültig weg */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    /** @description Vom Client gewählte Zufalls-ID, damit das Verzeichnis sie vor dem Hochladen kennt. */
+                    blob: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Im Papierkorb */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vaults/{id}/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Gelöschte Blobs, zuletzt gelöschte zuerst
+         * @description `created_at` ist hier der Löschzeitpunkt. Zählt zu `trash_bytes`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Blobs im Papierkorb */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["VaultBlob"][];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vaults/{id}/trash/{blob}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                blob: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Blob zurückholen
+         * @description `created_at` wird jetzt, damit kein Client ihn gleich wieder als verwaist aufräumt.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    blob: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Wieder da */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["VaultBlob"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -3224,7 +3799,10 @@ export interface components {
             mime: string | null;
             /** @description BLAKE3 des Inhalts (Hex). null bei Ordnern und solange noch nicht berechnet (z. B. Datei kam über Samba). */
             blake3?: string | null;
-            /** @description Liegt im Tresor. (planned) */
+            /**
+             * @deprecated
+             * @description Immer false: Tresor-Inhalt liegt nicht unter /files. Entfällt nach W12.
+             */
             vault?: boolean;
         };
         Activity: {
@@ -3339,7 +3917,34 @@ export interface components {
         Vault: {
             id: string;
             name: string;
-            path: string;
+            created_at: number;
+            /** @description null, solange es kein Verzeichnis gibt */
+            directory_rev: string | null;
+            /** @description Blobs plus Verzeichnis */
+            used_bytes: number;
+            /** @description Anzahl Blobs */
+            blobs: number;
+            /** @description Papierkorb plus frühere Verzeichnisstände */
+            trash_bytes: number;
+        };
+        NewWrapping: {
+            kind: components["schemas"]["WrappingKind"];
+            /** @description z. B. Gerätename des Passkeys, höchstens 64 Zeichen */
+            label?: string | null;
+            /** @description Hülle im Format von vault-crypto, samt Salz, KDF-Parametern und Credential-ID; höchstens 4 KB */
+            data: string;
+        };
+        Wrapping: components["schemas"]["NewWrapping"] & {
+            id: string;
+            created_at: number;
+        };
+        /** @enum {string} */
+        WrappingKind: "passkey" | "passphrase" | "recovery";
+        /** @description Blob, Papierkorb-Eintrag oder Verzeichnisstand (dann ist `id` der Stand) */
+        VaultBlob: {
+            id: string;
+            size: number;
+            created_at: number;
         };
         Invite: {
             id: string;

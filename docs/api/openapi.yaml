@@ -53,7 +53,6 @@ paths:
     get:
       x-status: implemented
       summary: Ordnerinhalt, Ordner zuerst, dann Name
-      description: "Heute ohne vault; das Feld kommt mit den Tresoren."
       parameters: [{ $ref: "#/components/parameters/Path" }]
       responses:
         "200":
@@ -130,6 +129,8 @@ paths:
           description: |
             tus-Format: kommagetrennte Paare `schlüssel base64(wert)`. Pflicht: `path` (wie bei PUT /files).
             Optional: `if_match` (rev, wie bei PUT /files). Andere Schlüssel (z. B. `filename`) ignoriert der Server.
+            Tresor-Blob statt Datei: `vault` und `blob` statt `path` (planned); dann gelten die Regeln von
+            PUT /vaults/{id}/blobs/{blob}, und das letzte PATCH antwortet 200 mit `VaultBlob`.
           schema: { type: string }
       responses:
         "201":
@@ -583,6 +584,8 @@ paths:
         `{"type":"changed","cursor":n}` nach neuen Einträgen im Journal von /sync/changes, also nur der
         eigenen Ablage (Bibliotheken haben eigene Journale und kommen später mit einem eigenen Feld `area`),
         höchstens eins pro Sekunde, zusammengefasst, der letzte Cursor zählt.
+        `{"type":"vault","id":"…","directory_rev":"…"|null}` (planned) nach jedem PUT/DELETE am
+        Verzeichnis eines Tresors, auch direkt nach `hello` je Tresor; nicht an Tokens mit `kind: mcp`.
         Höchstens 64 Verbindungen gleichzeitig, darüber Close 1013.
         Keine Inhalte, nur der Cursor; Änderungen holt der Client über /sync/changes.
         Unbekannte `type` ignorieren. Ping alle 30 s; Clients verbinden nach 75 s Stille neu
@@ -633,7 +636,7 @@ paths:
     post:
       x-status: planned
       summary: Eigenen Ordner oder Datei mit einem anderen Nutzer teilen
-      description: "`user` ist der Nutzername. Einträge im Tresor sind nicht teilbar (403 `vault_locked`)."
+      description: "`user` ist der Nutzername. Tresor-Inhalt liegt nicht unter /files und ist darum nicht teilbar."
       requestBody:
         required: true
         content:
@@ -665,17 +668,235 @@ paths:
         "204": { description: Beendet }
         default: { $ref: "#/components/responses/Error" }
 
+  # ---------- Tresor (Ende-zu-Ende verschlüsselt) ----------
+  # Der Server speichert nur Chiffrat und sieht nur Grössen, Anzahl und Zeitpunkte. Ver- und
+  # Entschlüsseln, das Format von Hüllen, Verzeichnis und Blobs gehören der Crate `vault-crypto`.
+  # Tresor-Inhalt liegt nicht unter /files: keine Suche, Vorschaubilder, Freigaben, kein Samba.
+  # Eigene Sicherheitsnetze: frühere Verzeichnisstände und ein Blob-Papierkorb (30 Tage). Tokens mit `kind: mcp` → GET /vaults leer, alles andere 403 `vault_locked`.
+  # Blobs und Verzeichnis zählen zu `used_bytes` und zum Kontingent (507).
+  # Neues Verzeichnis meldet /sync/events als `{"type":"vault",…}` mit `directory_rev`.
   /vaults:
     get:
       x-status: planned
-      summary: Tresor-Bereiche des Nutzers
-      description: "Für Tokens mit `kind: mcp` immer leer. Inhalt über /files mit `path`."
+      summary: Tresore des Nutzers
       responses:
         "200":
-          description: Tresore
+          description: Tresore, älteste zuerst
           content:
             application/json:
               schema: { type: array, items: { $ref: "#/components/schemas/Vault" } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      x-status: planned
+      summary: Tresor anlegen
+      description: |
+        Der Client erzeugt den Tresor-Schlüssel und schickt nur Hüllen. Mindestens eine Hülle,
+        sonst 400 `invalid_input`. Ein Verzeichnis gibt es erst mit dem ersten PUT .../directory.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, wrappings]
+              properties:
+                name: { type: string, description: "Für den Server lesbar, 1–64 Zeichen, eindeutig je Nutzer (sonst 409 `conflict`)" }
+                wrappings: { type: array, minItems: 1, maxItems: 16, items: { $ref: "#/components/schemas/NewWrapping" } }
+      responses:
+        "201":
+          description: Angelegt
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Vault" } }
+        default: { $ref: "#/components/responses/Error" }
+  /vaults/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    delete:
+      x-status: planned
+      summary: Tresor endgültig löschen, mit Hüllen, Verzeichnis und allen Blobs
+      description: Nur mit Web-Sitzung jünger als 5 Minuten, sonst 403 `reauth_required`. Kein Papierkorb.
+      responses:
+        "204": { description: Gelöscht }
+        default: { $ref: "#/components/responses/Error" }
+
+  /vaults/{id}/wrappings:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    get:
+      x-status: planned
+      summary: Hüllen des Tresor-Schlüssels, eine je Entsperrweg
+      description: Mit jeder Sitzung und jedem Gerät-Token lesbar, ohne frische Anmeldung (nötig zum Entsperren).
+      responses:
+        "200":
+          description: Hüllen, älteste zuerst
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Wrapping" } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      x-status: planned
+      summary: Entsperrweg hinzufügen (Passkey, neue Passphrase, neuer Wiederherstellungsschlüssel)
+      description: Passphrase ändern = neue Hülle anlegen, dann die alte löschen. Höchstens 16 Hüllen (409 `conflict`).
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: "#/components/schemas/NewWrapping" } }
+      responses:
+        "201":
+          description: Angelegt
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Wrapping" } }
+        default: { $ref: "#/components/responses/Error" }
+  /vaults/{id}/wrappings/{wrapping}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: wrapping, in: path, required: true, schema: { type: string } }
+    delete:
+      x-status: planned
+      summary: Entsperrweg entfernen
+      description: |
+        Nur mit Web-Sitzung jünger als 5 Minuten (403 `reauth_required`), damit eine gestohlene
+        Sitzung niemanden aussperrt. Die letzte Hülle bleibt: 409 `conflict`.
+      responses:
+        "204": { description: Entfernt }
+        default: { $ref: "#/components/responses/Error" }
+
+  /vaults/{id}/directory:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    get:
+      x-status: planned
+      summary: Verschlüsseltes Verzeichnis (Namen, Ordner, Blob-IDs, Dateischlüssel) als ein Blob
+      description: |
+        `ETag` = Stand. Mit `If-None-Match` und gleichem Stand 304. Noch keins → 404.
+        Mit `rev` ein früherer Stand aus …/directory/versions (404, wenn er schon weg ist).
+      parameters:
+        - { name: rev, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Chiffrat
+          content:
+            application/octet-stream: { schema: { type: string, format: binary } }
+        "304": { description: Unverändert }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      x-status: planned
+      summary: Verzeichnis ersetzen
+      description: |
+        Ganzes Verzeichnis je Änderung, höchstens 16 MB (413). Ohne `if_match` nur, wenn noch keins
+        existiert (sonst 409 `conflict`); mit `if_match` nur über genau diesen Stand (sonst 412).
+        So überschreiben Browser und Sync-Client einander nie: bei 412 neu laden, zusammenführen, wiederholen.
+        Der alte Stand bleibt als Version. Wiederherstellen: alten Stand mit `rev` lesen und mit
+        `if_match` = aktueller Stand wieder hochladen.
+      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
+      requestBody:
+        required: true
+        content:
+          application/octet-stream: { schema: { type: string, format: binary } }
+      responses:
+        "200":
+          description: Gespeichert
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Vault" } }
+        default: { $ref: "#/components/responses/Error" }
+
+  /vaults/{id}/directory/versions:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    get:
+      x-status: planned
+      summary: Verzeichnisstände, neuster (aktueller) zuerst
+      description: |
+        Der Server behält alle Stände der letzten 30 Tage, höchstens 200, immer mindestens die letzten 10.
+        Frühere Stände zählen zu `trash_bytes`, nicht zu `used_bytes`.
+      responses:
+        "200":
+          description: Stände
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/VaultBlob" } }
+        default: { $ref: "#/components/responses/Error" }
+
+  /vaults/{id}/blobs:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    get:
+      x-status: planned
+      summary: Alle Blobs, damit Clients verwaiste aufräumen können
+      description: |
+        Verwaist ist ein Blob, den das aktuelle Verzeichnis nicht nennt. Clients löschen ihn erst, wenn
+        `created_at` älter als 24 h ist: ein anderes Gerät kann ihn gerade hochgeladen haben und sein
+        Verzeichnis noch nicht geschrieben.
+      responses:
+        "200":
+          description: Blobs, nach `id`
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/VaultBlob" } }
+        default: { $ref: "#/components/responses/Error" }
+  /vaults/{id}/blobs/{blob}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - name: blob
+        in: path
+        required: true
+        description: Vom Client gewählte Zufalls-ID, damit das Verzeichnis sie vor dem Hochladen kennt.
+        schema: { type: string, pattern: "^[A-Za-z0-9_-]{16,64}$" }
+    get:
+      x-status: planned
+      summary: Blob lesen, mit Range (Stücke einzeln entschlüsseln)
+      description: "Immer `application/octet-stream`, `Content-Disposition: attachment`, `Cache-Control: private, immutable`."
+      responses:
+        "200":
+          description: Chiffrat
+          content:
+            application/octet-stream: { schema: { type: string, format: binary } }
+        "206": { description: Teil }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      x-status: planned
+      summary: Blob ablegen (bis `max_upload_bytes`; grössere per /uploads mit `vault` und `blob`)
+      description: |
+        Blobs sind unveränderlich: gibt es die ID schon, auch im Papierkorb → 409 `conflict`.
+        Geänderte Datei = neuer Blob, neues Verzeichnis, dann den alten Blob löschen.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream: { schema: { type: string, format: binary } }
+      responses:
+        "201":
+          description: Abgelegt
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/VaultBlob" } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      x-status: planned
+      summary: Blob in den Papierkorb des Tresors legen; nach 30 Tagen endgültig weg
+      responses:
+        "204": { description: Im Papierkorb }
+        default: { $ref: "#/components/responses/Error" }
+
+  /vaults/{id}/trash:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    get:
+      x-status: planned
+      summary: Gelöschte Blobs, zuletzt gelöschte zuerst
+      description: "`created_at` ist hier der Löschzeitpunkt. Zählt zu `trash_bytes`."
+      responses:
+        "200":
+          description: Blobs im Papierkorb
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/VaultBlob" } }
+        default: { $ref: "#/components/responses/Error" }
+  /vaults/{id}/trash/{blob}/restore:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: blob, in: path, required: true, schema: { type: string } }
+    post:
+      x-status: planned
+      summary: Blob zurückholen
+      description: "`created_at` wird jetzt, damit kein Client ihn gleich wieder als verwaist aufräumt."
+      responses:
+        "200":
+          description: Wieder da
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/VaultBlob" } }
         default: { $ref: "#/components/responses/Error" }
 
   # ---------- Anmeldung (Passkey) und Einladung annehmen ----------
@@ -1381,8 +1602,8 @@ components:
         Web-Sitzung (Cookie `dr_session` nach Passkey-Login) oder API-Token aus /tokens als
         `Authorization: Bearer <secret>`. Fehlt beides oder ist es ungültig → 401 `unauthorized`.
         Endpunkte mit `security: []` gehen ohne Anmeldung.
-        Tokens mit `kind: mcp` sehen keine Tresor-Bereiche (`vault: true`): solche Pfade antworten
-        mit 403 `vault_locked`, und sie erscheinen nicht in Listen, Suche und /recent.
+        Tokens mit `kind: mcp` sehen keine Tresore: GET /vaults ist leer, alles andere unter /vaults
+        antwortet 403 `vault_locked`.
         Scope `read` → schreibende Aufrufe 403 `forbidden`.
 
   parameters:
@@ -1464,7 +1685,7 @@ components:
         rev: { type: string, description: "Undurchsichtig; neu bei jeder Inhaltsänderung" }
         mime: { type: [string, "null"], description: "null bei Ordnern" }
         blake3: { type: [string, "null"], description: "BLAKE3 des Inhalts (Hex). null bei Ordnern und solange noch nicht berechnet (z. B. Datei kam über Samba)." }
-        vault: { type: boolean, description: "Liegt im Tresor. (planned)" }
+        vault: { type: boolean, deprecated: true, description: "Immer false: Tresor-Inhalt liegt nicht unter /files. Entfällt nach W12." }
     Activity:
       type: object
       required: [id, at, user, via, client_id, action, path, to]
@@ -1585,11 +1806,41 @@ components:
             permission: { $ref: "#/components/schemas/Scope" }
     Vault:
       type: object
-      required: [id, name, path]
+      required: [id, name, created_at, directory_rev, used_bytes, blobs, trash_bytes]
       properties:
         id: { type: string }
         name: { type: string }
-        path: { type: string }
+        created_at: { type: integer }
+        directory_rev: { type: [string, "null"], description: "null, solange es kein Verzeichnis gibt" }
+        used_bytes: { type: integer, description: "Blobs plus Verzeichnis" }
+        blobs: { type: integer, description: Anzahl Blobs }
+        trash_bytes: { type: integer, description: "Papierkorb plus frühere Verzeichnisstände" }
+    NewWrapping:
+      type: object
+      required: [kind, data]
+      properties:
+        kind: { $ref: "#/components/schemas/WrappingKind" }
+        label: { type: [string, "null"], description: "z. B. Gerätename des Passkeys, höchstens 64 Zeichen" }
+        data: { type: string, contentEncoding: base64, description: "Hülle im Format von vault-crypto, samt Salz, KDF-Parametern und Credential-ID; höchstens 4 KB" }
+    Wrapping:
+      allOf:
+        - $ref: "#/components/schemas/NewWrapping"
+        - type: object
+          required: [id, created_at]
+          properties:
+            id: { type: string }
+            created_at: { type: integer }
+    WrappingKind:
+      type: string
+      enum: [passkey, passphrase, recovery]
+    VaultBlob:
+      type: object
+      description: "Blob, Papierkorb-Eintrag oder Verzeichnisstand (dann ist `id` der Stand)"
+      required: [id, size, created_at]
+      properties:
+        id: { type: string }
+        size: { type: integer }
+        created_at: { type: integer }
     Invite:
       type: object
       required: [id, is_admin, existing_account, created_at, expires_at]
