@@ -80,6 +80,13 @@ describe('HttpDriveApi', () => {
     expect(fetchMock.mock.calls[0]![1]).toMatchObject({ method: 'PATCH', body: JSON.stringify({ label: 'Entwurf' }) })
   })
 
+  it('builds thumbnail addresses only for types the server renders', () => {
+    const photo = { id: 'p', name: 'a b.jpg', path: 'Fotos/a b.jpg', isDir: false, size: 1, modified: 1, rev: 'r7', mime: 'image/jpeg' }
+    expect(api.thumbnailUrl(photo, 256)).toBe('/api/files/thumbnail?path=Fotos%2Fa+b.jpg&size=256&rev=r7')
+    expect(api.thumbnailUrl({ ...photo, mime: 'image/heic' }, 256)).toBeNull()
+    expect(api.thumbnailUrl({ ...photo, mime: 'application/pdf' }, 1024)).toBeNull()
+  })
+
   it('maps /me', async () => {
     respond(200, { id: 'u1', name: 'seya', display_name: 'Seya W.', is_admin: true, used_bytes: 5, quota_bytes: null })
     expect(await api.me()).toEqual({ name: 'seya', displayName: 'Seya W.', isAdmin: true, usedBytes: 5, quotaBytes: null })

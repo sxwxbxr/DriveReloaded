@@ -271,6 +271,12 @@ export class MockDriveApi implements DriveApi {
     })
   }
 
+  /** Bilder als farbige Fläche, damit Kacheln im Mock zeigen, wo ein Vorschaubild sitzt. */
+  thumbnailUrl(entry: DriveEntry) {
+    if (!entry.mime?.startsWith('image/')) return null
+    return `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="3"><rect width="4" height="3" fill="#7aa2e3"/></svg>')}`
+  }
+
   /** Liefert einen echten, herunterladbaren Platzhalter-Inhalt, damit „Herunterladen“ eine Datei erzeugt. */
   contentUrl(entry: DriveEntry): string {
     const content = new Blob([`Mock-Inhalt von ${entry.path}\n`], { type: entry.mime ?? 'text/plain' })
