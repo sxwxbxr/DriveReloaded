@@ -457,6 +457,13 @@ impl App {
                     || config.vault.as_ref().map(|v| &v.id) != Some(&old_vault.id))
             {
                 vault_key::forget(&old.server_url, &old_vault.id);
+                // Der lokale Papierkorb hält Klartext; auf dem Server liegt das Gelöschte verschlüsselt.
+                match std::fs::remove_dir_all(self.dir.vault_trash_dir()) {
+                    Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                        tracing::warn!(%error, "Tresor-Papierkorb nicht geleert");
+                    }
+                    _ => {}
+                }
             }
             self.config = Some(config.clone());
         }

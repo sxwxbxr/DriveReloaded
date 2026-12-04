@@ -18,6 +18,7 @@ use crate::plan::{self, Action, FolderAction, PlannedAction};
 use crate::remote::{Remote, RemoteError, RemoteFile, Revision};
 use crate::scan::{self, FileStat, LocalFile};
 use crate::state::{StateDb, SyncedFile};
+use crate::trash;
 
 #[derive(Clone, Debug)]
 pub struct SyncOptions {
@@ -120,6 +121,8 @@ pub struct SyncEngine<R> {
     /// Bis dahin keine Uploads, weil der Server voll ist. Herunterladen
     /// und Löschen laufen weiter.
     storage_full_until: Option<Instant>,
+    /// Wann der Papierkorb zuletzt aufgeräumt wurde; einmal am Tag genügt.
+    trash_purged: Option<Instant>,
 }
 
 impl<R: Remote> SyncEngine<R> {
@@ -141,6 +144,7 @@ impl<R: Remote> SyncEngine<R> {
             placeholders: None,
             too_large: HashMap::new(),
             storage_full_until: None,
+            trash_purged: None,
         }
     }
 
@@ -163,6 +167,7 @@ impl<R: Remote> SyncEngine<R> {
     /// Ist der Server nicht erreichbar, endet der Abgleich mit
     /// [`SyncError::Remote`]; alles bis dahin Erledigte bleibt gespeichert.
     pub fn sync(&mut self) -> SyncResult<SyncReport> {
+        self.purge_trash_daily();
         let mut report = SyncReport::default();
         for _ in 0..self.options.max_passes {
             let before = report.changes();
@@ -173,6 +178,17 @@ impl<R: Remote> SyncEngine<R> {
             }
         }
         Ok(report)
+    }
+
+    fn purge_trash_daily(&mut self) {
+        const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+        if self.trash_purged.is_some_and(|at| at.elapsed() < DAY) {
+            return;
+        }
+        self.trash_purged = Some(Instant::now());
+        if let Err(error) = trash::purge(&self.trash_dir, trash::KEEP, SystemTime::now()) {
+            tracing::warn!(%error, "Papierkorb nicht aufgeräumt");
+        }
     }
 
     /// Ein Durchlauf; gibt die Zahl der geplanten Aktionen zurück.
@@ -854,7 +870,14 @@ fn move_to_trash(file: &Path, trash_target: &Path) -> io::Result<()> {
         // Papierkorb auf einem anderen Laufwerk: kopieren statt umbenennen.
         std::fs::copy(file, &destination)?;
         std::fs::remove_file(file)
-    })
+    })?;
+    // Sonst zählte die Frist ab der letzten Änderung, und eine alte Datei verschwände sofort.
+    // shortcut: schreibgeschützte Dateien behalten ihre alte Zeit und gehen evtl. schon beim nächsten
+    // Aufräumen; bei Bedarf die Löschzeit im Namen oder in der State-DB festhalten.
+    if let Err(error) = trash::mark_deleted_now(&destination) {
+        tracing::warn!(%error, "Löschzeit im Papierkorb nicht gesetzt");
+    }
+    Ok(())
 }
 
 /// Zwischendatei im Zielordner, die beim Verwerfen gelöscht wird. Sie liegt

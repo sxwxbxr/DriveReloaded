@@ -29,6 +29,7 @@ pub mod plan;
 pub mod remote;
 pub mod scan;
 pub mod state;
+pub mod trash;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
