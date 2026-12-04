@@ -456,6 +456,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/files/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Text einer Datei (PDF, Office, OpenDocument, Textdateien), live gelesen
+         * @description Für KI-Werkzeuge und Vorschau. Nicht unterstützter Typ, Ordner oder Datei über 64 MB → 400.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Relativer Pfad, `""` = Wurzel. */
+                    path?: components["parameters"]["Path"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Text */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            text: string;
+                            /** @description Bei 2 MB abgeschnitten */
+                            truncated: boolean;
+                        };
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/files/zip": {
         parameters: {
             query?: never;
@@ -678,6 +725,53 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["Entry"][];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/search/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Im Inhalt der eigenen Dateien suchen (Volltext)
+         * @description Durchsucht Text aus PDF, Word, Excel, PowerPoint, OpenDocument und Textdateien (bis 64 MB,
+         *     je Datei höchstens 2 MB Text). Jedes Wort muss vorkommen, das letzte auch als Wortanfang;
+         *     Gross/Klein und Akzente zählen nicht. Der Index läuft im Hintergrund: Änderungen über die API
+         *     sind nach wenigen Sekunden auffindbar, solche über Samba spätestens nach 10 Minuten.
+         *     Nur die eigene Ablage, wie /search. Leerer Suchbegriff → 400.
+         */
+        get: {
+            parameters: {
+                query: {
+                    q: string;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Treffer, beste zuerst */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ContentHit"][];
                     };
                 };
                 default: components["responses"]["Error"];
@@ -3047,6 +3141,11 @@ export interface components {
             path: string;
             is_dir: boolean;
             deleted_at: number;
+        };
+        ContentHit: {
+            entry: components["schemas"]["Entry"];
+            /** @description Ausschnitt um die Fundstellen, Treffer in « », gekürzt mit … */
+            snippet: string;
         };
         ClientRelease: {
             version: string;

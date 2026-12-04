@@ -14,6 +14,7 @@ use serde::Serialize;
 use drivereloaded_protocol::{Change, ChangeKind, ChangesPage};
 
 use crate::fs;
+use crate::text;
 
 pub struct Store {
     pub files: PathBuf,
@@ -258,7 +259,9 @@ impl Store {
              CREATE INDEX IF NOT EXISTS versions_path ON versions(path);
              CREATE TABLE IF NOT EXISTS ids (id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL UNIQUE);
              CREATE TABLE IF NOT EXISTS hashes (path TEXT PRIMARY KEY, rev TEXT NOT NULL, blake3 TEXT NOT NULL);
-             CREATE TABLE IF NOT EXISTS journal (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, path TEXT NOT NULL, kind TEXT NOT NULL, is_dir INTEGER NOT NULL, rev TEXT NOT NULL, size INTEGER NOT NULL, blake3 TEXT, modified INTEGER NOT NULL);",
+             CREATE TABLE IF NOT EXISTS journal (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, path TEXT NOT NULL, kind TEXT NOT NULL, is_dir INTEGER NOT NULL, rev TEXT NOT NULL, size INTEGER NOT NULL, blake3 TEXT, modified INTEGER NOT NULL);
+             CREATE VIRTUAL TABLE IF NOT EXISTS text USING fts5(body, tokenize = 'unicode61 remove_diacritics 2');
+             CREATE TABLE IF NOT EXISTS text_state (id INTEGER PRIMARY KEY, rev TEXT NOT NULL);",
         )
         .map_err(db_err)?;
         // Versionen benennen und behalten; ältere Datenbanken bekommen die Spalten nachgereicht
@@ -749,6 +752,116 @@ impl Store {
             (n != q, !n.starts_with(&q), rel.len())
         });
         self.entries(hits.into_iter().take(limit))
+    }
+
+    /// Bringt den Volltextindex auf den Stand der Ablage und gibt zurück, wie viele Dateien neu gelesen wurden.
+    /// Schlüssel ist die stabile id: Umbenennen und Verschieben brauchen kein neues Lesen.
+    pub fn reindex_text(&self) -> io::Result<usize> {
+        let current = self.entries(
+            files_only(fs::walk(&self.files, false)?).filter(|(_, name)| text::supported(name)),
+        )?;
+        let known: std::collections::HashMap<i64, String> = {
+            let db = self.lock()?;
+            let mut stmt = db
+                .prepare("SELECT id, rev FROM text_state")
+                .map_err(db_err)?;
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map_err(db_err)?
+                .collect::<Result<_, _>>()
+                .map_err(db_err)?
+        };
+        // Weg oder nicht mehr lesbar: aus dem Index
+        let live: std::collections::HashSet<i64> =
+            current.iter().filter_map(|e| e.id.parse().ok()).collect();
+        let gone: Vec<i64> = known
+            .keys()
+            .filter(|id| !live.contains(id))
+            .copied()
+            .collect();
+        if !gone.is_empty() {
+            let mut db = self.lock()?;
+            let tx = db.transaction().map_err(db_err)?;
+            for id in gone {
+                tx.execute("DELETE FROM text WHERE rowid = ?1", [id])
+                    .map_err(db_err)?;
+                tx.execute("DELETE FROM text_state WHERE id = ?1", [id])
+                    .map_err(db_err)?;
+            }
+            tx.commit().map_err(db_err)?;
+        }
+        let mut read = 0;
+        for e in current {
+            let Ok(id) = e.id.parse::<i64>() else {
+                continue;
+            };
+            if known.get(&id) == Some(&e.rev) {
+                continue;
+            }
+            read += 1;
+            // Lesen ohne Sperre; eine kaputte Datei landet mit leerem Text im Stand und wird erst bei Änderung neu versucht
+            let body = text::extract(&self.files.join(&e.path), &e.name)
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            let mut db = self.lock()?;
+            let tx = db.transaction().map_err(db_err)?;
+            tx.execute("DELETE FROM text WHERE rowid = ?1", [id])
+                .map_err(db_err)?;
+            if !body.trim().is_empty() {
+                tx.execute(
+                    "INSERT INTO text (rowid, body) VALUES (?1, ?2)",
+                    params![id, body],
+                )
+                .map_err(db_err)?;
+            }
+            tx.execute(
+                "INSERT OR REPLACE INTO text_state (id, rev) VALUES (?1, ?2)",
+                params![id, e.rev],
+            )
+            .map_err(db_err)?;
+            tx.commit().map_err(db_err)?;
+        }
+        Ok(read)
+    }
+
+    /// Volltextsuche im Inhalt, beste zuerst, je Treffer ein kurzer Ausschnitt mit `«…»` um die Fundstellen.
+    /// Jedes Wort muss vorkommen, das letzte auch als Wortanfang (Suche beim Tippen).
+    pub fn search_text(&self, q: &str, limit: usize) -> io::Result<Vec<(fs::Entry, String)>> {
+        let words: Vec<String> = q
+            .split_whitespace()
+            // nur Satzzeichen ergäbe eine Phrase ohne Token
+            .filter(|w| w.chars().any(char::is_alphanumeric))
+            .map(|w| format!("\"{}\"", w.replace('"', "\"\"")))
+            .collect();
+        let Some(last) = words.last() else {
+            return Ok(Vec::new());
+        };
+        let query = format!("{} {last}*", words[..words.len() - 1].join(" "));
+        let hits: Vec<(i64, String)> = {
+            let db = self.lock()?;
+            let mut stmt = db
+                .prepare(
+                    "SELECT rowid, snippet(text, 0, '«', '»', '…', 16) FROM text WHERE text MATCH ?1
+                     ORDER BY rank LIMIT ?2",
+                )
+                .map_err(db_err)?;
+            stmt.query_map(params![query.trim(), limit as i64], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .map_err(db_err)?
+            .collect::<Result<_, _>>()
+            .map_err(db_err)?
+        };
+        let mut out = Vec::new();
+        for (id, snippet) in hits {
+            // Papierkorb und an der API vorbei Gelöschtes fallen hier heraus
+            if let Some(path) = self.path_of(&id.to_string())?
+                && let Ok(e) = self.entry(&path)
+            {
+                out.push((e, snippet));
+            }
+        }
+        Ok(out)
     }
 
     /// Zuletzt geänderte Dateien, ordnerübergreifend, neueste zuerst.
@@ -1369,6 +1482,55 @@ mod tests {
             s.restore_version(9999).unwrap_err().kind(),
             io::ErrorKind::NotFound
         );
+    }
+
+    #[test]
+    fn text_index_finds_content_follows_renames_and_forgets_trash() {
+        let s = store("volltext");
+        s.write(
+            "Notizen.md",
+            b"Die Steuererklaerung fuer Zuerich ist faellig",
+            None,
+        )
+        .unwrap();
+        s.write("Brief.txt", "Grüsse aus München".as_bytes(), None)
+            .unwrap();
+        s.write("Bild.jpg", b"Steuer", None).unwrap();
+        assert_eq!(s.reindex_text().unwrap(), 2);
+        assert_eq!(
+            s.reindex_text().unwrap(),
+            0,
+            "nichts geändert, nichts gelesen"
+        );
+
+        let paths = |q: &str| -> Vec<String> {
+            s.search_text(q, 10)
+                .unwrap()
+                .into_iter()
+                .map(|(e, _)| e.path)
+                .collect()
+        };
+        // Wortanfang beim letzten Wort, Umlaute ohne Akzent, nie Bilder
+        assert_eq!(paths("steuer"), ["Notizen.md"]);
+        assert_eq!(paths("Munchen"), ["Brief.txt"]);
+        assert_eq!(paths("\"kaputt"), Vec::<String>::new());
+        assert_eq!(paths("- steuer"), ["Notizen.md"]);
+        assert!(paths("-").is_empty());
+        let (_, snippet) = &s.search_text("zuerich", 1).unwrap()[0];
+        assert!(snippet.contains("«Zuerich»"), "{snippet}");
+
+        s.rename("Notizen.md", "Archiv.md", None).unwrap();
+        assert_eq!(s.reindex_text().unwrap(), 0, "Umbenennen ohne neues Lesen");
+        assert_eq!(paths("steuer"), ["Archiv.md"]);
+        s.trash("Archiv.md", None).unwrap();
+        assert!(paths("steuer").is_empty());
+        s.reindex_text().unwrap();
+        let rows: i64 = s
+            .lock()
+            .unwrap()
+            .query_row("SELECT count(*) FROM text_state", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 1, "Papierkorb fliegt aus dem Index");
     }
 
     #[test]
