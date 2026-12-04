@@ -108,7 +108,7 @@ paths:
 
   /uploads:
     post:
-      x-status: planned
+      x-status: implemented
       summary: Upload in Stücken anlegen (tus 1.0.0, Erweiterungen creation und termination)
       description: |
         Für Dateien, die nicht in eine Anfrage passen (über Cloudflare höchstens 100 MB je Anfrage)
@@ -140,7 +140,7 @@ paths:
             Upload-Expires: { description: "RFC 7231-Datum", schema: { type: string } }
         default: { $ref: "#/components/responses/Error" }
     options:
-      x-status: planned
+      x-status: implemented
       summary: Fähigkeiten (tus)
       security: []
       responses:
@@ -152,14 +152,14 @@ paths:
       - { name: id, in: path, required: true, schema: { type: string } }
       - { name: Tus-Resumable, in: header, required: true, schema: { type: string, enum: ["1.0.0"] } }
     head:
-      x-status: planned
+      x-status: implemented
       summary: Stand abfragen, um fortzusetzen
       responses:
         "200":
           description: "`Upload-Offset` (so viele Bytes sind sicher auf der Platte), `Upload-Length`, `Upload-Expires`, `Cache-Control: no-store`"
         "404": { description: Unbekannt, verfallen oder fremd (ohne Körper, wie HEAD) }
     patch:
-      x-status: planned
+      x-status: implemented
       summary: Nächstes Stück anhängen
       description: |
         `Upload-Offset` muss dem Stand auf dem Server entsprechen, sonst 409 `conflict` (dann mit HEAD
@@ -182,7 +182,7 @@ paths:
             application/json: { schema: { $ref: "#/components/schemas/Entry" } }
         default: { $ref: "#/components/responses/Error" }
     delete:
-      x-status: planned
+      x-status: implemented
       summary: Upload verwerfen (tus termination)
       responses:
         "204": { description: Verworfen }

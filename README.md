@@ -27,6 +27,7 @@ Heute laufende Endpunkte (alle, auch die geplanten: [openapi.yaml](docs/api/open
 | `GET /api/health` | Status, Version, Laufzeit |
 | `GET /api/files?path=` | Ordnerinhalt |
 | `PUT /api/files?path=&if_match=` | Datei anlegen (gestreamt, bis `DR_MAX_UPLOAD`); Ersetzen nur mit `if_match` (sonst 409), alte Fassung wird Version (bis 100 MB) |
+| `POST/HEAD/PATCH/DELETE /api/uploads` | Upload in Stücken (tus 1.0.0), fortsetzbar, für Dateien über 100 MB über Cloudflare |
 | `GET /api/files/meta?path=` | ein Eintrag mit id, rev, mime, blake3 |
 | `GET /api/files/content?path=` | herunterladen, mit Range, ETag und `X-Content-Blake3` |
 | `POST /api/folders` | Ordner anlegen `{path}` |
