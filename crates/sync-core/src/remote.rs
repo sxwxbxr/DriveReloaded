@@ -31,6 +31,9 @@ pub struct RemoteFile {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RemoteChange {
     Upsert(RemoteFile),
+    /// Ordner angelegt oder (beim Umbenennen) unter neuem Pfad.
+    Folder(SyncPath),
+    /// Datei oder Ordner gelöscht; ein Ordner nimmt alles darunter mit.
     Delete(SyncPath),
 }
 
@@ -38,7 +41,7 @@ impl RemoteChange {
     pub fn path(&self) -> &SyncPath {
         match self {
             Self::Upsert(file) => &file.path,
-            Self::Delete(path) => path,
+            Self::Folder(path) | Self::Delete(path) => path,
         }
     }
 }
@@ -111,6 +114,12 @@ pub trait Remote {
         to: &SyncPath,
         expected: &Revision,
     ) -> Result<RemoteFile, RemoteError>;
+
+    /// Legt einen Ordner an; den Elternordner gibt es schon. Ist er schon da: `Conflict`.
+    fn create_folder(&self, path: &SyncPath) -> Result<(), RemoteError>;
+
+    /// Verschiebt einen Ordner samt Inhalt in den Papierkorb des Servers.
+    fn delete_folder(&self, path: &SyncPath) -> Result<(), RemoteError>;
 }
 
 impl<R: Remote + ?Sized> Remote for Arc<R> {
@@ -142,5 +151,13 @@ impl<R: Remote + ?Sized> Remote for Arc<R> {
         expected: &Revision,
     ) -> Result<RemoteFile, RemoteError> {
         (**self).move_file(from, to, expected)
+    }
+
+    fn create_folder(&self, path: &SyncPath) -> Result<(), RemoteError> {
+        (**self).create_folder(path)
+    }
+
+    fn delete_folder(&self, path: &SyncPath) -> Result<(), RemoteError> {
+        (**self).delete_folder(path)
     }
 }

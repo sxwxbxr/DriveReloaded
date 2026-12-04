@@ -7,7 +7,7 @@ use axum::extract::Query;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use drivereloaded_sync_core::{ContentHash, Remote, RemoteError, Revision, SyncPath};
+use drivereloaded_sync_core::{ContentHash, Remote, RemoteChange, RemoteError, Revision, SyncPath};
 use drivereloaded_sync_http::HttpRemote;
 use serde_json::json;
 
@@ -133,15 +133,16 @@ fn path(raw: &str) -> SyncPath {
 }
 
 #[test]
-fn reads_all_journal_pages_and_skips_folders() {
+fn reads_all_journal_pages_with_folders() {
     let remote = HttpRemote::new(&start_server(), "geheim").unwrap();
 
     let changes = remote.changes_since(None).unwrap();
 
     assert!(changes.is_full_listing);
     assert_eq!(changes.cursor, 2);
-    assert_eq!(changes.changes.len(), 1);
+    assert_eq!(changes.changes.len(), 2);
     assert_eq!(changes.changes[0].path(), &path("a.txt"));
+    assert!(matches!(&changes.changes[1], RemoteChange::Folder(p) if p == &path("Ordner")));
 }
 
 #[test]
