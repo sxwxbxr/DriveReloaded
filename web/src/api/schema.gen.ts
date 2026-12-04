@@ -3008,6 +3008,14 @@ export interface paths {
          * Bibliothek anlegen; der anlegende Admin wird Mitglied mit `write`
          * @description Name: 1–32 Zeichen aus Buchstaben, Ziffern, `.`, `_` und `-` (keine Leerzeichen), sonst
          *     400 `invalid_input`. Name schon vergeben → 409 `conflict`.
+         *
+         *     `from` (x-status: planned, S10 „Ordner in Bibliothek umwandeln“): Pfad eines Ordners der
+         *     **eigenen** Ablage. Sein Inhalt wird samt Versionen zur neuen Bibliothek (Wurzel = Ordnerinhalt),
+         *     der Ordner verschwindet aus der eigenen Ablage (Journal: ein `delete`). Freigaben auf den Ordner
+         *     oder darin werden entfernt, Favoriten darin wandern nach `@<name>/…`. Der Papierkorb bleibt in der
+         *     eigenen Ablage. Kein Ordner, Wurzel, Pfad mit `@` oder im Tresor → 400 `invalid_input`;
+         *     nicht gefunden → 404 `not_found`; zu wenig Platz → 507 `insufficient_storage`.
+         *     Danach berechtigen über PUT /admin/libraries/{id}/members/{user}, neue Leute über /admin/invites.
          */
         post: {
             parameters: {
@@ -3020,6 +3028,8 @@ export interface paths {
                 content: {
                     "application/json": {
                         name: string;
+                        /** @description Ordner der eigenen Ablage, der zur Bibliothek wird (planned) */
+                        from?: string;
                     };
                 };
             };
