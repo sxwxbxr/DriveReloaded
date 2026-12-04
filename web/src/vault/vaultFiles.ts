@@ -1,5 +1,5 @@
 import type { VaultApi } from '../api/VaultApi'
-import { isApiError, type DriveEntry } from '../api/types'
+import { ApiError, isApiError, type DriveEntry } from '../api/types'
 import { joinPath, parentOf } from '../shared/lib/paths'
 import type { VaultCrypto } from './crypto'
 import type { VaultKey } from './wasm/vault.js'
@@ -26,6 +26,8 @@ export interface VaultFile {
 const EMPTY: VaultDirectory = { version: 1, folders: [], files: [] }
 /** Browser und Sync-Client schreiben dasselbe Verzeichnis; nach so vielen 412 in Folge aufgeben. */
 const MAX_ATTEMPTS = 3
+/** Eine Anfrage darf durch Cloudflare höchstens 100 MB gross sein; dazu kommen Kopf und Tags. */
+export const MAX_VAULT_FILE_BYTES = 95 * 1024 * 1024
 
 /** Dateien im Tresor: alles wird hier ver- und entschlüsselt, der Server sieht nur Blobs. */
 export class VaultFiles {
@@ -67,6 +69,8 @@ export class VaultFiles {
 
   /** Gleicher Pfad ersetzt die Datei; der alte Blob geht in den Tresor-Papierkorb (30 Tage). */
   async upload(folder: string, file: File): Promise<VaultDirectory> {
+    // shortcut: ganze Datei im Speicher und in einer Anfrage; Stückweise über tus (vault/blob), sobald grössere Dateien in den Tresor sollen
+    if (file.size > MAX_VAULT_FILE_BYTES) throw new VaultFileTooLargeError(file.name)
     const plain = new Uint8Array(await file.arrayBuffer())
     const sealed = this.crypto.encryptFile(this.key, plain)
     const entry: VaultFile = {
@@ -94,7 +98,10 @@ export class VaultFiles {
     if (sealed.length < this.crypto.headerLen() || this.crypto.headerDigest(sealed) !== file.header) {
       throw new VaultMismatchError()
     }
-    return this.crypto.decryptFile(this.key, sealed)
+    const plain = this.crypto.decryptFile(this.key, sealed)
+    // Wie der Sync-Client: auch der Inhalt muss zum Eintrag passen.
+    if (this.crypto.blake3Hex(plain) !== file.blake3) throw new VaultMismatchError()
+    return plain
   }
 
   createFolder(path: string): Promise<VaultDirectory> {
@@ -113,6 +120,25 @@ export class VaultFiles {
     return directory
   }
 
+  /**
+   * Holt einen früheren Verzeichnisstand zurück; das ergibt einen neuen Stand, rückgängig geht
+   * also wieder über die Stände. Blobs, die seither gelöscht wurden, kommen aus dem Papierkorb.
+   */
+  /** Schreibt einen früheren Stand als neuen Stand. Dateien, deren Blob endgültig weg ist, fallen weg und kommen als `missing` zurück. */
+  async restoreVersion(rev: string): Promise<{ directory: VaultDirectory; missing: string[] }> {
+    const old = await this.api.getDirectory(this.vaultId, rev)
+    if (!old) throw new ApiError('not_found', 'Stand fehlt')
+    const directory = JSON.parse(this.crypto.openDirectory(this.key, old.data)) as VaultDirectory
+    const stored = new Set((await this.api.listBlobs(this.vaultId)).map((b) => b.id))
+    const trashed = new Set((await this.api.listTrash(this.vaultId)).map((b) => b.id))
+    const missing = directory.files.filter((f) => !stored.has(f.blob) && !trashed.has(f.blob)).map((f) => f.path)
+    for (const file of directory.files) {
+      if (trashed.has(file.blob)) await this.api.restoreBlob(this.vaultId, file.blob)
+    }
+    const kept = { ...directory, files: directory.files.filter((f) => !missing.includes(f.path)) }
+    return { directory: await this.update(() => kept), missing }
+  }
+
   private async trashBlobs(blobs: string[]) {
     for (const blob of blobs) {
       await this.api.deleteBlob(this.vaultId, blob).catch((error: unknown) => {
@@ -128,6 +154,13 @@ export class VaultMismatchError extends Error {
   constructor() {
     super('Datei passt nicht zum Verzeichnis')
     this.name = 'VaultMismatchError'
+  }
+}
+
+export class VaultFileTooLargeError extends Error {
+  constructor(name: string) {
+    super(`„${name}“ ist grösser als 95 MB und passt noch nicht in den Tresor`)
+    this.name = 'VaultFileTooLargeError'
   }
 }
 

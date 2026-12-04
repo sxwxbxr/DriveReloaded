@@ -107,5 +107,11 @@ describe('VaultBrowser', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Löschen' }))
     await waitFor(() => expect(screen.queryByText('Steuern')).not.toBeInTheDocument())
     expect((await vault.listTrash(created.id))).toHaveLength(1)
+
+    await user.click(screen.getByRole('button', { name: 'Frühere Stände' }))
+    const restore = await screen.findAllByRole('button', { name: /^Stand vom .* wiederherstellen$/ })
+    await user.click(restore[0]!)
+    expect(await screen.findByText('Steuern')).toBeInTheDocument()
+    expect(await vault.listTrash(created.id)).toEqual([])
   })
 })
