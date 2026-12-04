@@ -13,7 +13,7 @@ interface PreviewOverlayProps {
   onClose: () => void
 }
 
-/** Vollbild-Vorschau für Bilder, PDF und Text; alles andere zeigt das Symbol. */
+/** Vollbild-Vorschau für Bilder, Video, Audio, PDF und Text; alles andere zeigt das Symbol. */
 export function PreviewOverlay({ entry, src, onDownload, onClose }: PreviewOverlayProps) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose()
@@ -39,6 +39,9 @@ function Content({ entry, src }: { entry: DriveEntry; src: string }) {
   const [failed, setFailed] = useState(false)
   const kind = failed ? 'none' : previewKind(entry.mime)
   if (kind === 'image') return <img className={styles.image} src={src} alt={entry.name} onError={() => setFailed(true)} />
+  // Der Browser lädt per Range nur, was er abspielt; kann er das Format nicht, bleibt das Symbol.
+  if (kind === 'video') return <video className={styles.image} src={src} controls autoPlay aria-label={entry.name} onError={() => setFailed(true)} />
+  if (kind === 'audio') return <audio className={styles.audio} src={src} controls autoPlay aria-label={entry.name} onError={() => setFailed(true)} />
   if (kind === 'pdf') return <iframe className={styles.frame} src={src} title={entry.name} />
   if (kind === 'text') return <TextContent entry={entry} src={src} />
   return <Placeholder entry={entry} />
