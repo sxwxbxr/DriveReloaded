@@ -21,6 +21,7 @@ Nur bei Scope `write`:
 | Werkzeug | Endpunkt |
 |---|---|
 | `write_text_file` | `PUT /files`; ohne `if_match` nur Neuanlage, mit `if_match` Überschreiben (alte Fassung wird Version) |
+| `write_file` | wie `write_text_file`, Inhalt als Base64 für beliebige Dateien (PDF, Bilder, Office); im Fernzugriff bis etwa 48 MB je Aufruf |
 | `create_folder` | `POST /folders` |
 | `move_item` | `POST /files/move` |
 | `move_to_trash` | `DELETE /files` (nie endgültig) |
