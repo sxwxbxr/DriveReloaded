@@ -578,7 +578,8 @@ paths:
         Ohne Upgrade-Header 426 `upgrade_required`.
         Server → Client, JSON-Text-Frames (Typ SyncEvent in crates/protocol):
         `{"type":"hello","cursor":n}` direkt nach dem Verbinden mit dem aktuellen Journal-Cursor;
-        `{"type":"changed","cursor":n}` nach neuen Einträgen im Journal von /sync/changes (eigene Ablage),
+        `{"type":"changed","cursor":n}` nach neuen Einträgen im Journal von /sync/changes, also nur der
+        eigenen Ablage (Bibliotheken haben eigene Journale und kommen später mit einem eigenen Feld `area`),
         höchstens eins pro Sekunde, zusammengefasst, der letzte Cursor zählt.
         Höchstens 64 Verbindungen gleichzeitig, darüber Close 1013.
         Keine Inhalte, nur der Cursor; Änderungen holt der Client über /sync/changes.
