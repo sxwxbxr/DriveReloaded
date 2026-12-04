@@ -181,6 +181,19 @@ export class MockDriveApi implements DriveApi {
     })
   }
 
+  /** Wie der Server bei POST /admin/libraries mit `from`: nur ein eigener Ordner, Inhalt wandert nach `@<name>`. */
+  convertToLibrary(from: string, name: string) {
+    return this.respond(() => {
+      if (from === '' || /^[@~]/.test(from)) throw new ApiError('invalid_input', 'Kein eigener Ordner')
+      const folder = this.findByPath(from)
+      if (!folder) throw new ApiError('not_found', 'Ordner fehlt')
+      if (!folder.isDir || folder.vault) throw new ApiError('invalid_input', 'Kein eigener Ordner')
+      if (this.findByPath(`@${name}`)) throw new ApiError('conflict', 'Name vergeben')
+      this.entries.set(folder.id, { ...folder, name, path: `@${name}`, rev: this.newRev() })
+      this.movePrefix(from, `@${name}`)
+    })
+  }
+
   moveToTrash(entry: DriveEntry) {
     return this.respond((): TrashedEntry | null => {
       const current = this.current(entry)

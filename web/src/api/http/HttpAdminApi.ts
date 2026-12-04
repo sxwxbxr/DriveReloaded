@@ -56,8 +56,8 @@ export class HttpAdminApi implements AdminApi {
     return requestJson<AdminLibrary[]>('GET', apiUrl('/admin/libraries'))
   }
 
-  async createLibrary(name: string) {
-    return requestJson<AdminLibrary>('POST', apiUrl('/admin/libraries'), { name })
+  async createLibrary(name: string, from?: string) {
+    return requestJson<AdminLibrary>('POST', apiUrl('/admin/libraries'), { name, from })
   }
 
   async setMember(libraryId: string, user: string, permission: LibraryPermission) {

@@ -9,7 +9,7 @@ import { appRoutes } from '../app/appRoutes'
 /** Rendert die ganze Oberfläche an einer Adresse, mit frischen Mock-Daten. */
 export function renderApp(path = '/ablage') {
   const api = new MockDriveApi()
-  const admin = new MockAdminApi()
+  const admin = new MockAdminApi(undefined, api)
   const router = createMemoryRouter(appRoutes(), { initialEntries: [path] })
   render(
     <ApiProvider apis={{ drive: api, admin, auth: new MockAuthApi(api) }}>

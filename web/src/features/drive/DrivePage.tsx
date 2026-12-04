@@ -26,6 +26,7 @@ import { PageHeading } from './PageHeading'
 import { PreviewOverlay } from './PreviewOverlay'
 import { SEARCH_SECTION, sectionById } from './sections'
 import { ShareDialog } from './ShareDialog'
+import { ToLibraryDialog } from './ToLibraryDialog'
 import { EMPTY_SELECTION, nextSelection, type SelectMode, type Selection } from './selection'
 import { SelectionBar } from './SelectionBar'
 import { useEntries } from './useEntries'
@@ -39,7 +40,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const [params] = useSearchParams()
-  const { revision, refresh } = useDriveOutlet()
+  const { revision, refresh, account } = useDriveOutlet()
 
   const query = (params.get(SEARCH_PARAM) ?? '').trim()
   const section = query ? SEARCH_SECTION : sectionById(sectionId)
@@ -51,6 +52,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
   const [menu, setMenu] = useState<{ entry: DriveEntry; at: Point } | null>(null)
   const [renaming, setRenaming] = useState<{ entry: DriveEntry; error?: string } | null>(null)
   const [sharing, setSharing] = useState<DriveEntry | null>(null)
+  const [converting, setConverting] = useState<DriveEntry | null>(null)
   const [moving, setMoving] = useState<DriveEntry[] | null>(null)
   const [versionsOf, setVersionsOf] = useState<DriveEntry | null>(null)
   const [preview, setPreview] = useState<{ entry: DriveEntry; src: string } | null>(null)
@@ -81,6 +83,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
     restore: (entry) => restoreAll([entry]),
     versions: (entry) => setVersionsOf(entry),
     favorite: (entry, on) => run(() => api.setFavorite(entry, on), { message: on ? 'Zu Favoriten hinzugefügt' : 'Aus Favoriten entfernt' }),
+    toLibrary: account?.isAdmin ? setConverting : undefined,
   }
 
   /** Speichern mit `if_match`: hat jemand die Datei inzwischen geändert, kommt 412 statt Überschreiben. */
@@ -237,6 +240,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
           onClose={() => setSharing(null)}
         />
       )}
+      {converting && <ToLibraryDialog folder={converting} onConverted={refresh} onClose={() => setConverting(null)} />}
       {preview && (
         <PreviewOverlay
           entry={preview.entry}
