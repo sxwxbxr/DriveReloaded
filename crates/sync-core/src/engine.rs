@@ -32,6 +32,9 @@ pub struct SyncOptions {
     pub max_passes: usize,
     /// So lange ruhen Uploads, nachdem der Server „Speicher voll“ meldete.
     pub storage_full_pause: Duration,
+    /// Das lokale Dateisystem unterscheidet nicht nach Gross/Klein (Windows,
+    /// macOS): Server-Pfade, die sich nur darin unterscheiden, bleiben liegen.
+    pub case_insensitive: bool,
 }
 
 impl SyncOptions {
@@ -42,6 +45,7 @@ impl SyncOptions {
             allow_mass_deletion: None,
             max_passes: 5,
             storage_full_pause: Duration::from_secs(60 * 60),
+            case_insensitive: cfg!(any(windows, target_os = "macos")),
         }
     }
 }
@@ -62,6 +66,9 @@ pub struct SyncReport {
     pub failed: Vec<(SyncPath, String)>,
     /// Zu gross für den Server; erst eine geänderte Grösse wird erneut hochgeladen.
     pub too_large: Vec<SyncPath>,
+    /// Auf dem Server, aber hier nicht ablegbar, weil sich der Name nur in
+    /// Gross/Klein von einem anderen unterscheidet.
+    pub case_conflicts: Vec<SyncPath>,
     /// Uploads ruhen, weil der Speicher auf dem Server voll ist.
     pub storage_full: bool,
     /// Gesetzt, wenn Löschungen wegen des Schutzes zurückgehalten wurden.
@@ -162,25 +169,43 @@ impl<R: Remote> SyncEngine<R> {
     /// Ein Durchlauf; gibt die Zahl der geplanten Aktionen zurück.
     fn pass(&mut self, report: &mut SyncReport) -> SyncResult<usize> {
         self.fetch_remote_changes()?;
-        let base = self.state.synced_files()?;
+        let mut base = self.state.synced_files()?;
         let pending = self.state.pending_remote()?;
-        let remote = plan::remote_view(&base, &pending);
-        let tree = scan::scan(&self.root, &base)?;
+        let mut remote = plan::remote_view(&base, &pending);
+        let mut tree = scan::scan(&self.root, &base)?;
+        let mut base_dirs = self.state.synced_dirs()?;
+        let mut remote_dirs = self.state.remote_dirs()?;
+        let mut collisions = BTreeSet::new();
+        if self.options.case_insensitive {
+            collisions = plan::case_collisions(
+                base.keys()
+                    .chain(&base_dirs)
+                    .chain(tree.files.keys())
+                    .chain(&tree.dirs),
+                remote.keys().chain(&remote_dirs),
+            );
+            base.retain(|path, _| !collisions.contains(path));
+            remote.retain(|path, _| !collisions.contains(path));
+            tree.files.retain(|path, _| !collisions.contains(path));
+            base_dirs.retain(|path| !collisions.contains(path));
+            remote_dirs.retain(|path| !collisions.contains(path));
+            tree.dirs.retain(|path| !collisions.contains(path));
+        }
+        report.case_conflicts = collisions.iter().cloned().collect();
         let local = tree.files;
         let actions = plan::plan(&base, &local, &remote);
-        let folders = plan::plan_folders(
-            &self.state.synced_dirs()?,
-            &tree.dirs,
-            &self.state.remote_dirs()?,
-            &remote,
-        );
+        let folders = plan::plan_folders(&base_dirs, &tree.dirs, &remote_dirs, &remote);
 
         let planned_paths: BTreeSet<&SyncPath> = actions
             .iter()
             .flat_map(|planned| [Some(&planned.path), planned.action.moved_from()])
             .flatten()
             .collect();
-        for path in pending.keys().filter(|path| !planned_paths.contains(path)) {
+        // Kollisionen behalten ihre vorgemerkte Server-Änderung für später.
+        for path in pending
+            .keys()
+            .filter(|path| !planned_paths.contains(path) && !collisions.contains(*path))
+        {
             self.state.clear_pending(path)?;
         }
 
