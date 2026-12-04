@@ -77,3 +77,14 @@ mod tests {
         );
     }
 }
+
+/// Nachricht von `GET /api/sync/events` (WebSocket, Server → Client). Weckt den Client nur auf;
+/// die Änderungen selbst kommen über `/api/sync/changes`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum SyncEvent {
+    /// direkt nach dem Verbinden, aktueller Journal-Cursor
+    Hello { cursor: i64 },
+    /// neue sichtbare Journal-Einträge bis `cursor`
+    Changed { cursor: i64 },
+}
