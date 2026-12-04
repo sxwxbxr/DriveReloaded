@@ -66,7 +66,7 @@ export function Header({ account, onLogout }: { account: Account | null; onLogou
             aria-haspopup="menu"
             onClick={(event) => setAccountMenu(belowElement(event.currentTarget))}
           >
-            {(account.displayName ?? account.name).slice(0, 1).toUpperCase()}
+            {[...(account.displayName ?? account.name)][0]?.toUpperCase()}
           </button>
         )}
         {accountMenu && (

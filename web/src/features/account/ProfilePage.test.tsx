@@ -64,6 +64,13 @@ describe('Profil', () => {
     expect(await screen.findByRole('button', { name: 'Konto Seya' })).toBeInTheDocument()
   })
 
+  it('keeps an emoji whole as the avatar letter', async () => {
+    renderApp('/profil')
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Anzeigename' }), '🦊 Fuchs')
+    await userEvent.click(screen.getByRole('button', { name: 'Speichern' }))
+    expect(await screen.findByRole('button', { name: 'Konto 🦊 Fuchs' })).toHaveTextContent(/^🦊$/)
+  })
+
   it('switches the colour theme and remembers it', async () => {
     renderApp('/profil')
     const select = await screen.findByRole('combobox', { name: 'Darstellung' })
