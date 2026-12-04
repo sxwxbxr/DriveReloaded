@@ -6,7 +6,9 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
 
-use super::{ApiError, ApiResult, DriveApi, Entry, ErrorKind, TrashEntry, Version};
+use super::{
+    ApiError, ApiResult, ContentHit, DriveApi, Entry, ErrorKind, ExtractedText, TrashEntry, Version,
+};
 
 /// Ohne Grenzen hinge ein Werkzeugaufruf unbegrenzt, wenn der Server hängt.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -136,6 +138,20 @@ impl DriveApi for HttpDriveApi {
     async fn search(&self, query: &str, limit: usize) -> ApiResult<Vec<Entry>> {
         self.json(
             self.get("/search")
+                .query(&[("q", query)])
+                .query(&[("limit", limit)]),
+        )
+        .await
+    }
+
+    async fn text(&self, path: &str) -> ApiResult<ExtractedText> {
+        self.json(self.get("/files/text").query(&[("path", path)]))
+            .await
+    }
+
+    async fn search_content(&self, query: &str, limit: usize) -> ApiResult<Vec<ContentHit>> {
+        self.json(
+            self.get("/search/content")
                 .query(&[("q", query)])
                 .query(&[("limit", limit)]),
         )

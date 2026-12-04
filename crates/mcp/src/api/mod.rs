@@ -58,6 +58,22 @@ pub struct Version {
     pub created_at: i64,
 }
 
+/// Antwort von `GET /files/text`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ExtractedText {
+    pub text: String,
+    /// Der Server liefert höchstens 2 MB Text.
+    pub truncated: bool,
+}
+
+/// Treffer der Inhaltssuche, Schema `ContentHit` im Vertrag.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ContentHit {
+    pub entry: Entry,
+    /// Ausschnitt um die Fundstellen, Treffer in « ».
+    pub snippet: String,
+}
+
 /// Alles, was der MCP-Server vom DriveReloaded-Server braucht.
 ///
 /// Pfade sind relativ zur Ablage des Nutzers, mit `/` getrennt, `""` ist die Wurzel.
@@ -75,6 +91,14 @@ pub trait DriveApi: Send + Sync + 'static {
         query: &str,
         limit: usize,
     ) -> impl Future<Output = ApiResult<Vec<Entry>>> + Send;
+    /// `GET /files/text`: Text aus PDF, Office, OpenDocument und Textdateien.
+    fn text(&self, path: &str) -> impl Future<Output = ApiResult<ExtractedText>> + Send;
+    /// `GET /search/content`: Volltext, beste zuerst.
+    fn search_content(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> impl Future<Output = ApiResult<Vec<ContentHit>>> + Send;
     /// `GET /recent`
     fn recent(&self, limit: usize) -> impl Future<Output = ApiResult<Vec<Entry>>> + Send;
     /// `GET /trash`
