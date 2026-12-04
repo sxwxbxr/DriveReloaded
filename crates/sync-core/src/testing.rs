@@ -308,6 +308,7 @@ impl Remote for FakeRemote {
         &self,
         path: &SyncPath,
         content: &mut dyn Read,
+        _size: u64,
         expected: Option<&Revision>,
     ) -> Result<RemoteFile, RemoteError> {
         let mut bytes = Vec::new();

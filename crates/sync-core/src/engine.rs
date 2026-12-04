@@ -589,7 +589,7 @@ impl<R: Remote> SyncEngine<R> {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Outcome::Superseded),
             Err(e) => return Err(e.into()),
         };
-        let uploaded = match self.remote.upload(path, &mut file, expected) {
+        let uploaded = match self.remote.upload(path, &mut file, scanned.size, expected) {
             Err(RemoteError::Conflict) => return Ok(Outcome::Superseded),
             Err(RemoteError::TooLarge) => {
                 self.too_large.insert(path.clone(), scanned.size);
