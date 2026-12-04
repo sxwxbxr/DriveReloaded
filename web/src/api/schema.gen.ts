@@ -834,7 +834,7 @@ export interface paths {
         /**
          * Fotos der eigenen Ablage für die Zeitleiste, neueste zuerst
          * @description Nur die eigene Ablage, ohne Papierkorb. Endungen jpg/jpeg/png/gif/webp/heic/heif.
-         *     `taken_on` stammt aus EXIF DateTimeOriginal, sonst aus dem Kalendertag von `modified` (Serverzeit).
+         *     `taken_on` stammt aus EXIF DateTimeOriginal, sonst aus dem Kalendertag von `modified` (UTC).
          *     Sortiert nach `taken_on`, dann `modified`, beide absteigend. Blättern mit offset/limit.
          */
         get: {
