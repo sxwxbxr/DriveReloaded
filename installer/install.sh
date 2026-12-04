@@ -167,10 +167,11 @@ konten_sichern() {
 
 # Die Unit aus dem Repo, nur Datenpfad und Einhängepunkt angepasst
 dienst_einrichten() {
-  local einh=$1 daten=$2 origin=$3 backup=$4 ohne_backup=()
-  # Ohne Sicherung kein DR_BACKUP_JSON: dann meldet die Verwaltung „nicht eingerichtet“
-  [ -n "$backup" ] || ohne_backup=(-e '/^Environment=DR_BACKUP_JSON/d')
-  sed -e "s#/mnt/media/drive#$daten#g" -e "s#^RequiresMountsFor=.*#RequiresMountsFor=$einh#" "${ohne_backup[@]}" \
+  local einh=$1 daten=$2 origin=$3 smart=$4 backup=$5 streichen=()
+  # Nicht Eingerichtetes nicht in die Unit: dann meldet die Verwaltung „nicht eingerichtet“ statt eines Alarms
+  [ -n "$smart" ] || streichen+=(-e '/^Environment=DR_SMART_/d')
+  [ -n "$backup" ] || streichen+=(-e '/^Environment=DR_BACKUP_JSON/d')
+  sed -e "s#/mnt/media/drive#$daten#g" -e "s#^RequiresMountsFor=.*#RequiresMountsFor=$einh#" "${streichen[@]}" \
     "$OPT/deploy/drivereloaded.service" >/etc/systemd/system/drivereloaded.service
   grep -q "^DR_ORIGIN=" /etc/drivereloaded.env 2>/dev/null || echo "DR_ORIGIN=$origin" >/etc/drivereloaded.env
   systemctl daemon-reload
@@ -379,7 +380,13 @@ mcp_einrichten() {
 # Die SMART-Units aus dem Repo, nur Platte und Typ angepasst (dort steht Seyas Pi-Platte)
 smart_einrichten() {
   local id=${1%%|*} typ=${1#*|} u
-  [ -n "$1" ] || return 0
+  if [ -z "$1" ]; then
+    # abgewählt: Reste eines früheren Laufs entfernen
+    systemctl disable -q --now drivereloaded-smart.timer drivereloaded-smart-test.path 2>/dev/null || true
+    rm -f /etc/systemd/system/drivereloaded-smart{,-test}.service /etc/systemd/system/drivereloaded-smart.timer \
+      /etc/systemd/system/drivereloaded-smart-test.path
+    return 0
+  fi
   for u in drivereloaded-smart.service drivereloaded-smart.timer drivereloaded-smart-test.service drivereloaded-smart-test.path; do
     sed -e "s#/dev/disk/by-id/wwn-0x50014ee26c696802#$id#g" -e "s#-d sat #${typ:+$typ }#g" "$OPT/deploy/$u" >"/etc/systemd/system/$u"
   done
@@ -479,7 +486,7 @@ main() {
   # Für späteres --entfernen; nicht beim Lauf aus /opt selbst oder per Pipe
   if [ -f "$0" ] && ! [ "$0" -ef "$OPT/install.sh" ]; then install -m 755 "$0" "$OPT/install.sh"; fi
   caddy_einrichten "$host" "$mcp"
-  dienst_einrichten "$einh" "$daten" "$origin" "$backup"
+  dienst_einrichten "$einh" "$daten" "$origin" "$smart" "$backup"
   mcp_einrichten "$mcp"
   smart_einrichten "$smart"
   schluessel=$(backup_einrichten "$daten" "$backup" "$neu")

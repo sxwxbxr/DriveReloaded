@@ -11,7 +11,9 @@ export function DiskCard({ disk }: { disk: AdminStatus['disk'] }) {
     <Card
       title="Plattenzustand"
       aside={
-        disk.smartOk ? (
+        disk.smartOk === null ? (
+          <span>Nicht eingerichtet</span>
+        ) : disk.smartOk ? (
           <Badge tone="ok">
             <Icon name="check" size={14} strokeWidth={2.4} />
             Gut
