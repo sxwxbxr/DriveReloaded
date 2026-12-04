@@ -93,8 +93,6 @@ export interface Invite {
 
 export interface NewInvite {
   name: string | null
-  /** Bestehendes Konto: der Link fügt ihm einen Passkey hinzu, `name` und Kontingent zählen dann nicht. */
-  user: string | null
   quotaBytes: number | null
   /** 1 bis 720 */
   validHours: number

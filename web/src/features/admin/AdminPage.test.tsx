@@ -95,17 +95,6 @@ describe('Admin-Seite', () => {
     await waitFor(() => expect(within(card('Einladungen')).queryByRole('table')).not.toBeInTheDocument())
   })
 
-  it('invites an existing account to add a passkey', async () => {
-    renderApp('/verwaltung')
-    await userEvent.click(within(await screen.findByRole('region', { name: 'Einladungen' })).getByRole('button', { name: 'Einladen' }))
-    const form = screen.getByRole('dialog', { name: 'Nutzer einladen' })
-    await userEvent.selectOptions(within(form).getByRole('combobox', { name: 'Für' }), await within(form).findByRole('option', { name: 'Passkey für Mia' }))
-    expect(within(form).queryByRole('textbox', { name: 'Name' })).not.toBeInTheDocument()
-    await userEvent.click(within(form).getByRole('button', { name: 'Einladen' }))
-    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Einladungslink' })).getByRole('button', { name: 'Fertig' }))
-    expect(await within(card('Einladungen')).findByRole('row', { name: /Mia/ })).toHaveTextContent('Passkey für Konto')
-  })
-
   it('ends a session', async () => {
     renderApp('/verwaltung')
     await userEvent.click(await screen.findByRole('button', { name: 'Sitzung Gemini CLI beenden' }))
@@ -150,10 +139,12 @@ describe('Admin-Seite', () => {
   it('marks admin invites', async () => {
     vi.spyOn(MockAdminApi.prototype, 'invites').mockResolvedValue([
       { id: 'i9', name: null, quotaBytes: null, isAdmin: true, existingAccount: false, createdAt: 1_764_700_000, expiresAt: 1_764_786_400 },
+      { id: 'i8', name: 'Mia', quotaBytes: null, isAdmin: false, existingAccount: true, createdAt: 1_764_700_000, expiresAt: 1_764_786_400 },
     ])
     renderApp('/verwaltung')
     const row = await within(card('Einladungen')).findByRole('row', { name: /Wählt die Person selbst/ })
     expect(row).toHaveTextContent('Admin')
     expect(row).toHaveTextContent('Unbegrenzt')
+    expect(within(card('Einladungen')).getByRole('row', { name: /Mia/ })).toHaveTextContent('Passkey für Konto')
   })
 })
