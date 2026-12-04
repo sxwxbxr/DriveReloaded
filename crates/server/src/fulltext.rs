@@ -49,7 +49,7 @@ fn index_all(s: &AppState) -> io::Result<()> {
         .map(|l| ("libraries", l.id));
     for (area, id) in users.chain(libraries) {
         let store = s.store_at(area, &id)?;
-        // Volltext und Katalog für /recent in einem Durchlauf
+        // Volltext, Katalog für /recent und Aufnahmetage für /photos in einem Durchlauf
         store.reindex_text()?;
     }
     Ok(())
