@@ -66,7 +66,12 @@ async fn events(
         .on_upgrade(move |socket| serve(s, store, vault_user, socket)))
 }
 
-async fn serve(s: Arc<AppState>, store: Arc<Store>, vault_user: Option<String>, mut socket: WebSocket) {
+async fn serve(
+    s: Arc<AppState>,
+    store: Arc<Store>,
+    vault_user: Option<String>,
+    mut socket: WebSocket,
+) {
     if s.push_conns.fetch_add(1, Ordering::SeqCst) >= MAX_CONNS {
         let close = CloseFrame {
             code: 1013,
@@ -85,12 +90,22 @@ fn text(e: SyncEvent) -> Message {
 }
 
 /// Stand je Tresor des Nutzers; leer ohne Tresor-Zugang.
-async fn vault_revs(s: &Arc<AppState>, user: &Option<String>) -> std::io::Result<HashMap<String, Option<String>>> {
+async fn vault_revs(
+    s: &Arc<AppState>,
+    user: &Option<String>,
+) -> std::io::Result<HashMap<String, Option<String>>> {
     let Some(user) = user.clone() else {
         return Ok(HashMap::new());
     };
     let s = s.clone();
-    blocking(move || Ok(s.vaults.list(&user)?.into_iter().map(|v| (v.id, v.directory_rev)).collect())).await
+    blocking(move || {
+        Ok(s.vaults
+            .list(&user)?
+            .into_iter()
+            .map(|v| (v.id, v.directory_rev))
+            .collect())
+    })
+    .await
 }
 
 async fn run(
@@ -152,7 +167,10 @@ async fn send_vaults(
     socket: &mut WebSocket,
 ) -> Result<bool, Box<dyn std::error::Error>> {
     let now = vault_revs(s, user).await?;
-    let gone = known.keys().filter(|id| !now.contains_key(*id)).map(|id| (id.clone(), None));
+    let gone = known
+        .keys()
+        .filter(|id| !now.contains_key(*id))
+        .map(|id| (id.clone(), None));
     let changed: Vec<_> = now
         .iter()
         .filter(|(id, rev)| known.get(*id) != Some(rev))
@@ -160,7 +178,10 @@ async fn send_vaults(
         .chain(gone)
         .collect();
     for (id, directory_rev) in &changed {
-        let e = SyncEvent::Vault { id: id.clone(), directory_rev: directory_rev.clone() };
+        let e = SyncEvent::Vault {
+            id: id.clone(),
+            directory_rev: directory_rev.clone(),
+        };
         socket.send(text(e)).await?;
     }
     *known = now;
@@ -242,7 +263,10 @@ mod tests {
                 r#"{"name":"T","wrappings":[{"kind":"recovery","data":"eA=="}]}"#,
             ))
             .unwrap();
-        let id = call(&s, new_vault).await.1["id"].as_str().unwrap().to_owned();
+        let id = call(&s, new_vault).await.1["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
         let put = Request::put(format!("/api/vaults/{id}/directory"))
             .header(header::COOKIE, &cookie)
             .header(header::ORIGIN, &s.origin)
@@ -254,7 +278,10 @@ mod tests {
             last = tokio::time::timeout(std::time::Duration::from_secs(3), next(&mut ws))
                 .await
                 .unwrap();
-            assert_eq!((last["type"].as_str(), last["id"].as_str()), (Some("vault"), Some(id.as_str())));
+            assert_eq!(
+                (last["type"].as_str(), last["id"].as_str()),
+                (Some("vault"), Some(id.as_str()))
+            );
         }
     }
 }

@@ -329,8 +329,8 @@ async fn append(
     let (a, st) = (auth.clone(), s.clone());
     let (room, files) =
         tokio::task::spawn_blocking(move || (room(&st, &a, &t), t.store.files.clone()))
-        .await
-        .map_err(io::Error::other)?;
+            .await
+            .map_err(io::Error::other)?;
     let stream = req
         .into_body()
         .into_data_stream()

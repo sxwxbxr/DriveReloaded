@@ -25,12 +25,18 @@ pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/api/vaults", get(list).post(create))
         .route("/api/vaults/{id}", axum::routing::delete(delete))
-        .route("/api/vaults/{id}/wrappings", get(wrappings).post(add_wrapping))
+        .route(
+            "/api/vaults/{id}/wrappings",
+            get(wrappings).post(add_wrapping),
+        )
         .route(
             "/api/vaults/{id}/wrappings/{wrapping}",
             axum::routing::delete(delete_wrapping),
         )
-        .route("/api/vaults/{id}/directory", get(directory).put(put_directory))
+        .route(
+            "/api/vaults/{id}/directory",
+            get(directory).put(put_directory),
+        )
         .route("/api/vaults/{id}/directory/versions", get(versions))
         .route("/api/vaults/{id}/blobs", get(blobs))
         .route(
@@ -60,11 +66,12 @@ fn allowed(auth: &Auth) -> ApiResult<&str> {
 /// Platz für ein Schreiben in den Tresor: Platte abzüglich Reserve und Rest des Kontingents.
 /// Blockiert (df, Ordner zählen), also nur in `spawn_blocking`.
 fn room(s: &AppState, auth: &Auth) -> io::Result<Option<u64>> {
-    let disk = crate::sysinfo::disk_avail(&s.data_dir).map(|a| a.saturating_sub(crate::DISK_RESERVE));
+    let disk =
+        crate::sysinfo::disk_avail(&s.data_dir).map(|a| a.saturating_sub(crate::DISK_RESERVE));
     let quota = match auth.user.quota_bytes {
         Some(q) => {
             let used = crate::admin::dir_size(&s.store_for(&auth.user.id)?.files)
-                + s.vaults.used_bytes(&auth.user.id)?;
+                + s.vaults.quota_bytes(&auth.user.id)?;
             Some(u64::try_from(q).unwrap_or(0).saturating_sub(used))
         }
         None => None,
@@ -212,9 +219,18 @@ async fn serve(path: std::path::PathBuf, req: Request, etag: Option<&str>) -> Ap
         return Err(io::Error::new(io::ErrorKind::NotFound, "nicht gefunden").into());
     }
     let h = res.headers_mut();
-    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
-    h.insert(header::CONTENT_DISPOSITION, HeaderValue::from_static("attachment"));
-    h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/octet-stream"),
+    );
+    h.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_static("attachment"),
+    );
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
     h.insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static("sandbox; default-src 'none'"),
@@ -223,7 +239,10 @@ async fn serve(path: std::path::PathBuf, req: Request, etag: Option<&str>) -> Ap
         // Verzeichnis: ein Stand je ETag, neu nur mit neuem Stand
         Some(e) => {
             h.insert(header::ETAG, e);
-            h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
+            h.insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("private, no-cache"),
+            );
         }
         None => {
             h.insert(
@@ -378,7 +397,15 @@ mod tests {
                 .unwrap()
         };
         let w = json!({ "kind": "passphrase", "data": "aGVsbG8=" });
-        let (st, v) = call(&s, json_req("POST", "/api/vaults", json!({ "name": "Tresor", "wrappings": [w] }))).await;
+        let (st, v) = call(
+            &s,
+            json_req(
+                "POST",
+                "/api/vaults",
+                json!({ "name": "Tresor", "wrappings": [w] }),
+            ),
+        )
+        .await;
         assert_eq!(st, StatusCode::CREATED);
         let base = format!("/api/vaults/{}", v["id"].as_str().unwrap());
 
@@ -387,17 +414,34 @@ mod tests {
         let r1 = v["directory_rev"].as_str().unwrap().to_owned();
         let (st, _) = call(&s, raw("PUT", &format!("{base}/directory"), b"zwei")).await;
         assert_eq!(st, StatusCode::CONFLICT);
-        let (st, _) = call(&s, raw("PUT", &format!("{base}/directory?if_match={r1}"), b"zwei")).await;
+        let (st, _) = call(
+            &s,
+            raw("PUT", &format!("{base}/directory?if_match={r1}"), b"zwei"),
+        )
+        .await;
         assert_eq!(st, StatusCode::OK);
-        let (st, _) = call(&s, raw("PUT", &format!("{base}/directory?if_match={r1}"), b"drei")).await;
+        let (st, _) = call(
+            &s,
+            raw("PUT", &format!("{base}/directory?if_match={r1}"), b"drei"),
+        )
+        .await;
         assert_eq!(st, StatusCode::PRECONDITION_FAILED);
         let (_, list) = call(&s, raw("GET", &format!("{base}/directory/versions"), b"")).await;
         assert_eq!(list.as_array().unwrap().len(), 2);
 
         let blob = format!("{base}/blobs/abcdefghijklmnop");
-        assert_eq!(call(&s, raw("PUT", &blob, b"chiffrat")).await.0, StatusCode::CREATED);
-        assert_eq!(call(&s, raw("PUT", &blob, b"chiffrat")).await.0, StatusCode::CONFLICT);
-        assert_eq!(call(&s, raw("DELETE", &blob, b"")).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(
+            call(&s, raw("PUT", &blob, b"chiffrat")).await.0,
+            StatusCode::CREATED
+        );
+        assert_eq!(
+            call(&s, raw("PUT", &blob, b"chiffrat")).await.0,
+            StatusCode::CONFLICT
+        );
+        assert_eq!(
+            call(&s, raw("DELETE", &blob, b"")).await.0,
+            StatusCode::NO_CONTENT
+        );
         let (_, t) = call(&s, raw("GET", &format!("{base}/trash"), b"")).await;
         assert_eq!(t[0]["size"], 8);
         let restore = format!("{base}/trash/abcdefghijklmnop/restore");
@@ -420,10 +464,24 @@ mod tests {
 
         // MCP sieht nichts und kommt nicht hinein
         let user = s.accounts.users().unwrap().remove(0).0;
-        let mcp = format!("Bearer {}", s.accounts.create_token(&user, "Claude", "write", "mcp").unwrap().1);
-        let as_mcp = |uri: &str| Request::get(uri).header(header::AUTHORIZATION, &mcp).body(Body::empty()).unwrap();
+        let mcp = format!(
+            "Bearer {}",
+            s.accounts
+                .create_token(&user, "Claude", "write", "mcp")
+                .unwrap()
+                .1
+        );
+        let as_mcp = |uri: &str| {
+            Request::get(uri)
+                .header(header::AUTHORIZATION, &mcp)
+                .body(Body::empty())
+                .unwrap()
+        };
         assert_eq!(call(&s, as_mcp("/api/vaults")).await.1, json!([]));
         let (st, e) = call(&s, as_mcp(&format!("{base}/wrappings"))).await;
-        assert_eq!((st, e["error"]["code"].clone()), (StatusCode::FORBIDDEN, json!("vault_locked")));
+        assert_eq!(
+            (st, e["error"]["code"].clone()),
+            (StatusCode::FORBIDDEN, json!("vault_locked"))
+        );
     }
 }

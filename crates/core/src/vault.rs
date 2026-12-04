@@ -80,7 +80,11 @@ pub fn check_blob_id(id: &str) -> io::Result<()> {
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-    if ok { Ok(()) } else { Err(invalid("ungültige Blob-ID")) }
+    if ok {
+        Ok(())
+    } else {
+        Err(invalid("ungültige Blob-ID"))
+    }
 }
 
 fn check_wrapping(w: &NewWrapping) -> io::Result<()> {
@@ -134,11 +138,25 @@ impl Vaults {
         Ok(self.list(user_id)?.iter().map(|v| v.used_bytes).sum())
     }
 
+    /// Was aufs Kontingent geht: auch Papierkorb und alte Stände, sonst füllte ein Token die Platte über Löschen
+    pub fn quota_bytes(&self, user_id: &str) -> io::Result<u64> {
+        Ok(self
+            .list(user_id)?
+            .iter()
+            .map(|v| v.used_bytes + v.trash_bytes)
+            .sum())
+    }
+
     fn dir(&self, user_id: &str, id: &str) -> PathBuf {
         self.root.join(user_id).join(id)
     }
 
-    pub fn create(&self, user_id: &str, name: &str, wrappings: &[NewWrapping]) -> io::Result<Vault> {
+    pub fn create(
+        &self,
+        user_id: &str,
+        name: &str,
+        wrappings: &[NewWrapping],
+    ) -> io::Result<Vault> {
         let name = name.trim();
         if name.is_empty() || name.chars().count() > 64 {
             return Err(invalid("Name: 1–64 Zeichen"));
@@ -190,10 +208,12 @@ impl Vaults {
                      ORDER BY created_at, rowid",
                 )
                 .map_err(db_err)?;
-            q.query_map([user_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
-                .map_err(db_err)?
-                .collect::<Result<_, _>>()
-                .map_err(db_err)?
+            q.query_map([user_id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })
+            .map_err(db_err)?
+            .collect::<Result<_, _>>()
+            .map_err(db_err)?
         };
         rows.into_iter()
             .map(|(id, name, created_at, directory_rev)| {
@@ -284,7 +304,11 @@ impl Vaults {
         let mut db = self.lock()?;
         let tx = db.transaction().map_err(db_err)?;
         let n: i64 = tx
-            .query_row("SELECT COUNT(*) FROM wrappings WHERE vault_id = ?1", [id], |r| r.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM wrappings WHERE vault_id = ?1",
+                [id],
+                |r| r.get(0),
+            )
             .map_err(db_err)?;
         if n >= MAX_WRAPPINGS as i64 {
             return Err(conflict("höchstens 16 Hüllen je Tresor"));
@@ -310,7 +334,11 @@ impl Vaults {
         let mut db = self.lock()?;
         let tx = db.transaction().map_err(db_err)?;
         let n: i64 = tx
-            .query_row("SELECT COUNT(*) FROM wrappings WHERE vault_id = ?1", [id], |r| r.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM wrappings WHERE vault_id = ?1",
+                [id],
+                |r| r.get(0),
+            )
             .map_err(db_err)?;
         let found: bool = tx
             .query_row(
@@ -320,7 +348,10 @@ impl Vaults {
             )
             .map_err(db_err)?;
         if !found {
-            return Err(io::Error::new(io::ErrorKind::NotFound, "keine solche Hülle"));
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "keine solche Hülle",
+            ));
         }
         if n <= 1 {
             return Err(conflict("die letzte Hülle bleibt"));
@@ -407,12 +438,17 @@ impl Vaults {
     pub fn directory_versions(&self, user_id: &str, id: &str) -> io::Result<Vec<Blob>> {
         self.check(user_id, id)?;
         let mut v = files_in(&self.dir(user_id, id).join("directory"))?;
-        v.sort_by(|a, b| b.created_at.cmp(&a.created_at).then_with(|| b.id.cmp(&a.id)));
+        v.sort_by(|a, b| {
+            b.created_at
+                .cmp(&a.created_at)
+                .then_with(|| b.id.cmp(&a.id))
+        });
         Ok(v)
     }
 
-    /// Alte Stände und Papierkorb ausdünnen (Vertrag): Stände der letzten 30 Tage, höchstens 200,
-    /// mindestens die letzten 10; Papierkorb 30 Tage.
+    /// Alte Stände und Papierkorb ausdünnen (Vertrag): die letzten 10 Stände, dazu der jüngste je Stunde
+    /// der letzten 24 h und je Tag der letzten 30 Tage. Eine Flut von PUTs verdrängt so nur Stände
+    /// derselben Stunde, nie ältere gute. Papierkorb 30 Tage.
     // shortcut: läuft nur bei Änderungen an diesem Tresor; ein danach nie mehr berührter behält seinen Papierkorb, ausbauen mit einem Lauf im Indexer
     fn purge(&self, user_id: &str, id: &str) -> io::Result<()> {
         let cutoff = now() - KEEP_SECS;
@@ -421,8 +457,20 @@ impl Vaults {
         // gleiche Sekunde: nach Datei-Zeit allein wäre die Reihenfolge offen, der aktuelle Stand kommt immer zuerst
         let mut versions = self.directory_versions(user_id, id)?;
         versions.sort_by_key(|v| Some(&v.id) != current.as_ref());
+        let now = now();
+        let mut buckets = std::collections::HashSet::new();
         for (i, v) in versions.iter().enumerate() {
-            if i >= 10 && (i >= 200 || v.created_at < cutoff) {
+            let age = now - v.created_at;
+            let bucket = if age < 86_400 {
+                Some(("stunde", v.created_at.div_euclid(3600)))
+            } else if age < KEEP_SECS {
+                Some(("tag", v.created_at.div_euclid(86_400)))
+            } else {
+                None
+            };
+            // neuster zuerst: der erste je Fach bleibt, auch wenn er schon zu den letzten 10 zählt
+            let first_in_bucket = bucket.is_some_and(|b| buckets.insert(b));
+            if i >= 10 && !first_in_bucket {
                 fs::remove_file(dir.join("directory").join(&v.id))?;
             }
         }
@@ -458,7 +506,13 @@ impl Vaults {
     }
 
     /// Unveränderlich: gibt es die ID schon, auch im Papierkorb → 409. `body` ist schon begrenzt.
-    pub fn put_blob(&self, user_id: &str, id: &str, blob: &str, body: impl Read) -> io::Result<Blob> {
+    pub fn put_blob(
+        &self,
+        user_id: &str,
+        id: &str,
+        blob: &str,
+        body: impl Read,
+    ) -> io::Result<Blob> {
         let path = self.blob_path(user_id, id, blob)?;
         if path.exists() || self.trash_path(user_id, id, blob)?.exists() {
             return Err(conflict("Blob gibt es schon"));
@@ -480,7 +534,10 @@ impl Vaults {
 
     /// In den Papierkorb; die Datei-Zeit wird der Löschzeitpunkt.
     pub fn delete_blob(&self, user_id: &str, id: &str, blob: &str) -> io::Result<()> {
-        let (from, to) = (self.blob_path(user_id, id, blob)?, self.trash_path(user_id, id, blob)?);
+        let (from, to) = (
+            self.blob_path(user_id, id, blob)?,
+            self.trash_path(user_id, id, blob)?,
+        );
         move_touched(&from, &to)?;
         self.purge(user_id, id)
     }
@@ -490,13 +547,20 @@ impl Vaults {
         self.check(user_id, id)?;
         self.purge(user_id, id)?;
         let mut v = files_in(&self.dir(user_id, id).join("trash"))?;
-        v.sort_by(|a, b| b.created_at.cmp(&a.created_at).then_with(|| a.id.cmp(&b.id)));
+        v.sort_by(|a, b| {
+            b.created_at
+                .cmp(&a.created_at)
+                .then_with(|| a.id.cmp(&b.id))
+        });
         Ok(v)
     }
 
     /// Zurückholen mit neuer Zeit, damit kein Client ihn gleich wieder als verwaist aufräumt.
     pub fn restore_blob(&self, user_id: &str, id: &str, blob: &str) -> io::Result<Blob> {
-        let (to, from) = (self.blob_path(user_id, id, blob)?, self.trash_path(user_id, id, blob)?);
+        let (to, from) = (
+            self.blob_path(user_id, id, blob)?,
+            self.trash_path(user_id, id, blob)?,
+        );
         if to.exists() {
             return Err(conflict("Blob gibt es schon"));
         }
@@ -600,17 +664,34 @@ mod tests {
     #[test]
     fn vault_keeps_its_last_wrapping_and_stays_with_its_owner() {
         let v = Vaults::open(&tmp()).unwrap();
-        assert_eq!(v.create("u", "x", &[]).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(
+            v.create("u", "x", &[]).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
         let t = v.create("u", "Tresor", &[W]).unwrap();
-        assert_eq!(v.create("u", "tresor", &[W]).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
-        assert_eq!(v.wrappings("other", &t.id).unwrap_err().kind(), io::ErrorKind::NotFound);
+        assert_eq!(
+            v.create("u", "tresor", &[W]).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(
+            v.wrappings("other", &t.id).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
         let only = v.wrappings("u", &t.id).unwrap().remove(0);
         assert_eq!(
             v.delete_wrapping("u", &t.id, &only.id).unwrap_err().kind(),
             io::ErrorKind::AlreadyExists
         );
         let second = v
-            .add_wrapping("u", &t.id, &NewWrapping { kind: "passkey", label: Some("Handy"), data: "eA==" })
+            .add_wrapping(
+                "u",
+                &t.id,
+                &NewWrapping {
+                    kind: "passkey",
+                    label: Some("Handy"),
+                    data: "eA==",
+                },
+            )
             .unwrap();
         v.delete_wrapping("u", &t.id, &only.id).unwrap();
         assert_eq!(v.wrappings("u", &t.id).unwrap(), [second]);
@@ -623,14 +704,25 @@ mod tests {
         let v = Vaults::open(&tmp()).unwrap();
         let t = v.create("u", "T", &[W]).unwrap();
         assert!(v.directory("u", &t.id, None).unwrap().is_none());
-        let r1 = v.put_directory("u", &t.id, None, &b"eins"[..]).unwrap().directory_rev.unwrap();
+        let r1 = v
+            .put_directory("u", &t.id, None, &b"eins"[..])
+            .unwrap()
+            .directory_rev
+            .unwrap();
         assert_eq!(
-            v.put_directory("u", &t.id, None, &b"x"[..]).unwrap_err().kind(),
+            v.put_directory("u", &t.id, None, &b"x"[..])
+                .unwrap_err()
+                .kind(),
             io::ErrorKind::AlreadyExists
         );
-        let r2 = v.put_directory("u", &t.id, Some(&r1), &b"zwei"[..]).unwrap().directory_rev.unwrap();
+        let r2 = v
+            .put_directory("u", &t.id, Some(&r1), &b"zwei"[..])
+            .unwrap()
+            .directory_rev
+            .unwrap();
         assert!(crate::store::is_precondition_failed(
-            &v.put_directory("u", &t.id, Some(&r1), &b"x"[..]).unwrap_err()
+            &v.put_directory("u", &t.id, Some(&r1), &b"x"[..])
+                .unwrap_err()
         ));
         let read = |rev: Option<&str>| {
             let (rev, mut f) = v.directory("u", &t.id, rev).unwrap().unwrap();
@@ -641,16 +733,29 @@ mod tests {
         assert_eq!(read(None), (r2.clone(), "zwei".into()));
         // ein kaputter Stand lässt sich zurückholen: der alte bleibt lesbar
         assert_eq!(read(Some(&r1)), (r1.clone(), "eins".into()));
-        let versions: Vec<_> = v.directory_versions("u", &t.id).unwrap().into_iter().map(|b| b.id).collect();
+        let versions: Vec<_> = v
+            .directory_versions("u", &t.id)
+            .unwrap()
+            .into_iter()
+            .map(|b| b.id)
+            .collect();
         assert_eq!(versions.len(), 2);
         let got = v.get("u", &t.id).unwrap();
         assert_eq!((got.used_bytes, got.trash_bytes), (4, 4));
 
         let id = "abcdefghijklmnop";
-        assert_eq!(v.put_blob("u", &t.id, "../x", &b""[..]).unwrap_err().kind(), io::ErrorKind::InvalidInput);
-        assert_eq!(v.put_blob("u", &t.id, id, &b"chiffrat"[..]).unwrap().size, 8);
         assert_eq!(
-            v.put_blob("u", &t.id, id, &b"anders"[..]).unwrap_err().kind(),
+            v.put_blob("u", &t.id, "../x", &b""[..]).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        assert_eq!(
+            v.put_blob("u", &t.id, id, &b"chiffrat"[..]).unwrap().size,
+            8
+        );
+        assert_eq!(
+            v.put_blob("u", &t.id, id, &b"anders"[..])
+                .unwrap_err()
+                .kind(),
             io::ErrorKind::AlreadyExists
         );
         let got = v.get("u", &t.id).unwrap();
@@ -673,16 +778,62 @@ mod tests {
         let t = v.create("u", "T", &[W]).unwrap();
         let mut rev = None;
         for i in 0..12 {
-            rev = v.put_directory("u", &t.id, rev.as_deref(), format!("{i}").as_bytes()).unwrap().directory_rev;
+            rev = v
+                .put_directory("u", &t.id, rev.as_deref(), format!("{i}").as_bytes())
+                .unwrap()
+                .directory_rev;
         }
         let dir = v.dir("u", &t.id).join("directory");
-        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(KEEP_SECS as u64 + 60);
+        let old =
+            std::time::SystemTime::now() - std::time::Duration::from_secs(KEEP_SECS as u64 + 60);
         for b in files_in(&dir).unwrap() {
-            fs::OpenOptions::new().write(true).open(dir.join(&b.id)).unwrap().set_modified(old).unwrap();
+            fs::OpenOptions::new()
+                .write(true)
+                .open(dir.join(&b.id))
+                .unwrap()
+                .set_modified(old)
+                .unwrap();
         }
-        v.put_directory("u", &t.id, rev.as_deref(), &b"neu"[..]).unwrap();
+        v.put_directory("u", &t.id, rev.as_deref(), &b"neu"[..])
+            .unwrap();
         let left = v.directory_versions("u", &t.id).unwrap();
         assert_eq!(left.len(), 10);
-        assert_eq!(left[0].id, v.get("u", &t.id).unwrap().directory_rev.unwrap());
+        assert_eq!(
+            left[0].id,
+            v.get("u", &t.id).unwrap().directory_rev.unwrap()
+        );
+    }
+
+    #[test]
+    fn a_flood_of_puts_keeps_the_good_state_from_an_earlier_hour() {
+        let v = Vaults::open(&tmp()).unwrap();
+        let t = v.create("u", "T", &[W]).unwrap();
+        let mut rev = v
+            .put_directory("u", &t.id, None, &b"gut"[..])
+            .unwrap()
+            .directory_rev;
+        let dir = v.dir("u", &t.id).join("directory");
+        let good = rev.clone().unwrap();
+        let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 3600);
+        fs::OpenOptions::new()
+            .write(true)
+            .open(dir.join(&good))
+            .unwrap()
+            .set_modified(earlier)
+            .unwrap();
+        for i in 0..30 {
+            rev = v
+                .put_directory("u", &t.id, rev.as_deref(), format!("müll {i}").as_bytes())
+                .unwrap()
+                .directory_rev;
+        }
+        let left: Vec<_> = v
+            .directory_versions("u", &t.id)
+            .unwrap()
+            .into_iter()
+            .map(|b| b.id)
+            .collect();
+        assert_eq!(left.len(), 11);
+        assert!(left.contains(&good));
     }
 }

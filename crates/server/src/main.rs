@@ -416,7 +416,7 @@ fn quota_left(s: &AppState, auth: &Auth, t: &drive::Target) -> Option<u64> {
         // Tresore zählen mit; ein Lesefehler dort lässt das Kontingent nicht einfach fallen
         Some(q) if t.is_own() => Some(u64::try_from(q).unwrap_or(0).saturating_sub(
             admin::dir_size(&t.store.files)
-                + s.vaults.used_bytes(&auth.user.id).unwrap_or(u64::MAX),
+                + s.vaults.quota_bytes(&auth.user.id).unwrap_or(u64::MAX),
         )),
         _ => None,
     }
