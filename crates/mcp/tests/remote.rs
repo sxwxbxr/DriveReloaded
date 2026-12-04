@@ -216,3 +216,20 @@ async fn without_origin_there_is_no_metadata() {
         .unwrap();
     assert_eq!(response.status(), 404);
 }
+
+#[tokio::test]
+async fn large_write_file_call_is_not_rejected_by_body_limit() {
+    // rmcp nimmt von sich aus nur 4 MB an; write_file braucht mehr.
+    let url = start().await;
+    let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+        "name": "list_folder", "arguments": { "path": "", "padding": "x".repeat(6 * 1024 * 1024) } } });
+    let response = reqwest::Client::new()
+        .post(&url)
+        .header("Authorization", "Bearer gut")
+        .header("Accept", "application/json, text/event-stream")
+        .json(&call)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+}

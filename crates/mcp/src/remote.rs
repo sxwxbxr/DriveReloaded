@@ -28,6 +28,10 @@ pub struct Remote {
     pub origin: Option<String>,
 }
 
+/// Platz für `write_file`: Base64 bläht um ein Drittel auf, also Dateien bis etwa 48 MB je Aufruf.
+// shortcut: ganze Datei im Speicher und in einer Anfrage, grössere Dateien gehen über Sync oder Web (tus)
+pub const MAX_REQUEST_BYTES: usize = 64 * 1024 * 1024;
+
 /// Pfad der Protected-Resource-Metadaten (RFC 9728) zur Ressource `/mcp`.
 const METADATA_PATH: &str = "/.well-known/oauth-protected-resource/mcp";
 
@@ -71,7 +75,8 @@ async fn handle(State(remote): State<Arc<Remote>>, request: Request) -> Response
         .with_allowed_hosts(remote.allowed_hosts.clone())
         .with_legacy_session_mode(false)
         .with_json_response(true)
-        .with_sse_keep_alive(None);
+        .with_sse_keep_alive(None)
+        .with_max_request_body_bytes(MAX_REQUEST_BYTES);
     let service = StreamableHttpService::new(
         move || Ok(DriveTools::new(api.clone(), policy.clone())),
         Arc::new(NeverSessionManager::default()),
