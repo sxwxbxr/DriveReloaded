@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Richtet DriveReloaded auf einem Linux-Rechner ein (Debian, Ubuntu, Pi OS; arm64 oder x86_64):
 # Speicherort wählen, Dienst einrichten, HTTPS im Heimnetz unter https://<rechner>.local, erster Admin-Link.
-#   sudo bash install.sh --paket drivereloaded-<arch>.tar.gz
+#   sudo bash install.sh   (lädt das neueste Paket; auch für Updates, mit Rückfall auf die alte Version)
+#   sudo bash install.sh --paket drivereloaded-<arch>.tar.gz   (eigenes Paket, z. B. aus installer/paket.sh)
+#   sudo bash /opt/drivereloaded/install.sh --entfernen          (Daten bleiben)
+#   sudo bash install.sh --daten-loeschen <datenordner>         (erst nach --entfernen, mit Abtippen)
 # Ohne Menü (Tests): DR_ORDNER=<einhängepunkt> sudo -E bash install.sh --paket …  (formatiert nie)
 # Nochmal ausführen ist sicher: bestehende Einstellungen aus /etc/drivereloaded/install.conf bleiben.
 set -euo pipefail
@@ -10,6 +13,8 @@ shopt -s inherit_errexit
 
 CONF=/etc/drivereloaded/install.conf
 OPT=/opt/drivereloaded
+ENTFERNT=/var/lib/drivereloaded/entfernt-daten
+QUELLE=${DR_QUELLE:-https://github.com/sxwxbxr/DriveReloaded/releases/latest/download}
 CA_DIR=/var/lib/caddy/.local/share/caddy/pki/authorities/local
 TITEL="DriveReloaded einrichten"
 
@@ -41,6 +46,8 @@ pakete_installieren() {
   info "Pakete installieren (caddy, avahi-daemon, sqlite3, whiptail)"
   DEBIAN_FRONTEND=noninteractive apt-get update -qq
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq caddy avahi-daemon sqlite3 whiptail curl iproute2 >/dev/null
+  # Verkündet <rechner>.local im Heimnetz; läuft nicht überall von selbst an
+  systemctl enable -q --now avahi-daemon
 }
 
 # Dateisysteme, die dauerhaft eingebunden sind (fstab oder /) und Unix-Rechte kennen.
@@ -135,16 +142,16 @@ datenordner_anlegen() {
   install -d -o drivereloaded -g drivereloaded -m 0700 "$daten"
 }
 
-# Paket: drivereloaded-server, drivereloaded-mcp, web/, deploy/*.service
+# Paket: drivereloaded-server, drivereloaded-mcp, check.sh, web/, deploy/ (Units aus dem Repo)
 programme_installieren() {
   local paket=$1 tmp
   tmp=$(mktemp -d)
   tar -C "$tmp" -xzf "$paket"
-  [ -x "$tmp/drivereloaded-server" ] && [ -f "$tmp/web/index.html" ] || fehler "Paket $paket unvollständig"
+  [ -x "$tmp/drivereloaded-server" ] && [ -f "$tmp/web/index.html" ] && [ -f "$tmp/check.sh" ] || fehler "Paket $paket unvollständig"
   install -d "$OPT/web"
-  install -m 755 "$tmp/drivereloaded-server" "$tmp/drivereloaded-mcp" "$OPT/"
+  install -m 755 "$tmp/drivereloaded-server" "$tmp/drivereloaded-mcp" "$tmp/check.sh" "$OPT/"
   rm -rf "${OPT:?}/web" && cp -r "$tmp/web" "$OPT/web"
-  install -d "$OPT/deploy" && install -m 644 "$tmp"/deploy/*.service "$OPT/deploy/"
+  install -d "$OPT/deploy" && install -m 644 "$tmp"/deploy/*.service "$tmp"/deploy/*.timer "$tmp"/deploy/*.path "$OPT/deploy/"
   rm -rf "$tmp"
 }
 
@@ -217,24 +224,96 @@ warte_auf_dienst() {
     curl -fsS --cacert "$CA_DIR/root.crt" --resolve "$host:443:127.0.0.1" "https://$host/api/health" >/dev/null 2>&1 && return
     sleep 1
   done
-  fehler "DriveReloaded antwortet nicht, siehe: journalctl -u drivereloaded -u caddy"
+  return 1
+}
+
+# Alte Version zurück, wenn die neue nicht hochkommt. Datenbanken bleiben, wie sie sind:
+# ein Rückspielen der Sicherung würde Änderungen seit dem Start verwerfen.
+zurueck_zur_alten_version() {
+  local host=$1
+  [ -d "$OPT.vorher" ] || fehler "DriveReloaded antwortet nicht, siehe: journalctl -u drivereloaded -u caddy"
+  info "Neue Version startet nicht, alte Version wird wieder eingesetzt"
+  rm -rf "$OPT" && mv "$OPT.vorher" "$OPT"
+  systemctl restart drivereloaded
+  warte_auf_dienst "$host" ||
+    fehler "auch die alte Version startet nicht. Kontensicherungen: $daten/meta/accounts.db.bak-*; Log: journalctl -u drivereloaded"
+  fehler "Update fehlgeschlagen, die alte Version läuft wieder. Log: journalctl -u drivereloaded"
+}
+
+# Programme, Dienst und Caddy-Teil entfernen. Daten, Konten und der Dienstnutzer bleiben.
+entfernen() {
+  [ -f "$CONF" ] || fehler "keine Einrichtung gefunden ($CONF fehlt)"
+  # shellcheck disable=SC1090
+  . "$CONF"
+  if [ -z "${DR_JA:-}" ]; then
+    whiptail --title "$TITEL" --yesno "DriveReloaded entfernen?\n\nDie Daten in $daten bleiben erhalten." 12 78 || fehler "abgebrochen"
+  fi
+  systemctl disable -q --now drivereloaded 2>/dev/null || true
+  rm -f /etc/systemd/system/drivereloaded.service
+  systemctl daemon-reload
+  sed -i '\#^import /etc/caddy/drivereloaded.caddy$#d' /etc/caddy/Caddyfile
+  rm -f /etc/caddy/drivereloaded.caddy
+  # Leere Konfiguration lädt Caddy nicht; dann diente Caddy nur uns und wird abgeschaltet
+  if grep -q '[^[:space:]]' /etc/caddy/Caddyfile; then systemctl reload-or-restart caddy; else systemctl disable -q --now caddy; fi
+  rm -rf "$OPT" "$OPT.vorher" /etc/drivereloaded.env "$CONF"
+  # Nur genau dieser Ordner darf später mit --daten-loeschen weg
+  install -d -m 700 "$(dirname "$ENTFERNT")" && (umask 077 && echo "$daten" >"$ENTFERNT")
+  echo "DriveReloaded ist entfernt. Deine Daten liegen weiter in $daten."
+  echo "Erst wenn du sie wirklich nicht mehr brauchst: sudo bash install.sh --daten-loeschen $daten"
+}
+
+# Löscht einen Datenordner endgültig: nur den, den --entfernen hinterlassen hat, ohne Umwege über Links, nur nach Abtippen.
+daten_loeschen() {
+  local pfad=${1:?Pfad fehlt} gemerkt
+  [ ! -f "$CONF" ] || fehler "DriveReloaded ist noch eingerichtet, zuerst --entfernen"
+  gemerkt=$(cat "$ENTFERNT" 2>/dev/null) || fehler "kein entfernter Datenordner bekannt, nichts gelöscht"
+  # Genau der gemerkte Pfad, ohne Link irgendwo im Pfad (realpath gleich Eingabe) und mit unserer Kontendatenbank
+  [ "$pfad" = "$gemerkt" ] && [ "$(realpath -e "$pfad" 2>/dev/null)" = "$pfad" ] && [ ! -L "$pfad" ] &&
+    [ "$(basename "$pfad")" = drivereloaded ] && [ "$(stat -c %U "$pfad")" = drivereloaded ] && [ -f "$pfad/meta/accounts.db" ] ||
+    fehler "$pfad ist nicht der Datenordner der entfernten Einrichtung ($gemerkt), nichts gelöscht"
+  local antwort=${DR_BESTAETIGUNG:-}
+  [ -n "$antwort" ] || antwort=$(eingabe "ALLE Dateien aller Nutzer in $pfad werden endgültig gelöscht. Zur Bestätigung den Pfad abtippen:")
+  [ "$antwort" = "$pfad" ] || fehler "Bestätigung falsch, nichts gelöscht"
+  rm -rf --one-file-system "$pfad"
+  rm -f "$ENTFERNT"
+  # Verwaiste UID bei eventuell übrig gebliebenen Dateien ist harmlos
+  userdel drivereloaded 2>/dev/null || true
+  echo "$pfad ist gelöscht."
 }
 
 admin_link() {
   journalctl -u drivereloaded --no-pager -o cat | grep -o 'https://[^ ]*/einladung/[A-Za-z0-9_-]*' | tail -1 || true
 }
 
+# Neuestes Paket für diesen Prozessor von GitHub Releases, mit Prüfsumme gegen Übertragungsfehler
+paket_laden() {
+  local name tmp
+  name=drivereloaded-$(uname -m).tar.gz
+  tmp=$(mktemp -d)
+  info "Lade $name"
+  if ! curl -fsSL -o "$tmp/$name" "$QUELLE/$name" || ! curl -fsSL -o "$tmp/$name.sha256" "$QUELLE/$name.sha256"; then
+    fehler "Download von $QUELLE fehlgeschlagen"
+  fi
+  (cd "$tmp" && sha256sum -c --quiet "$name.sha256" >&2) || fehler "Paket beschädigt (Prüfsumme falsch)"
+  echo "$tmp/$name"
+}
+
 main() {
   local paket=""
   while [ $# -gt 0 ]; do
-    case "$1" in --paket) paket=${2:?}; shift 2 ;; *) fehler "unbekannte Option $1" ;; esac
+    case "$1" in
+      --paket) paket=${2:?}; shift 2 ;;
+      --entfernen) pruefe_rechner; entfernen; return ;;
+      --daten-loeschen) pruefe_rechner; daten_loeschen "${2:-}"; return ;;
+      *) fehler "unbekannte Option $1" ;;
+    esac
   done
-  # shortcut: Download des Pakets folgt, sobald die Downloadquelle feststeht; bis dahin nur --paket
-  [ -f "$paket" ] || fehler "Paket fehlt: --paket <datei.tar.gz>"
+  [ -z "$paket" ] || [ -f "$paket" ] || fehler "Paket $paket nicht gefunden"
   pruefe_rechner
   # Vor apt prüfen, damit bei belegtem Port nichts installiert wird; ss fehlt nur auf Minimalsystemen
   if command -v ss >/dev/null; then pruefe_ports; fi
   pakete_installieren
+  if [ -z "$paket" ]; then paket=$(paket_laden); fi
   pruefe_ports
 
   local einh daten host origin neu=""
@@ -254,12 +333,18 @@ main() {
   fi
   datenordner_anlegen "$daten"
   konten_sichern "$daten"
+  # Alte Version aufheben, falls die neue nicht startet
+  rm -rf "$OPT.vorher"
+  if [ -d "$OPT" ]; then cp -a "$OPT" "$OPT.vorher"; fi
   programme_installieren "$paket"
+  # Für späteres --entfernen; nicht beim Lauf aus /opt selbst oder per Pipe
+  if [ -f "$0" ] && ! [ "$0" -ef "$OPT/install.sh" ]; then install -m 755 "$0" "$OPT/install.sh"; fi
   caddy_einrichten "$host"
   dienst_einrichten "$einh" "$daten" "$origin"
   install -d -m 755 /etc/drivereloaded
   printf 'einh=%q\ndaten=%q\nhost=%q\norigin=%q\n' "$einh" "$daten" "$host" "$origin" >"$CONF"
-  warte_auf_dienst "$host"
+  warte_auf_dienst "$host" || zurueck_zur_alten_version "$host"
+  rm -rf "$OPT.vorher"
 
   # Der Server schreibt den Link nur beim allerersten Start ins Journal
   local link=""

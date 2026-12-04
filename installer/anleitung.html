@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DriveReloaded installieren</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#12161d);--fg:light-dark(#1b2330,#e7ebf2);--muted:light-dark(#5b6676,#9aa5b6);--line:light-dark(#dde3ec,#2c3442);--surface:light-dark(#f6f8fb,#1a2029);--accent:light-dark(#1d4ed8,#7ea2ff)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:780px;margin:0 auto;padding:32px 20px 80px}
+h1{font-size:34px;line-height:1.15;margin:0 0 8px}
+h2{font-size:23px;margin:48px 0 8px;padding-top:16px;border-top:1px solid var(--line)}
+h3{font-size:18px;margin:24px 0 4px}
+p,li{max-width:68ch}.muted{color:var(--muted)}
+ol li{margin:6px 0}
+pre{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:12px 14px;overflow-x:auto;font:15px/1.5 ui-monospace,Consolas,monospace}
+code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}
+nav a,.tabs button{border:1px solid var(--line);border-radius:999px;padding:6px 14px;color:var(--fg);text-decoration:none;font:inherit;font-size:15px;background:var(--bg);cursor:pointer;min-height:40px}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.tabs button[aria-selected=true]{border-color:var(--accent);color:var(--accent);font-weight:600}
+.note{border-left:3px solid var(--accent);background:var(--surface);padding:10px 14px;margin:16px 0}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+</style></head><body><main>
+<h1>DriveReloaded installieren</h1>
+<p class="muted">Eigener Dateispeicher wie Google Drive, auf einem Rechner bei dir zu Hause. Diese Anleitung führt dich vom leeren Rechner bis zur ersten Anmeldung.</p>
+<nav aria-label="Abschnitte"><a href="#rechner">1. Rechner</a><a href="#installieren">2. Installieren</a><a href="#zertifikat">3. Geräte vorbereiten</a><a href="#konto">4. Erstes Konto</a><a href="#aussen">Zugang von aussen</a><a href="#pflege">Update und Entfernen</a></nav>
+
+<h2 id="rechner">1. Rechner vorbereiten</h2>
+<p>Du brauchst einen Rechner, der dauerhaft läuft, und eine Festplatte für die Dateien. Unterstützt werden Raspberry Pi 4 oder 5 und normale PCs mit Debian 12 oder Ubuntu 24.04.</p>
+<div class="tabs" role="tablist">
+<button role="tab" aria-selected="true" aria-controls="t-pi" id="b-pi">Raspberry Pi</button>
+<button role="tab" aria-selected="false" aria-controls="t-pc" id="b-pc">PC mit Debian oder Ubuntu</button>
+</div>
+<section id="t-pi" role="tabpanel" aria-labelledby="b-pi">
+<ol>
+<li>Lade auf deinem Computer den <a href="https://www.raspberrypi.com/software/">Raspberry Pi Imager</a> und starte ihn.</li>
+<li>Wähle dein Pi-Modell und als Betriebssystem „Raspberry Pi OS Lite (64-bit)“ (unter „Raspberry Pi OS (other)“), dann die SD-Karte.</li>
+<li>In den Einstellungen: einen <b>Hostnamen</b> wählen, z. B. <code>meinedrive</code>. Daraus wird später die Adresse <code>https://meinedrive.local</code>. Benutzername und Passwort festlegen, SSH einschalten, bei Bedarf WLAN eintragen.</li>
+<li>Karte schreiben, in den Pi stecken, Festplatte per USB anschliessen, Pi einschalten.</li>
+<li>Nach etwa zwei Minuten verbindest du dich von deinem Computer aus (Windows: PowerShell, Mac: Terminal):
+<pre>ssh deinname@meinedrive.local</pre></li>
+</ol>
+</section>
+<section id="t-pc" role="tabpanel" aria-labelledby="b-pc" hidden>
+<ol>
+<li>Installiere Debian 12 oder Ubuntu Server 24.04. Der Rechnername, den du dabei wählst, wird die Adresse: <code>https://&lt;name&gt;.local</code>.</li>
+<li>Schliesse die Festplatte für die Dateien an. Eine Platte mit vorhandenen Daten bleibt unberührt, DriveReloaded legt dort nur einen eigenen Ordner an.</li>
+<li>Melde dich am Rechner an oder verbinde dich per <code>ssh</code>.</li>
+</ol>
+</section>
+
+<h2 id="installieren">2. Installieren</h2>
+<p>Gib auf dem Rechner diese zwei Befehle ein:</p>
+<pre id="befehl">curl -fsSLO https://github.com/sxwxbxr/DriveReloaded/releases/latest/download/install.sh
+sudo bash install.sh</pre>
+<p>Ein Menü fragt, wo die Dateien liegen sollen. Wähle mit den Pfeiltasten und bestätige mit Enter.</p>
+<ul>
+<li><b>Platte mit Daten:</b> DriveReloaded legt nur den Ordner <code>drivereloaded</code> an. Nichts Vorhandenes wird verändert.</li>
+<li><b>Leere Platte:</b> wird für DriveReloaded vorbereitet (formatiert). Dafür tippst du zur Sicherheit ihren Namen ab, z. B. <code>/dev/sda</code>. Nur Platten, auf denen nachweislich nichts liegt, werden überhaupt angeboten.</li>
+</ul>
+<p>Am Ende zeigt das Programm die Adresse, den Link zum Zertifikat und den Link für dein erstes Konto. Schreib dir den Konto-Link ab, er gilt 24 Stunden.</p>
+
+<h2 id="zertifikat">3. Geräte vorbereiten</h2>
+<p>Die Anmeldung läuft mit Passkeys (Fingerabdruck, Gesicht oder PIN) statt Passwort. Dafür muss jedes Gerät deinem DriveReloaded einmal vertrauen. Öffne auf dem Gerät <code>http://&lt;name&gt;.local/zertifikat</code> und folge den Schritten:</p>
+<div class="tabs" role="tablist">
+<button role="tab" aria-selected="true" aria-controls="z-win" id="c-win">Windows</button>
+<button role="tab" aria-selected="false" aria-controls="z-mac" id="c-mac">Mac</button>
+<button role="tab" aria-selected="false" aria-controls="z-ios" id="c-ios">iPhone und iPad</button>
+<button role="tab" aria-selected="false" aria-controls="z-and" id="c-and">Android</button>
+</div>
+<section id="z-win" role="tabpanel" aria-labelledby="c-win"><ol>
+<li>Die geladene Datei <code>DriveReloaded-Zertifikat.crt</code> doppelklicken, dann „Zertifikat installieren…“.</li>
+<li>„Lokaler Computer“ wählen, dann „Alle Zertifikate in folgendem Speicher speichern“ und „Vertrauenswürdige Stammzertifizierungsstellen“.</li>
+<li>Fertigstellen und den Browser neu starten.</li></ol></section>
+<section id="z-mac" role="tabpanel" aria-labelledby="c-mac" hidden><ol>
+<li>Die geladene Datei doppelklicken. Die Schlüsselbundverwaltung öffnet sich, als Schlüsselbund „System“ wählen.</li>
+<li>Das Zertifikat „Caddy Local Authority“ doppelklicken, „Vertrauen“ aufklappen, „Bei Verwendung dieses Zertifikats“ auf „Immer vertrauen“ stellen.</li>
+<li>Fenster schliessen und mit dem Mac-Passwort bestätigen.</li></ol></section>
+<section id="z-ios" role="tabpanel" aria-labelledby="c-ios" hidden><ol>
+<li>Die Adresse in <b>Safari</b> öffnen und den Download erlauben.</li>
+<li>Einstellungen öffnen, oben „Profil geladen“ antippen und installieren.</li>
+<li>Einstellungen › Allgemein › Info › Zertifikatsvertrauenseinstellungen: den Schalter beim Zertifikat „Caddy Local Authority“ einschalten.</li></ol>
+<p class="note">Fehlt der Schalter im letzten Schritt, liegt das an einem bekannten Fehler einiger iOS-Versionen. Dann bitte für iPhone und iPad den Zugang von aussen (unten) einrichten, er braucht kein eigenes Zertifikat.</p></section>
+<section id="z-and" role="tabpanel" aria-labelledby="c-and" hidden><ol>
+<li>Einstellungen öffnen und nach „Zertifikat“ suchen, dann „CA-Zertifikat“ wählen (je nach Hersteller unter Sicherheit › Verschlüsselung und Anmeldedaten).</li>
+<li>Die Warnung bestätigen und die geladene Datei <code>DriveReloaded-Zertifikat.crt</code> auswählen.</li>
+<li>Chrome neu starten.</li></ol></section>
+
+<h2 id="konto">4. Erstes Konto anlegen</h2>
+<ol>
+<li>Den Konto-Link vom Ende der Installation auf dem Gerät öffnen, das deinen Passkey speichern soll (meist das Handy).</li>
+<li>Namen wählen und den Passkey bestätigen. Du bist jetzt angemeldet und Admin.</li>
+<li>Weitere Geräte und Personen lädst du in der Verwaltung unter „Einladungen“ ein.</li>
+</ol>
+<p>Link verloren oder abgelaufen? Auf dem Rechner einen neuen erzeugen:</p>
+<pre>sudo systemd-run --pipe --wait --quiet -p User=drivereloaded -p EnvironmentFile=/etc/drivereloaded.env \
+  /opt/drivereloaded/drivereloaded-server admin-einladung</pre>
+
+<h2 id="aussen">Zugang von aussen (optional)</h2>
+<p>Zu Hause reicht <code>https://&lt;name&gt;.local</code>. Willst du auch unterwegs zugreifen, brauchst du eine eigene Domain bei Cloudflare. Der Weg führt über einen Cloudflare-Tunnel, ohne Ports am Router zu öffnen.</p>
+<ol>
+<li>Im <a href="https://dash.cloudflare.com/">Cloudflare-Dashboard</a> einen Tunnel anlegen (Zero Trust › Networks › Tunnels › „Create a tunnel“, Typ „Cloudflared“). Den angezeigten Installationsbefehl für Debian auf deinem Rechner ausführen. Die genauen Schritte stehen in der <a href="https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel/">Cloudflare-Anleitung</a>.</li>
+<li>Beim Tunnel einen öffentlichen Hostnamen hinzufügen, z. B. <code>drive.deinedomain.ch</code>, Dienst <code>HTTP</code>, URL <code>localhost:8080</code>.</li>
+<li>Prüfen, was noch fehlt:
+<pre>sudo bash /opt/drivereloaded/check.sh https://drive.deinedomain.ch</pre>
+Jeder rote Punkt sagt, was zu tun ist.</li>
+<li>Zum Schluss die Adresse umstellen, wie es der Check anzeigt. Passkeys gelten nur für die Adresse, unter der sie angelegt wurden: jedes Konto legt danach einmal einen neuen Passkey an. Den Link dafür erzeugt:
+<pre>sudo systemd-run --pipe --wait --quiet -p User=drivereloaded -p EnvironmentFile=/etc/drivereloaded.env \
+  /opt/drivereloaded/drivereloaded-server passkey-einladung &lt;nutzername&gt;</pre></li>
+</ol>
+
+<h2 id="pflege">Update und Entfernen</h2>
+<p><b>Update:</b> Die Installationsbefehle von oben nochmal ausführen. Deine Einstellungen bleiben, die Konten werden vorher gesichert. Startet die neue Version nicht, läuft automatisch wieder die alte. Sie arbeitet dann mit der Datenbank weiter, wie die neue Version sie hinterlassen hat; die Sicherung der Konten liegt daneben.</p>
+<p><b>Entfernen:</b> <code>sudo bash /opt/drivereloaded/install.sh --entfernen</code>. Programme und Dienst verschwinden, deine Dateien bleiben auf der Platte. Erst wenn du sie wirklich nicht mehr brauchst, löscht <code>--daten-loeschen &lt;ordner&gt;</code> sie endgültig, nach Abtippen des Pfads.</p>
+</main>
+<script>
+{
+for (const list of document.querySelectorAll('[role=tablist]')) {
+  const tabs = [...list.querySelectorAll('[role=tab]')];
+  const show = t => { for (const x of tabs) { const on = x === t; x.setAttribute('aria-selected', on); x.tabIndex = on ? 0 : -1; document.getElementById(x.getAttribute('aria-controls')).hidden = !on; } };
+  tabs.forEach((t, i) => {
+    t.addEventListener('click', () => show(t));
+    t.addEventListener('keydown', e => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (d) { const n = tabs[(i + d + tabs.length) % tabs.length]; show(n); n.focus(); } });
+  });
+  show(tabs[0]);
+}
+}
+</script></body></html>
