@@ -14,6 +14,7 @@ mod sync_events;
 mod sysinfo;
 mod thumbnails;
 mod uploads;
+mod vaults;
 
 use std::collections::HashMap;
 use std::io;
@@ -70,6 +71,8 @@ struct AppState {
     push_conns: std::sync::atomic::AtomicUsize,
     /// Weckt die Push-Verbindungen nach einer Änderung über die API
     push_wake: tokio::sync::watch::Sender<()>,
+    /// S11: Chiffrat und Hüllen der Tresore
+    vaults: drivereloaded_core::vault::Vaults,
 }
 
 /// 50 GB: deckt Videos ab, der Upload geht gestreamt auf die Platte, nie in den Speicher.
@@ -97,6 +100,7 @@ impl AppState {
             push_conns: Default::default(),
             push_wake: tokio::sync::watch::Sender::new(()),
             activity: activity::Log::open(&data_dir)?,
+            vaults: drivereloaded_core::vault::Vaults::open(&data_dir)?,
             data_dir,
             stores: Mutex::default(),
             webauthn: passkey::webauthn(&origin)?,
@@ -281,6 +285,7 @@ fn router(state: Arc<AppState>) -> Router {
         .merge(fulltext::routes())
         .merge(sync_events::routes())
         .merge(uploads::routes())
+        .merge(vaults::routes())
         .merge(history::routes())
         .merge(thumbnails::routes())
         // Alles oberhalb braucht eine Anmeldung, alles darunter nicht.
@@ -344,9 +349,10 @@ async fn put_file(
         .into_data_stream()
         .map_err(|e| io::Error::new(io::ErrorKind::ConnectionAborted, e));
     let body = SyncIoBridge::new(StreamReader::new(stream));
+    let st = s.clone();
     let e = tokio::task::spawn_blocking(move || {
         // Platz vor dem ersten Byte prüfen: eine volle Platte gibt 507 statt eines halben Uploads
-        let room = room(&auth, &t);
+        let room = room(&st, &auth, &t);
         if let (Some(n), Some(room)) = (announced, room)
             && n > room
         {
@@ -398,20 +404,20 @@ fn record(s: &AppState, auth: &Auth, action: &str, path: &str, to: Option<&str>)
 
 /// Freier Platz für ein Schreiben nach `t`: Platte abzüglich Reserve, in der eigenen Ablage auch das Kontingent.
 /// Blockiert (df, Ordner zählen), also nur in `spawn_blocking`.
-fn room(auth: &Auth, t: &drive::Target) -> Option<u64> {
+fn room(s: &AppState, auth: &Auth, t: &drive::Target) -> Option<u64> {
     let disk = sysinfo::disk_avail(&t.store.files).map(|a| a.saturating_sub(DISK_RESERVE));
-    disk.into_iter().chain(quota_left(auth, t)).min()
+    disk.into_iter().chain(quota_left(s, auth, t)).min()
 }
 
 /// Rest des Kontingents, `None` ohne Kontingent.
-fn quota_left(auth: &Auth, t: &drive::Target) -> Option<u64> {
+fn quota_left(s: &AppState, auth: &Auth, t: &drive::Target) -> Option<u64> {
     // shortcut: Kontingent nur in der eigenen Ablage und ohne Versionen/Papierkorb; Geteiltes zählt beim Besitzer nicht
     match auth.user.quota_bytes {
-        Some(q) if t.is_own() => Some(
-            u64::try_from(q)
-                .unwrap_or(0)
-                .saturating_sub(admin::dir_size(&t.store.files)),
-        ),
+        // Tresore zählen mit; ein Lesefehler dort lässt das Kontingent nicht einfach fallen
+        Some(q) if t.is_own() => Some(u64::try_from(q).unwrap_or(0).saturating_sub(
+            admin::dir_size(&t.store.files)
+                + s.vaults.quota_bytes(&auth.user.id).unwrap_or(u64::MAX),
+        )),
         _ => None,
     }
 }

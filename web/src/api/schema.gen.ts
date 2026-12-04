@@ -195,7 +195,7 @@ export interface paths {
                     /**
                      * @description tus-Format: kommagetrennte Paare `schlüssel base64(wert)`. Pflicht: `path` (wie bei PUT /files).
                      *     Optional: `if_match` (rev, wie bei PUT /files). Andere Schlüssel (z. B. `filename`) ignoriert der Server.
-                     *     Tresor-Blob statt Datei: `vault` und `blob` statt `path` (planned); dann gelten die Regeln von
+                     *     Tresor-Blob statt Datei: `vault` und `blob` statt `path`; dann gelten die Regeln von
                      *     PUT /vaults/{id}/blobs/{blob}, und das letzte PATCH antwortet 200 mit `VaultBlob`.
                      */
                     "Upload-Metadata": string;
@@ -1378,7 +1378,7 @@ export interface paths {
          *     `{"type":"changed","cursor":n}` nach neuen Einträgen im Journal von /sync/changes, also nur der
          *     eigenen Ablage (Bibliotheken haben eigene Journale und kommen später mit einem eigenen Feld `area`),
          *     höchstens eins pro Sekunde, zusammengefasst, der letzte Cursor zählt.
-         *     `{"type":"vault","id":"…","directory_rev":"…"|null}` (planned) nach jedem PUT/DELETE am
+         *     `{"type":"vault","id":"…","directory_rev":"…"|null}` nach jedem PUT/DELETE am
          *     Verzeichnis eines Tresors, auch direkt nach `hello` je Tresor; nicht an Tokens mit `kind: mcp`.
          *     Höchstens 64 Verbindungen gleichzeitig, darüber Close 1013.
          *     Keine Inhalte, nur der Cursor; Änderungen holt der Client über /sync/changes.
