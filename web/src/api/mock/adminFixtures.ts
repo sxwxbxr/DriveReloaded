@@ -12,7 +12,7 @@ export const STATUS_FIXTURE: AdminStatus = {
     ratio: i === 21 ? 0.97 : i < 3 ? null : 1,
   })),
   maintenance: false,
-  backup: { result: 'ok', lastRunAt: 1_796_256_000, durationSecs: 2_460, target: 'Home-PC (D:)', message: null },
+  backup: { result: 'ok', lastRunAt: 1_796_256_000, lastOkAt: 1_796_256_000, durationSecs: 2_460, target: 'Home-PC (D:)', message: null },
   disk: {
     totalBytes: Math.round(9.1 * TB),
     usedBytes: Math.round(5.4 * TB),

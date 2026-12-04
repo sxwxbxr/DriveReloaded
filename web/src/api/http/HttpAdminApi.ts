@@ -115,6 +115,7 @@ export function toStatus(wire: Wire['AdminStatus']): AdminStatus {
     backup: {
       result: backup?.result ?? 'never',
       lastRunAt: backup?.last_run_at ?? null,
+      lastOkAt: backup?.last_ok_at ?? null,
       durationSecs: backup?.duration_secs ?? null,
       target: backup?.target ?? null,
       message: backup?.message ?? null,
