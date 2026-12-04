@@ -24,7 +24,7 @@ impl SettingsWindow {
     ) -> AppResult<Self> {
         let window = WindowBuilder::new()
             .with_title("DriveReloaded")
-            .with_inner_size(LogicalSize::new(440.0, 520.0))
+            .with_inner_size(LogicalSize::new(440.0, 640.0))
             .with_resizable(false)
             .build(target)?;
         let webview = WebViewBuilder::new()
@@ -58,8 +58,13 @@ impl SettingsWindow {
         self.call("showError", message);
     }
 
-    fn call(&self, function: &str, argument: &str) {
-        let result = script_literal(&argument)
+    /// Ordner vom Server, oder warum es keine gibt.
+    pub fn show_server_folders(&self, folders: &Result<Vec<String>, String>) {
+        self.call("setServerFolders", folders);
+    }
+
+    fn call(&self, function: &str, argument: &(impl serde::Serialize + ?Sized)) {
+        let result = script_literal(argument)
             .map_err(|e| e.to_string())
             .and_then(|literal| {
                 self.webview

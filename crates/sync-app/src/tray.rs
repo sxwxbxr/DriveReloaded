@@ -10,11 +10,13 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWi
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
-use crate::config::{AppDir, Config};
+use drivereloaded_sync_http::HttpRemote;
+
+use crate::config::{AppDir, Config, ConfigError, is_secure_url};
 use crate::settings_page::{Form, Request, StartValues};
 use crate::settings_window::{SettingsWindow, autostart_enabled, set_autostart};
 use crate::status_view::{Badge, ICON_SIZE, RecentChanges, icon_rgba, status_line};
-use crate::{AppResult, Running, default_device_name, report, start_agent, token};
+use crate::{AppResult, Running, default_device_name, report, start_agent, token, update};
 
 pub enum UserEvent {
     /// In einer Box: Der Bericht darin ist gross, die anderen Ereignisse klein.
@@ -22,6 +24,10 @@ pub enum UserEvent {
     Menu(MenuEvent),
     /// Nachricht der Seite im Einstellungsfenster (JSON).
     Settings(String),
+    /// Ordner auf dem Server für die Auswahl im Einstellungsfenster.
+    ServerFolders(Result<Vec<String>, String>),
+    /// Ein geprüftes Update liegt bereit.
+    Update(PathBuf),
 }
 
 struct Items {
@@ -102,6 +108,10 @@ pub fn run(dir: AppDir) -> AppResult<()> {
         held_back: None,
     };
 
+    if let Some(config) = &app.config {
+        spawn_update_check(&app.dir, config, event_loop.create_proxy());
+    }
+
     event_loop.run(move |event, target, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
@@ -127,6 +137,15 @@ pub fn run(dir: AppDir) -> AppResult<()> {
                 }
             }
             Event::UserEvent(UserEvent::Settings(message)) => app.handle_settings(&message),
+            Event::UserEvent(UserEvent::ServerFolders(folders)) => {
+                if let Some(window) = &app.settings {
+                    window.show_server_folders(&folders);
+                }
+            }
+            Event::UserEvent(UserEvent::Update(file)) => match update::install(&file) {
+                Ok(()) => app.quit(control_flow),
+                Err(error) => tracing::warn!(%error, "Update nicht installiert"),
+            },
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 window_id,
@@ -270,6 +289,9 @@ impl App {
                     window.pick_folder();
                 }
             }
+            Ok(Request::Serverordner { server_url, token }) => {
+                self.spawn_folder_listing(server_url, token)
+            }
             Ok(Request::Speichern(form)) => match self.save(form) {
                 Ok(()) => self.settings = None,
                 Err(error) => {
@@ -282,12 +304,22 @@ impl App {
         }
     }
 
+    /// Fragt den Server im Hintergrund, das Fenster bleibt bedienbar.
+    fn spawn_folder_listing(&self, server_url: String, token: String) {
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let folders = list_server_folders(&server_url, &token).map_err(|e| e.to_string());
+            let _ = proxy.send_event(UserEvent::ServerFolders(folders));
+        });
+    }
+
     fn save(&mut self, form: Form) -> AppResult<()> {
         let config = Config {
             server_url: form.server_url.trim().trim_end_matches('/').to_owned(),
             sync_root: PathBuf::from(form.sync_root.trim()),
             device_name: form.device_name.trim().to_owned(),
             files_on_demand: form.files_on_demand,
+            selected_folders: form.selected_folders,
         };
         self.dir.validate(&config)?;
         let token = form.token.trim();
@@ -322,6 +354,31 @@ impl App {
         self.tray = None;
         *control_flow = ControlFlow::Exit;
     }
+}
+
+/// Sucht im Hintergrund nach Updates, bis eines bereitliegt.
+// shortcut: läuft mit den Einstellungen vom Start; wer Server oder Token ändert, bekommt Updates erst nach einem Neustart.
+fn spawn_update_check(dir: &AppDir, config: &Config, proxy: EventLoopProxy<UserEvent>) {
+    let Ok(token) = token::load(&config.server_url) else {
+        return;
+    };
+    let Ok(remote) = drivereloaded_sync_http::HttpRemote::new(&config.server_url, token) else {
+        return;
+    };
+    let target = dir.update_dir();
+    std::thread::spawn(move || {
+        loop {
+            match update::fetch(&remote, &target) {
+                Ok(Some(file)) => {
+                    let _ = proxy.send_event(UserEvent::Update(file));
+                    return;
+                }
+                Ok(None) => {}
+                Err(error) => tracing::warn!(%error, "Update-Suche fehlgeschlagen"),
+            }
+            std::thread::sleep(update::CHECK_EVERY);
+        }
+    });
 }
 
 fn build_tray(menu: &Menu) -> AppResult<TrayIcon> {
@@ -362,4 +419,18 @@ fn open(target: &str) {
     if let Err(error) = open::that_detached(target) {
         tracing::warn!(%error, target, "Öffnen fehlgeschlagen");
     }
+}
+
+fn list_server_folders(server_url: &str, token: &str) -> AppResult<Vec<String>> {
+    let server_url = server_url.trim().trim_end_matches('/');
+    // Das Token nie unverschlüsselt verschicken, auch nicht zur Vorschau.
+    if !is_secure_url(server_url) {
+        return Err(ConfigError::InsecureUrl.into());
+    }
+    let token = match token.trim() {
+        "" => token::load(server_url)
+            .map_err(|_| "Bitte das Geräte-Token aus der Weboberfläche eintragen.")?,
+        token => token.to_owned(),
+    };
+    Ok(HttpRemote::new(server_url, token)?.top_level_folders()?)
 }

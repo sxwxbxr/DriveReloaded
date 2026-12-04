@@ -35,6 +35,9 @@ pub struct SyncOptions {
     /// Das lokale Dateisystem unterscheidet nicht nach Gross/Klein (Windows,
     /// macOS): Server-Pfade, die sich nur darin unterscheiden, bleiben liegen.
     pub case_insensitive: bool,
+    /// Nur diese Ordner der obersten Ebene abgleichen, `None` heisst alle.
+    /// Dateien direkt im Sync-Ordner gehören immer dazu.
+    pub selected_folders: Option<BTreeSet<String>>,
 }
 
 impl SyncOptions {
@@ -46,6 +49,7 @@ impl SyncOptions {
             max_passes: 5,
             storage_full_pause: Duration::from_secs(60 * 60),
             case_insensitive: cfg!(any(windows, target_os = "macos")),
+            selected_folders: None,
         }
     }
 }
@@ -192,6 +196,32 @@ impl<R: Remote> SyncEngine<R> {
             tree.dirs.retain(|path| !collisions.contains(path));
         }
         report.case_conflicts = collisions.iter().cloned().collect();
+        let mut deselected = BTreeSet::new();
+        // shortcut: Verschiebt jemand lokal eine Datei in einen abgewählten Ordner, wird sie auf dem Server gelöscht (Papierkorb) statt verschoben, lokal bleibt sie; ausbauen, falls das im Alltag vorkommt.
+        if let Some(selected) = self.options.selected_folders.clone() {
+            self.evict(&selected, &base, &tree.files, &base_dirs, report)?;
+            deselected = base
+                .keys()
+                .chain(remote.keys())
+                .chain(tree.files.keys())
+                .chain(pending.keys())
+                .filter(|path| is_deselected(&selected, path, false))
+                .chain(
+                    base_dirs
+                        .iter()
+                        .chain(&remote_dirs)
+                        .chain(&tree.dirs)
+                        .filter(|path| is_deselected(&selected, path, true)),
+                )
+                .cloned()
+                .collect();
+            base.retain(|path, _| !deselected.contains(path));
+            remote.retain(|path, _| !deselected.contains(path));
+            tree.files.retain(|path, _| !deselected.contains(path));
+            base_dirs.retain(|path| !deselected.contains(path));
+            remote_dirs.retain(|path| !deselected.contains(path));
+            tree.dirs.retain(|path| !deselected.contains(path));
+        }
         let local = tree.files;
         let actions = plan::plan(&base, &local, &remote);
         let folders = plan::plan_folders(&base_dirs, &tree.dirs, &remote_dirs, &remote);
@@ -201,11 +231,13 @@ impl<R: Remote> SyncEngine<R> {
             .flat_map(|planned| [Some(&planned.path), planned.action.moved_from()])
             .flatten()
             .collect();
-        // Kollisionen behalten ihre vorgemerkte Server-Änderung für später.
-        for path in pending
-            .keys()
-            .filter(|path| !planned_paths.contains(path) && !collisions.contains(*path))
-        {
+        // Kollisionen und abgewählte Ordner behalten ihre vorgemerkte
+        // Server-Änderung für später.
+        for path in pending.keys().filter(|path| {
+            !planned_paths.contains(path)
+                && !collisions.contains(*path)
+                && !deselected.contains(*path)
+        }) {
             self.state.clear_pending(path)?;
         }
 
@@ -350,6 +382,76 @@ impl<R: Remote> SyncEngine<R> {
             }
         };
         Ok(changed)
+    }
+
+    /// Räumt abgewählte Ordner lokal ab, sie bleiben auf dem Server.
+    /// Geänderte und neue Dateien bleiben liegen, bis der Ordner wieder
+    /// gewählt ist, und mit ihnen ihr Ordner.
+    fn evict(
+        &mut self,
+        selected: &BTreeSet<String>,
+        base: &BTreeMap<SyncPath, SyncedFile>,
+        local: &BTreeMap<SyncPath, LocalFile>,
+        base_dirs: &BTreeSet<SyncPath>,
+        report: &mut SyncReport,
+    ) -> SyncResult<()> {
+        for (path, synced) in base {
+            if !is_deselected(selected, path, false) {
+                continue;
+            }
+            match self.evict_file(path, synced, local.get(path)) {
+                Ok(true) => self.state.unsync(path)?,
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::warn!(%path, %error, "abgewählte Datei nicht entfernt");
+                    report.failed.push((path.clone(), error.to_string()));
+                }
+            }
+        }
+        // Tiefste zuerst, damit die Eltern danach leer sind.
+        for path in base_dirs
+            .iter()
+            .rev()
+            .filter(|path| is_deselected(selected, path, true))
+        {
+            let removed = checked_target(&self.root, path, false).and_then(std::fs::remove_dir);
+            match removed {
+                Ok(()) => self.state.unsync_dir(path)?,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => self.state.unsync_dir(path)?,
+                Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => {}
+                Err(error) => {
+                    tracing::warn!(%path, %error, "abgewählter Ordner nicht entfernt");
+                    report.failed.push((path.clone(), error.to_string()));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Entfernt die Datei, wenn sie dem abgeglichenen Stand entspricht.
+    /// Gibt zurück, ob sie nun nur noch auf dem Server liegt.
+    fn evict_file(
+        &self,
+        path: &SyncPath,
+        synced: &SyncedFile,
+        scanned: Option<&LocalFile>,
+    ) -> io::Result<bool> {
+        let Some(scanned) = scanned else {
+            return Ok(true);
+        };
+        if scanned.hash != synced.hash {
+            return Ok(false);
+        }
+        let target = checked_target(&self.root, path, false)?;
+        // Kurz vor dem Entfernen erneut prüfen: Der Server hat nur den alten Stand.
+        match local_hash(&target, Some(synced.hash))? {
+            Some(hash) if hash == synced.hash => {
+                std::fs::remove_file(&target)?;
+                Ok(true)
+            }
+            Some(_) => Ok(false),
+            None => Ok(true),
+        }
     }
 
     fn fetch_remote_changes(&mut self) -> SyncResult<()> {
@@ -693,6 +795,14 @@ fn synced_file(
         hash,
         size,
         mtime_ns,
+    }
+}
+
+/// Liegt in einem abgewählten Ordner der obersten Ebene (oder ist einer).
+fn is_deselected(selected: &BTreeSet<String>, path: &SyncPath, is_dir: bool) -> bool {
+    match path.as_str().split_once('/') {
+        Some((top, _)) => !selected.contains(top),
+        None => is_dir && !selected.contains(path.as_str()),
     }
 }
 

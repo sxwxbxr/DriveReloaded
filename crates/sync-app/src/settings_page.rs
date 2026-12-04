@@ -17,6 +17,9 @@ pub struct StartValues {
     pub files_on_demand: bool,
     /// Nur unter Windows gibt es Platzhalter.
     pub on_demand_supported: bool,
+    pub selected_folders: Option<Vec<String>>,
+    /// Ordnerwahl ersetzt auf dem Mac die Platzhalter.
+    pub folders_supported: bool,
 }
 
 impl StartValues {
@@ -31,6 +34,8 @@ impl StartValues {
             has_token: config.is_some(),
             files_on_demand: config.is_some_and(|c| c.files_on_demand),
             on_demand_supported: cfg!(windows),
+            selected_folders: config.and_then(|c| c.selected_folders.clone()),
+            folders_supported: cfg!(target_os = "macos"),
         }
     }
 }
@@ -40,6 +45,11 @@ impl StartValues {
 #[serde(tag = "aktion", rename_all = "lowercase")]
 pub enum Request {
     Ordner,
+    /// Ordner auf dem Server zur Auswahl; leeres Token heisst das gespeicherte.
+    Serverordner {
+        server_url: String,
+        token: String,
+    },
     Speichern(Form),
 }
 
@@ -53,6 +63,8 @@ pub struct Form {
     pub autostart: bool,
     #[serde(default)]
     pub files_on_demand: bool,
+    #[serde(default)]
+    pub selected_folders: Option<Vec<String>>,
 }
 
 pub fn page(start: &StartValues) -> serde_json::Result<String> {
@@ -60,7 +72,7 @@ pub fn page(start: &StartValues) -> serde_json::Result<String> {
 }
 
 /// JSON, das auch innerhalb von `<script>` nichts beenden kann (`</script>`).
-pub fn script_literal(value: &impl Serialize) -> serde_json::Result<String> {
+pub fn script_literal(value: &(impl Serialize + ?Sized)) -> serde_json::Result<String> {
     Ok(serde_json::to_string(value)?.replace('<', "\\u003c"))
 }
 
@@ -78,6 +90,8 @@ mod tests {
             has_token: false,
             files_on_demand: false,
             on_demand_supported: false,
+            selected_folders: None,
+            folders_supported: false,
         };
         let html = page(&start).unwrap();
         assert_eq!(html.matches("</script>").count(), 1);
@@ -99,6 +113,13 @@ mod tests {
             serde_json::from_str::<Request>(r#"{"aktion":"ordner"}"#).unwrap(),
             Request::Ordner
         );
+        let with_folders = r#"{"aktion":"speichern","server_url":"https://x","token":"","device_name":"Mac","sync_root":"/Drive","autostart":false,"selected_folders":["Arbeit"]}"#;
+        match serde_json::from_str::<Request>(with_folders).unwrap() {
+            Request::Speichern(form) => {
+                assert_eq!(form.selected_folders, Some(vec!["Arbeit".into()]))
+            }
+            other => panic!("{other:?}"),
+        }
         assert!(serde_json::from_str::<Request>(r#"{"aktion":"loeschen"}"#).is_err());
     }
 }

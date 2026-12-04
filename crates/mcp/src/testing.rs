@@ -5,7 +5,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard};
 
-use crate::api::{ApiError, ApiResult, DriveApi, Entry, ErrorKind, TrashEntry, Version};
+use crate::api::{
+    ApiError, ApiResult, ContentHit, DriveApi, Entry, ErrorKind, ExtractedText, TrashEntry, Version,
+};
 
 #[derive(Default)]
 struct State {
@@ -13,6 +15,8 @@ struct State {
     files: BTreeMap<String, (Vec<u8>, u32)>,
     folders: BTreeSet<String>,
     trash: Vec<(TrashEntry, Vec<u8>)>,
+    /// Pfad → Text, den der Server aus PDF/Office herauszöge.
+    extracted: BTreeMap<String, String>,
 }
 
 #[derive(Default)]
@@ -43,6 +47,11 @@ impl MemoryDrive {
             },
             Vec::new(),
         ));
+    }
+
+    /// Text, den `/files/text` für diese (binäre) Datei liefert.
+    pub fn set_extracted(&self, path: &str, text: &str) {
+        self.lock().extracted.insert(path.into(), text.into());
     }
 
     pub fn content(&self, path: &str) -> Option<String> {
@@ -149,6 +158,37 @@ impl DriveApi for MemoryDrive {
             .all_paths()
             .filter_map(|p| state.entry(p))
             .filter(|e| e.name.to_lowercase().contains(&query));
+        Ok(hits.take(limit).collect())
+    }
+
+    async fn text(&self, path: &str) -> ApiResult<ExtractedText> {
+        let state = self.lock();
+        let (bytes, _) = state.files.get(path).ok_or_else(|| not_found(path))?;
+        let text = match state.extracted.get(path) {
+            Some(text) => text.clone(),
+            None => String::from_utf8(bytes.clone()).map_err(|_| {
+                ApiError::new(ErrorKind::InvalidInput, "Dateityp nicht unterstützt")
+            })?,
+        };
+        Ok(ExtractedText {
+            text,
+            truncated: false,
+        })
+    }
+
+    async fn search_content(&self, query: &str, limit: usize) -> ApiResult<Vec<ContentHit>> {
+        let state = self.lock();
+        let query = query.to_lowercase();
+        let hits = state
+            .extracted
+            .iter()
+            .filter(|(_, text)| text.to_lowercase().contains(&query))
+            .filter_map(|(path, _)| {
+                Some(ContentHit {
+                    entry: state.entry(path)?,
+                    snippet: format!("…«{query}»…"),
+                })
+            });
         Ok(hits.take(limit).collect())
     }
 

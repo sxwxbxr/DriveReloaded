@@ -9,7 +9,7 @@ import { useLoad } from '../../shared/lib/useLoad'
 import { Button } from '../../shared/ui/Button'
 import styles from './AuthPage.module.css'
 
-/** Einladungslink: Name wählen, Passkey anlegen, danach angemeldet in der Ablage. */
+/** Einladungslink: Name wählen (bei bestehendem Konto entfällt das), Passkey anlegen, danach angemeldet in der Ablage. */
 export function InvitePage() {
   const { token = '' } = useParams()
   const auth = useAuthApi()
@@ -19,14 +19,15 @@ export function InvitePage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const shownName = name ?? (invite.status === 'ready' ? (invite.data.name ?? '') : '')
+  const existing = invite.status === 'ready' && invite.data.existingAccount
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
-    if (!shownName.trim()) return
+    if (!existing && !shownName.trim()) return
     setBusy(true)
     setError(null)
     try {
-      await auth.acceptInvite(token, shownName.trim())
+      await auth.acceptInvite(token, existing ? null : shownName.trim())
       navigate(ROUTES.drive, { replace: true })
     } catch (e) {
       setError(
@@ -46,7 +47,7 @@ export function InvitePage() {
     <main className={styles.page}>
       <div className={styles.card}>
         <Logo />
-        <h1 className={styles.title}>Konto anlegen</h1>
+        <h1 className={styles.title}>{existing ? 'Passkey hinzufügen' : 'Konto anlegen'}</h1>
         {invite.status === 'error' && (
           <p role="alert" className={styles.error}>
             Einladung ungültig oder abgelaufen
@@ -54,20 +55,24 @@ export function InvitePage() {
         )}
         {invite.status === 'ready' && (
           <form className={styles.form} onSubmit={submit}>
-            <input
-              aria-label="Name"
-              placeholder="Name"
-              autoComplete="username"
-              className={styles.input}
-              value={shownName}
-              onChange={(e) => setName(e.target.value)}
-            />
+            {existing ? (
+              <p>Für das Konto {invite.data.name}</p>
+            ) : (
+              <input
+                aria-label="Name"
+                placeholder="Name"
+                autoComplete="username"
+                className={styles.input}
+                value={shownName}
+                onChange={(e) => setName(e.target.value)}
+              />
+            )}
             {error && (
               <p role="alert" className={styles.error}>
                 {error}
               </p>
             )}
-            <Button type="submit" variant="primary" className={styles.submit} disabled={busy || !shownName.trim()}>
+            <Button type="submit" variant="primary" className={styles.submit} disabled={busy || (!existing && !shownName.trim())}>
               Passkey erstellen
             </Button>
           </form>

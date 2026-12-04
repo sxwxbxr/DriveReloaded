@@ -8,7 +8,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use drivereloaded_sync_core::{ContentHash, Remote, RemoteChange, RemoteError, Revision, SyncPath};
-use drivereloaded_sync_http::HttpRemote;
+use drivereloaded_sync_http::{ClientRelease, HttpRemote};
 use serde_json::json;
 
 type Params = Query<HashMap<String, String>>;
@@ -92,6 +92,21 @@ async fn files_delete(Query(q): Params) -> Response {
     }
 }
 
+async fn client_latest(Query(q): Params) -> Response {
+    match q["platform"].as_str() {
+        "windows-x86_64" => axum::Json(json!({
+            "version": "0.2.0", "size": 3, "sha256": "x", "signature": "c2ln",
+            "url": "/api/client/download/DriveReloaded-Setup-0.2.0.exe"
+        }))
+        .into_response(),
+        _ => error(StatusCode::NOT_FOUND, "not_found"),
+    }
+}
+
+async fn client_download() -> &'static str {
+    "exe"
+}
+
 async fn files_move(axum::Json(body): axum::Json<serde_json::Value>) -> Response {
     if body["if_match"] != "r1" {
         return error(StatusCode::PRECONDITION_FAILED, "precondition_failed");
@@ -105,6 +120,19 @@ async fn files_move(axum::Json(body): axum::Json<serde_json::Value>) -> Response
         .into_response()
 }
 
+async fn files_list(Query(q): Params) -> Response {
+    assert_eq!(q["path"], "");
+    let entry = |name: &str, is_dir: bool| json!({"id": name, "path": name, "name": name, "is_dir": is_dir, "size": 0, "modified": 0, "rev": "r", "mime": null, "blake3": null});
+    axum::Json(json!([
+        entry("@", true),
+        entry("~anna", true),
+        entry("Arbeit", true),
+        entry("Fotos", true),
+        entry("notiz.txt", false),
+    ]))
+    .into_response()
+}
+
 fn start_server() -> String {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
@@ -116,10 +144,12 @@ fn start_server() -> String {
                 .route("/api/sync/changes", get(changes))
                 .route("/api/files/content", get(content))
                 .route("/api/folders", axum::routing::post(folders_post))
+                .route("/api/client/latest", get(client_latest))
+                .route("/api/client/download/{file}", get(client_download))
                 .route("/api/files/move", axum::routing::post(files_move))
                 .route(
                     "/api/files",
-                    axum::routing::put(files_put).delete(files_delete),
+                    get(files_list).put(files_put).delete(files_delete),
                 );
             let listener = tokio::net::TcpListener::from_std(listener).unwrap();
             axum::serve(listener, app).await.unwrap();
@@ -234,6 +264,35 @@ fn upload_creates_missing_parent_folders() {
 }
 
 #[test]
+fn finds_and_downloads_the_latest_client_only_from_its_own_server() {
+    let remote = HttpRemote::new(&start_server(), "geheim").unwrap();
+
+    assert_eq!(remote.latest_client("macos-aarch64").unwrap(), None);
+    let release = remote.latest_client("windows-x86_64").unwrap().unwrap();
+    assert_eq!(release.version, "0.2.0");
+    let mut bytes = Vec::new();
+    remote.download_client(&release, &mut bytes).unwrap();
+    assert_eq!(bytes, b"exe");
+
+    for url in [
+        "https://fremd.example/x.exe",
+        "/api/files/content?path=a",
+        "/api/client/download/../../me",
+        "/api/client/download/%2e%2e/me",
+        "/api/client/download/",
+    ] {
+        let foreign = ClientRelease {
+            url: url.into(),
+            ..release.clone()
+        };
+        assert!(matches!(
+            remote.download_client(&foreign, &mut Vec::new()),
+            Err(RemoteError::Rejected(_))
+        ));
+    }
+}
+
+#[test]
 fn move_keeps_revision_and_hash_and_creates_the_target_folder() {
     let remote = HttpRemote::new(&start_server(), "geheim").unwrap();
     let rev = Revision("r1".into());
@@ -250,4 +309,10 @@ fn move_keeps_revision_and_hash_and_creates_the_target_folder() {
         remote.move_file(&path("a.txt"), &path("b.txt"), &Revision("alt".into())),
         Err(RemoteError::Conflict)
     ));
+}
+
+#[test]
+fn lists_only_own_top_level_folders_for_selection() {
+    let remote = HttpRemote::new(&start_server(), "geheim").unwrap();
+    assert_eq!(remote.top_level_folders().unwrap(), ["Arbeit", "Fotos"]);
 }

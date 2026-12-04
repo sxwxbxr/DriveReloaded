@@ -11,6 +11,7 @@ mod passkey;
 mod sharing;
 mod stats;
 mod sysinfo;
+mod thumbnails;
 mod uploads;
 
 use std::collections::HashMap;
@@ -176,6 +177,18 @@ async fn main() -> io::Result<()> {
         println!("Admin-Einladung, 24 h gültig, nur einmal verwendbar:\n{url}");
         return Ok(());
     }
+    // Passkey für ein bestehendes Konto, etwa nach dem Wechsel von DR_ORIGIN (Passkeys hängen an der Adresse).
+    if std::env::args().nth(1).as_deref() == Some("passkey-einladung") {
+        let name = std::env::args().nth(2).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Aufruf: passkey-einladung <nutzername>",
+            )
+        })?;
+        let url = passkey::passkey_invite(&Accounts::open(&data_dir)?, &origin, &name)?;
+        println!("Passkey-Einladung für {name}, 24 h gültig, nur einmal verwendbar:\n{url}");
+        return Ok(());
+    }
 
     let mut state = AppState::new(data_dir.clone(), origin)?;
     if let Ok(v) = std::env::var("DR_MAX_UPLOAD") {
@@ -260,6 +273,7 @@ fn router(state: Arc<AppState>) -> Router {
         .merge(fulltext::routes())
         .merge(uploads::routes())
         .merge(history::routes())
+        .merge(thumbnails::routes())
         // Alles oberhalb braucht eine Anmeldung, alles darunter nicht.
         // Innen zählt `stats` (sieht schon die Anmeldung), aussen prüft `auth::require`.
         .route_layer(middleware::from_fn_with_state(state.clone(), stats::record))

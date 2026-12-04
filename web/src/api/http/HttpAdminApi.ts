@@ -1,7 +1,8 @@
 import type { AdminApi } from '../AdminApi'
 import type { AdminAction, AdminLibrary, AdminUser, LibraryPermission, AdminErrors, AdminStatus, ErrorWindow, Invite, NewInvite, Session, UsageItem } from '../adminTypes'
 import type { components } from '../schema.gen'
-import { ApiError } from '../types'
+import { ACTIVITY_PAGE_SIZE, ApiError } from '../types'
+import { toActivity } from './HttpDriveApi'
 import { apiUrl, requestJson } from './request'
 
 type Wire = components['schemas']
@@ -75,6 +76,10 @@ export class HttpAdminApi implements AdminApi {
     await requestJson('DELETE', apiUrl(`/sessions/${encodeURIComponent(id)}`))
   }
 
+  async activity(before?: number) {
+    return (await requestJson<Wire['Activity'][]>('GET', apiUrl('/admin/activity', { before, limit: ACTIVITY_PAGE_SIZE }))).map(toActivity)
+  }
+
   async runAction(action: AdminAction) {
     const sentAt = Date.now()
     await requestJson('POST', apiUrl(`/admin/actions/${action}`))
@@ -140,6 +145,7 @@ function toInvite(wire: Wire['Invite']): Invite {
     name: wire.name ?? null,
     quotaBytes: wire.quota_bytes ?? null,
     isAdmin: wire.is_admin,
+    existingAccount: wire.existing_account ?? false,
     createdAt: wire.created_at,
     expiresAt: wire.expires_at,
   }

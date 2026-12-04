@@ -555,6 +555,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/files/thumbnail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Vorschaubild einer Bilddatei (JPEG, höchstens `size` Pixel je Seite, nie vergrössert)
+         * @description Für JPEG, PNG, GIF und WebP bis 64 MB; EXIF-Ausrichtung ist schon angewandt. Für alles andere
+         *     (Ordner, andere Typen, unlesbare oder zu grosse Bilder) 404 `not_found`: der Client zeigt dann sein Symbol.
+         *     Das Bild wird beim ersten Abruf erzeugt und zwischengespeichert; `ETag` enthält die rev.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Relativer Pfad, `""` = Wurzel. */
+                    path?: components["parameters"]["Path"];
+                    /** @description 256 für Kacheln, 1024 für die Fotoansicht; andere Werte → 400 */
+                    size?: 256 | 1024;
+                    /** @description Wird ignoriert; Clients hängen die rev an, damit der Browser-Cache nach Änderungen neu lädt */
+                    rev?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Vorschaubild */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/jpeg": string;
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/files/move": {
         parameters: {
             query?: never;
@@ -1646,9 +1695,11 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            /** @description Vorschlag für den Nutzernamen */
+                            /** @description Vorschlag für den Nutzernamen; bei `existing_account` der feste Kontoname */
                             name: string | null;
                             expires_at: number;
+                            /** @description true: Link fügt einem bestehenden Konto einen Passkey hinzu (z. B. nach Umzug auf eine neue Adresse); kein Namensfeld zeigen */
+                            existing_account: boolean;
                         };
                     };
                 };
@@ -1676,6 +1727,7 @@ export interface paths {
          * Konto aus Einladung anlegen, Schritt 1 (Passkey erzeugen)
          * @description Name: 1 bis 32 Zeichen, Buchstaben, Ziffern, `.`, `_`, `-`, nicht mit `.` beginnend (sonst 400 `invalid_input`).
          *     Vergeben (ohne Gross/Klein) → 409 `conflict`. Einladung wie bei GET 404/410.
+         *     Bei `existing_account` wird `name` ignoriert und darf fehlen; der Passkey kommt zum bestehenden Konto.
          */
         post: {
             parameters: {
@@ -1689,7 +1741,8 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        name: string;
+                        /** @description Pflicht ausser bei `existing_account` */
+                        name?: string;
                     };
                 };
             };
@@ -3176,6 +3229,8 @@ export interface components {
             quota_bytes?: number | null;
             /** @description Admin-Einladung. Ohne Namen meist die automatische vom ersten Start; sie verfällt, sobald das erste Konto existiert. */
             is_admin: boolean;
+            /** @description Passkey-Einladung für das Konto `name` (nur per CLI `passkey-einladung` auf dem Server) */
+            existing_account: boolean;
             created_at: number;
             expires_at: number;
         };

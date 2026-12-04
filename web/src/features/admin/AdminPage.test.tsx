@@ -17,6 +17,14 @@ describe('Admin-Seite', () => {
     expect(await screen.findByRole('heading', { name: 'Verwaltung' })).toBeInTheDocument()
   })
 
+  it('shows the activity of all users with their name', async () => {
+    renderApp('/verwaltung')
+    const activity = await screen.findByRole('region', { name: 'Aktivität' })
+    expect(await within(activity).findByRole('columnheader', { name: 'Nutzer' })).toBeInTheDocument()
+    expect(within(activity).getByRole('row', { name: /Ferien\.jpg/ })).toHaveTextContent(/^Mia/)
+    expect(within(activity).getByRole('row', { name: /Notizen\.txt/ })).toHaveTextContent(/^Seya/)
+  })
+
   it('shows disk health and system values', async () => {
     renderApp('/verwaltung')
     await screen.findByRole('region', { name: 'Plattenzustand' })
@@ -138,11 +146,13 @@ describe('Admin-Seite', () => {
 
   it('marks admin invites', async () => {
     vi.spyOn(MockAdminApi.prototype, 'invites').mockResolvedValue([
-      { id: 'i9', name: null, quotaBytes: null, isAdmin: true, createdAt: 1_764_700_000, expiresAt: 1_764_786_400 },
+      { id: 'i9', name: null, quotaBytes: null, isAdmin: true, existingAccount: false, createdAt: 1_764_700_000, expiresAt: 1_764_786_400 },
+      { id: 'i8', name: 'Mia', quotaBytes: null, isAdmin: false, existingAccount: true, createdAt: 1_764_700_000, expiresAt: 1_764_786_400 },
     ])
     renderApp('/verwaltung')
     const row = await within(card('Einladungen')).findByRole('row', { name: /Wählt die Person selbst/ })
     expect(row).toHaveTextContent('Admin')
     expect(row).toHaveTextContent('Unbegrenzt')
+    expect(within(card('Einladungen')).getByRole('row', { name: /Mia/ })).toHaveTextContent('Passkey für Konto')
   })
 })

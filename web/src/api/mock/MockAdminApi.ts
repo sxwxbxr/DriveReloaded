@@ -1,6 +1,7 @@
 import type { AdminApi } from '../AdminApi'
 import type { AdminAction, AdminLibrary, LibraryPermission, AdminStatus, ErrorWindow, Invite, NewInvite, Session } from '../adminTypes'
-import { ApiError } from '../types'
+import { ACTIVITY_PAGE_SIZE, ApiError } from '../types'
+import { activityFixture } from './fixtures'
 import { LIBRARIES_FIXTURE, STATUS_FIXTURE, USERS_FIXTURE, USAGE_FIXTURE, errorsFixture, sessionsFixture } from './adminFixtures'
 
 const LIBRARY_NAME = /^[A-Za-z0-9._-]{1,32}$/
@@ -18,6 +19,12 @@ export class MockAdminApi implements AdminApi {
   constructor(now: () => number = () => Math.floor(Date.now() / 1000)) {
     this.now = now
     this.sessionList = sessionsFixture(now())
+  }
+
+  /** Eigene Einträge plus die einer zweiten Person, damit die Spalte Nutzer etwas zeigt. */
+  async activity(before?: number) {
+    const all = [...activityFixture(this.now()), { id: 4, at: this.now() - 60, user: 'Mia', via: 'session' as const, action: 'upload' as const, path: 'Ferien.jpg', to: null }]
+    return all.sort((a, b) => b.id - a.id).filter((a) => before === undefined || a.id < before).slice(0, ACTIVITY_PAGE_SIZE)
   }
 
   async status() {
@@ -40,7 +47,7 @@ export class MockAdminApi implements AdminApi {
     if (!Number.isInteger(validHours) || validHours < 1 || validHours > 720) throw new ApiError('invalid_input', 'Gültigkeit 1 bis 720 h')
     if (quotaBytes !== null && quotaBytes <= 0) throw new ApiError('invalid_input', 'Kontingent muss positiv sein')
     const now = this.now()
-    const invite: Invite = { id: `i${this.nextInvite++}`, name, quotaBytes, isAdmin: false, createdAt: now, expiresAt: now + validHours * 3600 }
+    const invite: Invite = { id: `i${this.nextInvite++}`, name, quotaBytes, isAdmin: false, existingAccount: false, createdAt: now, expiresAt: now + validHours * 3600 }
     this.inviteList = [...this.inviteList, invite]
     return { ...invite, url: `https://drive.sweber.dev/einladung/${invite.id}` }
   }

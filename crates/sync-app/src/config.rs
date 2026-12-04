@@ -22,6 +22,9 @@ pub struct Config {
     /// Server-Dateien nur als Platzhalter anlegen (Windows).
     #[serde(default)]
     pub files_on_demand: bool,
+    /// Nur diese Ordner der obersten Ebene abgleichen, `None` heisst alle (macOS).
+    #[serde(default)]
+    pub selected_folders: Option<Vec<String>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -74,6 +77,11 @@ impl AppDir {
     /// Zwischendateien, während ein Platzhalter seinen Inhalt abruft.
     pub fn fetch_dir(&self) -> PathBuf {
         self.0.join(FETCH_DIR)
+    }
+
+    /// Geladene und geprüfte Updates.
+    pub fn update_dir(&self) -> PathBuf {
+        self.0.join("Update")
     }
 
     /// Sperrt den Ordner für diesen Prozess; `None`, wenn schon ein anderer
@@ -145,7 +153,7 @@ impl AppDir {
 
 /// Das Geräte-Token geht in jeder Anfrage mit, also nur verschlüsselt:
 /// per https, oder per http über localhost bzw. Tailscale (WireGuard).
-fn is_secure_url(raw: &str) -> bool {
+pub fn is_secure_url(raw: &str) -> bool {
     let Ok(url) = url::Url::parse(raw) else {
         return false;
     };
@@ -200,6 +208,7 @@ mod tests {
             sync_root: root,
             device_name: "PC".into(),
             files_on_demand: false,
+            selected_folders: None,
         };
         (temp, app, config)
     }

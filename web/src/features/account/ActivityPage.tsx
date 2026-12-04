@@ -10,16 +10,32 @@ import styles from './AccessPage.module.css'
 
 const VIA: Record<Activity['via'], string> = { session: 'Web', mcp: 'KI', device: 'Gerät' }
 
-/** Eigene Änderungen der letzten 90 Tage, seitenweise nachgeladen. */
+/** Eigene Änderungen der letzten 90 Tage. */
 export function ActivityPage() {
   const api = useApi()
-  const [first] = useLoad(() => api.listActivity(), 'activity')
+  return (
+    <Card title="Aktivität" wide>
+      <ActivityList load={(before) => api.listActivity(before)} />
+    </Card>
+  )
+}
+
+interface ActivityListProps {
+  /** Eine Seite laden; `before` ist die id des letzten gezeigten Eintrags. */
+  load: (before?: number) => Promise<Activity[]>
+  /** In der Verwaltung: Spalte mit dem Nutzernamen. */
+  showUser?: boolean
+}
+
+/** Änderungen als Tabelle, ältere seitenweise nachgeladen. */
+export function ActivityList({ load, showUser = false }: ActivityListProps) {
+  const [first] = useLoad(() => load(), 'activity')
   const [older, setOlder] = useState<Activity[]>([])
   const [lastPage, setLastPage] = useState<number | null>(null)
   const [loading, setLoading] = useState(false)
   const [failed, setFailed] = useState(false)
 
-  if (first.status === 'loading') return <Card title="Aktivität" wide busy>{null}</Card>
+  if (first.status === 'loading') return null
   const items = first.status === 'ready' ? [...first.data, ...older] : []
   const more = (lastPage ?? items.length) >= ACTIVITY_PAGE_SIZE
 
@@ -27,7 +43,7 @@ export function ActivityPage() {
     setLoading(true)
     setFailed(false)
     try {
-      const page = await api.listActivity(items.at(-1)?.id)
+      const page = await load(items.at(-1)?.id)
       setOlder((current) => [...current, ...page])
       setLastPage(page.length)
     } catch {
@@ -38,7 +54,7 @@ export function ActivityPage() {
   }
 
   return (
-    <Card title="Aktivität" wide>
+    <>
       {first.status === 'error' && <p role="alert">Aktivität nicht verfügbar</p>}
       {first.status === 'ready' && items.length === 0 && <p className={styles.muted}>Noch keine Änderungen</p>}
       {items.length > 0 && (
@@ -46,6 +62,7 @@ export function ActivityPage() {
           <table className={styles.table}>
             <thead>
               <tr>
+                {showUser && <th scope="col">Nutzer</th>}
                 <th scope="col">Eintrag</th>
                 <th scope="col">Was</th>
                 <th scope="col">Über</th>
@@ -55,6 +72,7 @@ export function ActivityPage() {
             <tbody>
               {items.map((activity) => (
                 <tr key={activity.id}>
+                  {showUser && <td>{activity.user}</td>}
                   <th scope="row">{activity.path}</th>
                   <td>{describe(activity)}</td>
                   <td>{VIA[activity.via] ?? activity.via}</td>
@@ -73,7 +91,7 @@ export function ActivityPage() {
           Ältere laden
         </Button>
       )}
-    </Card>
+    </>
   )
 }
 

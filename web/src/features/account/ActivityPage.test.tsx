@@ -17,7 +17,7 @@ describe('Aktivität', () => {
 
   it('loads older pages until one is not full', async () => {
     const { api } = renderApp('/aktivitaet')
-    const many = Array.from({ length: 70 }, (_, i): Activity => ({ id: 100 - i, at: 1, via: 'session', action: 'move', path: `A/${100 - i}.txt`, to: `A/neu${100 - i}.txt` }))
+    const many = Array.from({ length: 70 }, (_, i): Activity => ({ id: 100 - i, at: 1, user: 'Seya', via: 'session', action: 'move', path: `A/${100 - i}.txt`, to: `A/neu${100 - i}.txt` }))
     // Der Mock antwortet erst nach einem Takt; bis dahin sind die 70 Einträge da.
     api.activity.splice(0, api.activity.length, ...many)
     const table = await screen.findByRole('table')

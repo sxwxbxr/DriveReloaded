@@ -253,6 +253,24 @@ paths:
             application/zip: { schema: { type: string, format: binary } }
         "400": { description: Pfad ist eine Datei, kein Ordner }
         default: { $ref: "#/components/responses/Error" }
+  /files/thumbnail:
+    get:
+      x-status: implemented
+      summary: Vorschaubild einer Bilddatei (JPEG, höchstens `size` Pixel je Seite, nie vergrössert)
+      description: |
+        Für JPEG, PNG, GIF und WebP bis 64 MB; EXIF-Ausrichtung ist schon angewandt. Für alles andere
+        (Ordner, andere Typen, unlesbare oder zu grosse Bilder) 404 `not_found`: der Client zeigt dann sein Symbol.
+        Das Bild wird beim ersten Abruf erzeugt und zwischengespeichert; `ETag` enthält die rev.
+      parameters:
+        - { $ref: "#/components/parameters/Path" }
+        - { name: size, in: query, schema: { type: integer, enum: [256, 1024], default: 256 }, description: "256 für Kacheln, 1024 für die Fotoansicht; andere Werte → 400" }
+        - { name: rev, in: query, schema: { type: string }, description: "Wird ignoriert; Clients hängen die rev an, damit der Browser-Cache nach Änderungen neu lädt" }
+      responses:
+        "200":
+          description: Vorschaubild
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+        default: { $ref: "#/components/responses/Error" }
   /files/move:
     post:
       x-status: implemented
@@ -677,10 +695,11 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [name, expires_at]
+                required: [name, expires_at, existing_account]
                 properties:
-                  name: { type: [string, "null"], description: "Vorschlag für den Nutzernamen" }
+                  name: { type: [string, "null"], description: "Vorschlag für den Nutzernamen; bei `existing_account` der feste Kontoname" }
                   expires_at: { type: integer }
+                  existing_account: { type: boolean, description: "true: Link fügt einem bestehenden Konto einen Passkey hinzu (z. B. nach Umzug auf eine neue Adresse); kein Namensfeld zeigen" }
         default: { $ref: "#/components/responses/Error" }
   /invites/{token}/register/start:
     post:
@@ -689,6 +708,7 @@ paths:
       description: |
         Name: 1 bis 32 Zeichen, Buchstaben, Ziffern, `.`, `_`, `-`, nicht mit `.` beginnend (sonst 400 `invalid_input`).
         Vergeben (ohne Gross/Klein) → 409 `conflict`. Einladung wie bei GET 404/410.
+        Bei `existing_account` wird `name` ignoriert und darf fehlen; der Passkey kommt zum bestehenden Konto.
       security: []
       parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
       requestBody:
@@ -697,9 +717,8 @@ paths:
           application/json:
             schema:
               type: object
-              required: [name]
               properties:
-                name: { type: string }
+                name: { type: string, description: "Pflicht ausser bei `existing_account`" }
       responses:
         "200":
           description: Optionen für `PublicKeyCredential.parseCreationOptionsFromJSON`
@@ -1511,12 +1530,13 @@ components:
         path: { type: string }
     Invite:
       type: object
-      required: [id, is_admin, created_at, expires_at]
+      required: [id, is_admin, existing_account, created_at, expires_at]
       properties:
         id: { type: string }
         name: { type: [string, "null"] }
         quota_bytes: { type: [integer, "null"] }
         is_admin: { type: boolean, description: "Admin-Einladung. Ohne Namen meist die automatische vom ersten Start; sie verfällt, sobald das erste Konto existiert." }
+        existing_account: { type: boolean, description: "Passkey-Einladung für das Konto `name` (nur per CLI `passkey-einladung` auf dem Server)" }
         created_at: { type: integer }
         expires_at: { type: integer }
 

@@ -15,6 +15,7 @@ mod status_view;
 mod token;
 #[cfg(any(windows, target_os = "macos"))]
 mod tray;
+mod update;
 
 use std::error::Error;
 use std::process::ExitCode;
@@ -90,7 +91,13 @@ fn start_agent(
         app.trash_dir(),
         StateDb::open(&app.state_file())?,
         HttpRemote::new(&config.server_url, token.clone())?,
-        SyncOptions::new(&config.device_name),
+        SyncOptions {
+            selected_folders: config
+                .selected_folders
+                .as_ref()
+                .map(|folders| folders.iter().cloned().collect()),
+            ..SyncOptions::new(&config.device_name)
+        },
     );
     #[cfg(windows)]
     let (provider, note) = files_on_demand(app, config, &token, &mut engine)?;

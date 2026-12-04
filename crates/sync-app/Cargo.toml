@@ -5,6 +5,9 @@ edition = "2024"
 description = "Sync-Client für Windows und macOS: Einstellungen, Token, Start des Hintergrunddienstes"
 
 [dependencies]
+# Updates: Signatur prüfen (ring ist schon im Workspace), Base64 aus latest.json.
+base64 = "0.23"
+ring = "0.17"
 drivereloaded-sync-agent = { path = "../sync-agent" }
 drivereloaded-sync-core = { path = "../sync-core" }
 drivereloaded-sync-http = { path = "../sync-http" }
