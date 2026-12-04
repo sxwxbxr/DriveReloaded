@@ -4,7 +4,7 @@ import { useLoad } from '../../shared/lib/useLoad'
 import { IconButton } from '../../shared/ui/IconButton'
 import { EntryIcon } from './EntryIcon'
 import styles from './PreviewOverlay.module.css'
-import { loadText, previewKind } from './preview'
+import { loadText, OFFICE_PREVIEW_BYTES, previewKind, renderWord } from './preview'
 
 interface PreviewOverlayProps {
   entry: DriveEntry
@@ -42,6 +42,7 @@ function Content({ entry, src }: { entry: DriveEntry; src: string }) {
   // Der Browser lädt per Range nur, was er abspielt; kann er das Format nicht, bleibt das Symbol.
   if (kind === 'video') return <video className={styles.image} src={src} controls autoPlay aria-label={entry.name} onError={() => setFailed(true)} />
   if (kind === 'audio') return <audio className={styles.audio} src={src} controls autoPlay aria-label={entry.name} onError={() => setFailed(true)} />
+  if (kind === 'word' && entry.size <= OFFICE_PREVIEW_BYTES) return <WordContent entry={entry} src={src} />
   if (kind === 'pdf') return <iframe className={styles.frame} src={src} title={entry.name} />
   if (kind === 'text') return <TextContent entry={entry} src={src} />
   return <Placeholder entry={entry} />
@@ -64,4 +65,12 @@ function TextContent({ entry, src }: { entry: DriveEntry; src: string }) {
       {text.data}
     </pre>
   )
+}
+
+function WordContent({ entry, src }: { entry: DriveEntry; src: string }) {
+  const [html] = useLoad(() => renderWord(src), src)
+  if (html.status === 'error') return <Placeholder entry={entry} />
+  if (html.status !== 'ready') return <div className={styles.placeholder} aria-busy="true" />
+  // sandbox ohne Rechte: keine Skripte, eigener Ursprung, Links in der Datei bleiben wirkungslos.
+  return <iframe className={styles.frame} sandbox="" srcDoc={html.data} title={entry.name} />
 }
