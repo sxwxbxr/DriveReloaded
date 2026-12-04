@@ -1,6 +1,6 @@
 import { freeName, isValidName, joinPath, parentOf } from '../../shared/lib/paths'
 import type { DriveApi } from '../DriveApi'
-import { ApiError, type DriveEntry, type EntryId, type OutgoingShare, type TokenScope, type TrashedEntry, type UploadProgress } from '../types'
+import { ApiError, type DriveEntry, type EntryId, type FileVersion, type OutgoingShare, type TokenScope, type TrashedEntry, type UploadProgress } from '../types'
 import { ACCOUNT_FIXTURE, driveFixture, libraryFixture, sharedFixture } from './fixtures'
 
 export interface MockOptions {
@@ -34,6 +34,8 @@ export class MockDriveApi implements DriveApi {
     for (const entry of driveFixture(this.now())) this.entries.set(entry.id, entry)
     for (const entry of libraryFixture(this.now())) this.entries.set(entry.id, entry)
     for (const entry of sharedFixture(this.now())) this.entries.set(entry.id, entry)
+    const notes = this.findByPath('Notizen.txt')
+    if (notes) this.versions.set(notes.id, [{ id: this.nextVersionId++, size: 3 * 1024, createdAt: notes.modified - 3600, label: null }])
   }
 
   listFolder(path: string) {
@@ -209,11 +211,56 @@ export class MockDriveApi implements DriveApi {
       // Wie der Server: nur mit passender rev überschreiben, die alte Fassung wird zur Version.
       if (ifMatch === undefined) throw new ApiError('conflict', 'Datei existiert')
       if (ifMatch !== existing.rev) throw new ApiError('precondition_failed', 'Datei wurde geändert')
+      this.keepVersion(existing)
       const replaced = { ...existing, size: file.size, modified: this.now(), rev: this.newRev(), mime: file.type || existing.mime }
       this.entries.set(existing.id, replaced)
       return replaced
     }
     return this.insert(parentPath, file.name, { isDir: false, size: file.size, mime: file.type || undefined })
+  }
+
+  /** Frühere Fassungen je Eintrag, neueste zuerst. */
+  private readonly versions = new Map<EntryId, FileVersion[]>()
+  private nextVersionId = 1
+
+  private keepVersion(entry: DriveEntry) {
+    const version = { id: this.nextVersionId++, size: entry.size, createdAt: entry.modified, label: null }
+    this.versions.set(entry.id, [version, ...(this.versions.get(entry.id) ?? [])])
+  }
+
+  private findVersion(id: number): { entryId: EntryId; version: FileVersion } {
+    for (const [entryId, list] of this.versions) {
+      const version = list.find((v) => v.id === id)
+      if (version) return { entryId, version }
+    }
+    throw new ApiError('not_found', 'Version fehlt')
+  }
+
+  listVersions(entry: DriveEntry) {
+    return this.respond(() => [...(this.versions.get(this.current(entry).id) ?? [])])
+  }
+
+  /** Wie der Server: leer entfernt den Namen, höchstens 200 Zeichen. */
+  labelVersion(id: number, label: string) {
+    return this.respond(() => {
+      if ([...label].length > 200) throw new ApiError('invalid_input', 'Name zu lang')
+      const { version } = this.findVersion(id)
+      version.label = label || null
+      return { ...version }
+    })
+  }
+
+  restoreVersion(id: number) {
+    return this.respond(() => {
+      const { entryId, version } = this.findVersion(id)
+      const entry = this.entries.get(entryId)
+      if (!entry) throw new ApiError('not_found', 'Datei fehlt')
+      this.versions.set(entryId, (this.versions.get(entryId) ?? []).filter((v) => v.id !== id))
+      this.keepVersion(entry)
+      const restored = { ...entry, size: version.size, modified: this.now(), rev: this.newRev() }
+      this.entries.set(entryId, restored)
+      return restored
+    })
   }
 
   /** Liefert einen echten, herunterladbaren Platzhalter-Inhalt, damit „Herunterladen“ eine Datei erzeugt. */

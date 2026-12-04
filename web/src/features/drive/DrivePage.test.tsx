@@ -35,8 +35,29 @@ describe('Nutzerseite', () => {
       'Teilen',
       'Umbenennen',
       'Verschieben',
+      'Versionen',
       'In den Papierkorb',
     ])
+  })
+
+  it('names and restores an earlier version', async () => {
+    renderApp()
+    fireEvent.contextMenu(await rowOf('Notizen.txt'), { clientX: 10, clientY: 10 })
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Versionen' }))
+    const dialog = screen.getByRole('dialog', { name: 'Versionen von „Notizen.txt“' })
+    const name = await within(dialog).findByRole('textbox', { name: /^Name der Version vom / })
+    await userEvent.type(name, ' Entwurf {Enter}')
+    expect(await within(dialog).findByDisplayValue('Entwurf')).toBeInTheDocument()
+    expect(within(dialog).getByText(/, 3 KB$/)).toBeInTheDocument()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Wiederherstellen' }))
+    expect(await screen.findByText('Version wiederhergestellt')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    fireEvent.contextMenu(await rowOf('Notizen.txt'), { clientX: 10, clientY: 10 })
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Versionen' }))
+    // Die bisherige Fassung (4 KB) ist jetzt selbst Version, die wiederhergestellte nicht mehr.
+    expect(await screen.findByText('4 KB')).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('Entwurf')).not.toBeInTheDocument()
   })
 
   it('keeps favorites in their own list and removes them there', async () => {
