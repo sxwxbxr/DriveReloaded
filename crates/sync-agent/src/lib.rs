@@ -37,7 +37,7 @@ pub enum Status {
     /// Alles abgeglichen; enthält, was der letzte Abgleich getan hat.
     UpToDate(SyncReport),
     /// Abgeglichen bis auf einzelne Dateien in `report.failed` (der nächste
-    /// Abgleich versucht sie erneut) oder `report.too_large`.
+    /// Abgleich versucht sie erneut), `report.too_large` oder `report.case_conflicts`.
     Incomplete(SyncReport),
     Paused,
     /// Server nicht erreichbar, nächster Versuch nach `retry_in`.
@@ -192,6 +192,7 @@ impl<R: Remote, F: FnMut(Status)> Agent<R, F> {
                     Some(mass) => Status::NeedsConfirmation(mass),
                     None if !report.failed.is_empty()
                         || !report.too_large.is_empty()
+                        || !report.case_conflicts.is_empty()
                         || report.storage_full =>
                     {
                         Status::Incomplete(report)

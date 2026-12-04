@@ -1,6 +1,8 @@
 mod admin;
+mod archive;
 mod auth;
 mod drive;
+mod favorites;
 mod history;
 mod oauth;
 mod passkey;
@@ -22,7 +24,7 @@ use axum::http::request::Parts;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, get, post};
+use axum::routing::{any, get, patch, post};
 use axum::{Extension, Json, Router};
 use futures_util::TryStreamExt;
 use serde::Deserialize;
@@ -54,6 +56,7 @@ struct AppState {
     started: Instant,
     /// Grösste Datei für PUT /files in Bytes (`DR_MAX_UPLOAD`); steht in GET /me, damit Clients vorab warnen.
     max_upload: u64,
+    favorites: drivereloaded_core::favorites::Favorites,
     /// Laufende Prüfsummen der Uploads in Stücken
     uploads: uploads::Hashers,
     activity: activity::Log,
@@ -79,6 +82,7 @@ impl AppState {
         }
         Ok(Self {
             accounts: Accounts::open(&data_dir)?,
+            favorites: drivereloaded_core::favorites::Favorites::open(&data_dir)?,
             activity: activity::Log::open(&data_dir)?,
             data_dir,
             stores: Mutex::default(),
@@ -234,6 +238,7 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/api/trash", get(list_trash))
         .route("/api/trash/{id}/restore", post(restore))
         .route("/api/versions", get(versions))
+        .route("/api/versions/{id}", patch(update_version))
         .route("/api/versions/{id}/restore", post(restore_version))
         .route("/api/search", get(search))
         .route("/api/sync/changes", get(sync_changes))
@@ -243,6 +248,8 @@ fn router(state: Arc<AppState>) -> Router {
         .merge(admin::routes())
         .merge(oauth::protected_routes())
         .merge(sharing::routes())
+        .merge(favorites::routes())
+        .merge(archive::routes())
         .merge(uploads::routes())
         .merge(history::routes())
         // Alles oberhalb braucht eine Anmeldung, alles darunter nicht.
@@ -514,6 +521,8 @@ async fn move_entry(
         .store
         .rename(&from.rel, &to.rel, b.if_match.as_deref())?;
     let e = to.entry(e);
+    // shortcut: nur die Favoriten dessen, der verschiebt; andere (Geteiltes, Samba) finden den alten Pfad nicht mehr
+    drive.favorite_moved(&b.from, &e.path)?;
     drive.record("move", &b.from, Some(&e.path));
     Ok(Json(e))
 }
@@ -605,6 +614,24 @@ async fn restore_version(
     let e = store.restore_version(id)?;
     drive.record("restore_version", &e.path, None);
     Ok(Json(e))
+}
+
+#[derive(Deserialize)]
+struct VersionPatch {
+    label: Option<String>,
+    keep: Option<bool>,
+}
+
+async fn update_version(
+    UserStore(store): UserStore,
+    Path(id): Path<i64>,
+    Json(b): Json<VersionPatch>,
+) -> ApiResult<Json<store::Version>> {
+    Ok(Json(store.update_version(
+        id,
+        b.label.as_deref(),
+        b.keep,
+    )?))
 }
 
 async fn file_meta(drive: Drive, Query(q): Query<PathQuery>) -> ApiResult<Json<fs::Entry>> {
@@ -813,6 +840,62 @@ mod tests {
         let res = put(Body::from_stream(chunks), None).await.unwrap();
         assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
         assert_eq!(store.entry("gross.bin").unwrap().size, 16);
+    }
+
+    #[tokio::test]
+    async fn display_name_is_set_trimmed_and_cleared() {
+        use axum::body::Body;
+        use axum::http::Request;
+
+        let s = state("anzeigename");
+        let (cookie, _) = login(&s, "seya");
+        let patch = |name: &str| {
+            Request::patch("/api/me")
+                .header("cookie", &cookie)
+                .header("content-type", "application/json")
+                .body(Body::from(json!({ "display_name": name }).to_string()))
+                .unwrap()
+        };
+        let (st, me) = call(&s, patch("  Seya Weber ")).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(me["display_name"], "Seya Weber");
+        assert_eq!(me["name"], "seya");
+        let get = Request::get("/api/me")
+            .header("cookie", &cookie)
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(call(&s, get).await.1["display_name"], "Seya Weber");
+        assert_eq!(
+            call(&s, patch(&"x".repeat(61))).await.0,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(call(&s, patch("")).await.1["display_name"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn version_gets_a_name_and_is_kept_only_in_own_store() {
+        use axum::body::Body;
+        use axum::http::Request;
+
+        let s = state("version-name");
+        let (cookie, store) = login(&s, "seya");
+        let (other, _) = login(&s, "gast");
+        let alt = store.write("a.txt", b"1", None).unwrap();
+        store.write("a.txt", b"2", Some(&alt.rev)).unwrap();
+        let id = store.versions("a.txt").unwrap()[0].id;
+        let patch = |cookie: &str| {
+            Request::patch(format!("/api/versions/{id}"))
+                .header("cookie", cookie)
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"label":"Abgabe","keep":true}"#))
+                .unwrap()
+        };
+        let (st, v) = call(&s, patch(&cookie)).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!((&v["label"], &v["keep"]), (&json!("Abgabe"), &json!(true)));
+        // fremde Version: gibt es für den anderen nicht
+        let (st, _) = call(&s, patch(&other)).await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

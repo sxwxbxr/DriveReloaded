@@ -65,8 +65,11 @@ describe('HttpDriveApi', () => {
   })
 
   it('maps /me', async () => {
-    respond(200, { id: 'u1', name: 'Seya', is_admin: true, used_bytes: 5, quota_bytes: null })
-    expect(await api.me()).toEqual({ name: 'Seya', isAdmin: true, usedBytes: 5, quotaBytes: null })
+    respond(200, { id: 'u1', name: 'seya', display_name: 'Seya W.', is_admin: true, used_bytes: 5, quota_bytes: null })
+    expect(await api.me()).toEqual({ name: 'seya', displayName: 'Seya W.', isAdmin: true, usedBytes: 5, quotaBytes: null })
+    const fetchMock = respond(200, { id: 'u1', name: 'seya', display_name: null, is_admin: true, used_bytes: 5, quota_bytes: null })
+    expect((await api.setDisplayName('')).displayName).toBeNull()
+    expect(fetchMock.mock.calls[0]![1]).toMatchObject({ method: 'PATCH', body: JSON.stringify({ display_name: '' }) })
   })
 
   it('uploads with progress and accepts the 204 of today', async () => {
@@ -97,6 +100,12 @@ describe('HttpDriveApi', () => {
     expect(FakeXhr.last.url).toBe('/api/files?path=Belege%2FScan.pdf')
     expect(progress).toHaveBeenCalledWith({ loadedBytes: 2, totalBytes: 4 })
     expect(entry).toMatchObject({ path: 'Belege/Scan.pdf', size: 4, mime: 'application/pdf' })
+  })
+
+  it('downloads folders as ZIP', () => {
+    const folder = { id: 'f', name: 'Belege', path: 'A/Belege', isDir: true, size: 0, modified: 0 }
+    expect(api.contentUrl(folder)).toBe('/api/files/zip?path=A%2FBelege')
+    expect(api.contentUrl({ ...folder, name: 'x.pdf', path: 'x.pdf', isDir: false })).toBe('/api/files/content?path=x.pdf')
   })
 
   it('rejects instead of hanging on an unreadable upload answer', async () => {

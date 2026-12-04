@@ -58,6 +58,12 @@ impl SyncPath {
         top.starts_with('@') || top.starts_with('~')
     }
 
+    /// Ein Teil des Pfads wird lokal nie eingelesen (Sperr- und
+    /// Systemdateien). Abgeglichen würde er sonst als lokal gelöscht.
+    pub fn is_ignored(&self) -> bool {
+        self.0.split('/').any(crate::ignore::is_ignored)
+    }
+
     /// Letzter Teil des Pfads, also der Datei- oder Ordnername.
     pub fn file_name(&self) -> &str {
         self.0.rsplit('/').next().unwrap_or(&self.0)

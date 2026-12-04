@@ -37,6 +37,11 @@ export const SECTIONS: readonly Section[] = [
     capabilities: { browse: false, edit: true, restore: false },
   },
   {
+    id: 'favorites', title: 'Favoriten', icon: 'star', route: ROUTES.favorites,
+    load: (api) => api.listFavorites(),
+    capabilities: { browse: true, edit: true, restore: false },
+  },
+  {
     id: 'vault', title: 'Tresor', icon: 'vault', route: ROUTES.vault,
     load: (api) => api.listVault(), capabilities: OPEN_ONLY,
   },

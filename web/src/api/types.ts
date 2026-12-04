@@ -62,7 +62,10 @@ export interface OutgoingShare {
 }
 
 export interface Account {
+  /** Anmeldename, unveränderlich. */
   name: string
+  /** Frei gewählt; angezeigt statt `name`, wenn gesetzt. */
+  displayName: string | null
   isAdmin: boolean
   usedBytes: number
   /** `null`: kein Kontingent gesetzt. */
