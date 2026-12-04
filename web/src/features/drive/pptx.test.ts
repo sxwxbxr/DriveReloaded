@@ -23,7 +23,7 @@ async function deck() {
       `<p:pic><p:blipFill><a:blip r:embed="rId4"/></p:blipFill><p:spPr>${xfrm(0, 0, 1, 1)}</p:spPr></p:pic>` +
       `</p:spTree></p:cSld></p:sld>`,
   )
-  zip.file('ppt/slides/_rels/slide1.xml.rels', rels([['rId1', 'slideLayout', '../slideLayouts/layout1.xml'], ['rId3', 'image', '../media/a.png'], ['rId4', 'image', '../media/b.emf']]))
+  zip.file('ppt/slides/_rels/slide1.xml.rels', rels([['rId1', 'slideLayout', '../slideLayouts/layout1.xml'], ['rId3', 'image', '../media/Küche 1.png'], ['rId4', 'image', '../media/b.emf']]))
   zip.file('ppt/slideLayouts/layout1.xml', `<p:sldLayout ${NS}><p:cSld><p:spTree>${shape('<p:ph type="title"/>', xfrm(0, 0, 1000, 100))}</p:spTree></p:cSld></p:sldLayout>`)
   zip.file('ppt/slideLayouts/_rels/layout1.xml.rels', rels([['rId1', 'slideMaster', '../slideMasters/master1.xml']]))
   zip.file(
@@ -32,7 +32,7 @@ async function deck() {
       '<p:titleStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="4400"/></a:lvl1pPr></p:titleStyle>' +
       '<p:otherStyle><a:lvl1pPr><a:defRPr sz="2400"/></a:lvl1pPr></p:otherStyle></p:txStyles></p:sldMaster>',
   )
-  zip.file('ppt/media/a.png', 'PNG')
+  zip.file('ppt/media/Küche 1.png', 'PNG')
   zip.file('ppt/media/b.emf', 'EMF')
   return readDeck(await zip.generateAsync({ type: 'arraybuffer' }))
 }
