@@ -16,11 +16,17 @@ export interface DriveApi {
   listTrash(): Promise<TrashedEntry[]>
   /** GET /me */
   me(): Promise<Account>
+  /** PATCH /me; leer entfernt den Anzeigenamen */
+  setDisplayName(displayName: string): Promise<Account>
 
   /** GET /libraries, je Bibliothek ein Ordner mit Pfad `@<Name>` */
   listLibraries(): Promise<DriveEntry[]>
   /** GET /shared, Pfade im Namensraum `~<Besitzer>/<Name>` */
   listShared(): Promise<DriveEntry[]>
+  /** GET /favorites, zuletzt hinzugefügte zuerst */
+  listFavorites(): Promise<DriveEntry[]>
+  /** PUT bzw. DELETE /favorites; beides ist auch doppelt kein Fehler */
+  setFavorite(entry: DriveEntry, on: boolean): Promise<void>
   /** GET /vaults, je Tresor ein Ordner */
   listVault(): Promise<DriveEntry[]>
 

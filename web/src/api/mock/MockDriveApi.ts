@@ -75,7 +75,19 @@ export class MockDriveApi implements DriveApi {
   me() {
     return this.respond(() => {
       if (!this.signedIn) throw new ApiError('unauthorized', 'Nicht angemeldet')
-      return { ...ACCOUNT_FIXTURE }
+      return { ...ACCOUNT_FIXTURE, displayName: this.displayName }
+    })
+  }
+
+  private displayName: string | null = null
+
+  /** Wie der Server: getrimmt, leer entfernt, höchstens 60 Zeichen. */
+  setDisplayName(displayName: string) {
+    return this.respond(() => {
+      const trimmed = displayName.trim()
+      if ([...trimmed].length > 60) throw new ApiError('invalid_input', 'Anzeigename ungültig')
+      this.displayName = trimmed || null
+      return { ...ACCOUNT_FIXTURE, displayName: this.displayName }
     })
   }
 
@@ -86,6 +98,23 @@ export class MockDriveApi implements DriveApi {
   /** Mit mir Geteiltes liegt wie im Vertrag unter `~<Besitzer>/<Name>`. */
   listShared() {
     return this.respond(() => sortForDisplay([...this.entries.values()].filter((e) => /^~[^/]+\/[^/]+$/.test(e.path))))
+  }
+
+  /** Ids in Reihenfolge des Hinzufügens; Gelöschtes fehlt in der Liste, bleibt aber gemerkt. */
+  private readonly favorites = new Set<EntryId>()
+
+  listFavorites() {
+    return this.respond(() => [...this.favorites].reverse().flatMap((id) => this.entries.get(id) ?? []))
+  }
+
+  setFavorite(entry: DriveEntry, on: boolean) {
+    return this.respond(() => {
+      if (!on) return void this.favorites.delete(entry.id)
+      // Wirft not_found wie der Server; erneutes Hinzufügen rückt nach vorn.
+      const id = this.current(entry).id
+      this.favorites.delete(id)
+      this.favorites.add(id)
+    })
   }
 
   listVault() {

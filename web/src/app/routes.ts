@@ -4,6 +4,7 @@ export const ROUTES = {
   libraries: '/bibliotheken',
   shared: '/geteilt',
   recent: '/zuletzt',
+  favorites: '/favoriten',
   vault: '/tresor',
   trash: '/papierkorb',
 } as const

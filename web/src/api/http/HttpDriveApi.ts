@@ -37,12 +37,24 @@ export class HttpDriveApi implements DriveApi {
     return toAccount(await requestJson<WireMe>('GET', apiUrl('/me')))
   }
 
+  async setDisplayName(displayName: string) {
+    return toAccount(await requestJson<WireMe>('PATCH', apiUrl('/me'), { display_name: displayName }))
+  }
+
   async listLibraries() {
     return (await requestJson<WireArea[]>('GET', apiUrl('/libraries'))).map(toArea)
   }
 
   async listShared() {
     return withPathOnly(await requestJson<WireSharedEntry[]>('GET', apiUrl('/shared')))
+  }
+
+  async listFavorites() {
+    return withPathOnly(await requestJson<WireEntry[]>('GET', apiUrl('/favorites')))
+  }
+
+  async setFavorite(entry: DriveEntry, on: boolean) {
+    await requestJson(on ? 'PUT' : 'DELETE', apiUrl('/favorites', { path: entry.path }))
   }
 
   async listVault() {
@@ -142,7 +154,7 @@ export class HttpDriveApi implements DriveApi {
 }
 
 export function toAccount(me: WireMe): Account {
-  return { name: me.name, isAdmin: me.is_admin, usedBytes: me.used_bytes, quotaBytes: me.quota_bytes ?? null, maxUploadBytes: me.max_upload_bytes }
+  return { name: me.name, displayName: me.display_name ?? null, isAdmin: me.is_admin, usedBytes: me.used_bytes, quotaBytes: me.quota_bytes ?? null, maxUploadBytes: me.max_upload_bytes }
 }
 
 /** Ältere Server liefern `id` und `path` noch nicht; dann dient der Pfad als id. */

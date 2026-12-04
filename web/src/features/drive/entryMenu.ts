@@ -11,6 +11,7 @@ export interface EntryCommands {
   trash: (entry: DriveEntry) => void
   restore: (entry: DriveEntry) => void
   versions: (entry: DriveEntry) => void
+  favorite: (entry: DriveEntry, on: boolean) => void
 }
 
 /** Menüeinträge für einen Eintrag, abhängig davon, was der Bereich erlaubt. */
@@ -21,6 +22,8 @@ export function entryMenu(section: Section, entry: DriveEntry, commands: EntryCo
   const items: MenuItem[] = []
   if (entry.isDir && browse) items.push({ label: 'Öffnen', icon: 'folder', onSelect: () => commands.open(entry) })
   items.push({ label: 'Herunterladen', icon: 'download', onSelect: () => commands.download(entry) })
+  const favorites = section.id === 'favorites'
+  items.push({ label: favorites ? 'Aus Favoriten entfernen' : 'Zu Favoriten', icon: 'star', onSelect: () => commands.favorite(entry, !favorites) })
   if (edit && isOwn(entry)) items.push({ label: 'Teilen', icon: 'shared', onSelect: () => commands.share(entry) })
   if (edit) {
     items.push({ label: 'Umbenennen', icon: 'edit', onSelect: () => commands.rename(entry) })
