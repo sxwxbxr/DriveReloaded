@@ -7,11 +7,11 @@ import styles from './FileList.module.css'
 
 interface FileListProps extends EntryHandlers {
   entries: DriveEntry[]
-  selectedId: EntryId | null
+  selectedIds: ReadonlySet<EntryId>
   hasActions: boolean
 }
 
-export function FileList({ entries, selectedId, hasActions, ...handlers }: FileListProps) {
+export function FileList({ entries, selectedIds, hasActions, ...handlers }: FileListProps) {
   return (
     <div className={styles.scroller}>
       <table className={styles.table} aria-label="Dateien">
@@ -29,7 +29,7 @@ export function FileList({ entries, selectedId, hasActions, ...handlers }: FileL
           {entries.map((entry) => (
             <tr
               key={entry.id}
-              aria-selected={entry.id === selectedId}
+              aria-selected={selectedIds.has(entry.id)}
               className={styles.row}
               onContextMenu={(event) => {
                 event.preventDefault()
@@ -40,7 +40,7 @@ export function FileList({ entries, selectedId, hasActions, ...handlers }: FileL
                 <button
                   type="button"
                   className={styles.name}
-                  onClick={() => entryClick(entry, handlers)}
+                  onClick={(event) => entryClick(event, entry, handlers)}
                   onDoubleClick={() => handlers.onOpen(entry)}
                   onKeyDown={(event) => entryKeyDown(event, entry, handlers)}
                 >
