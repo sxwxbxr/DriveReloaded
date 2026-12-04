@@ -528,6 +528,8 @@ export interface paths {
                     path?: components["parameters"]["Path"];
                     /** @description 256 für Kacheln, 1024 für die Fotoansicht; andere Werte → 400 */
                     size?: 256 | 1024;
+                    /** @description Wird ignoriert; Clients hängen die rev an, damit der Browser-Cache nach Änderungen neu lädt */
+                    rev?: string;
                 };
                 header?: never;
                 path?: never;

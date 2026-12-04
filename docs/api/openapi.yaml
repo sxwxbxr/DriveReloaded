@@ -246,6 +246,7 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/Path" }
         - { name: size, in: query, schema: { type: integer, enum: [256, 1024], default: 256 }, description: "256 für Kacheln, 1024 für die Fotoansicht; andere Werte → 400" }
+        - { name: rev, in: query, schema: { type: string }, description: "Wird ignoriert; Clients hängen die rev an, damit der Browser-Cache nach Änderungen neu lädt" }
       responses:
         "200":
           description: Vorschaubild
