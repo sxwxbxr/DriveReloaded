@@ -1723,7 +1723,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Hüllen des Tresor-Schlüssels, eine je Entsperrweg */
+        /**
+         * Hüllen des Tresor-Schlüssels, eine je Entsperrweg
+         * @description Mit jeder Sitzung und jedem Gerät-Token lesbar, ohne frische Anmeldung (nötig zum Entsperren).
+         */
         get: {
             parameters: {
                 query?: never;

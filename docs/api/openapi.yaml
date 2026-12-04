@@ -723,6 +723,7 @@ paths:
     get:
       x-status: planned
       summary: Hüllen des Tresor-Schlüssels, eine je Entsperrweg
+      description: Mit jeder Sitzung und jedem Gerät-Token lesbar, ohne frische Anmeldung (nötig zum Entsperren).
       responses:
         "200":
           description: Hüllen, älteste zuerst
