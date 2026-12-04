@@ -7,7 +7,8 @@
 3. Speicherort wählen: dauerhaft eingebundene Platten (ext4, xfs, btrfs) oder eine **leere** Platte. Auf bestehenden Platten entsteht nur der Ordner `drivereloaded` (Dienstnutzer, 0700). Formatiert wird nur eine Platte ohne Partitionen und ohne jede Signatur, und nur nach Abtippen ihres Namens; sie wird per UUID in `/etc/fstab` unter `/srv/drivereloaded-platte` eingebunden.
 4. Dienst aus `deploy/drivereloaded.service`, nur Datenpfad und `RequiresMountsFor` angepasst
 5. HTTPS im Heimnetz unter `https://<rechnername>.local` über Caddy mit eigener Zertifizierungsstelle. Das Wurzelzertifikat liegt unter `http://<rechnername>.local/zertifikat`; jedes Gerät muss ihm einmal vertrauen, sonst gehen keine Passkeys.
-6. Erster Admin-Link (24 h, einmal)
+6. Extras, einzeln abwählbar: KI-Zugang (MCP, `drivereloaded-mcp` unter `/mcp`) und Plattenüberwachung (SMART, nur wenn `smartctl` die Platte unter dem Datenordner lesen kann). Ohne Menü steuern `DR_MCP=0` und `DR_SMART=0`.
+7. Erster Admin-Link (24 h, einmal)
 
 Nochmal ausführen ist sicher: Die Einstellungen stehen in `/etc/drivereloaded/install.conf`, vor dem Austausch der Programme wird `accounts.db` gesichert (die letzten 2 bleiben).
 
