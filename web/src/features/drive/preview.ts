@@ -1,10 +1,13 @@
+import type { Deck } from './pptx'
+
 /** Mehr Text zeigt die Vorschau nicht, der Rest steht im Download. */
 export const TEXT_PREVIEW_BYTES = 256 * 1024
 
-type Kind = 'image' | 'video' | 'audio' | 'pdf' | 'text' | 'word' | 'excel' | 'none'
+type Kind = 'image' | 'video' | 'audio' | 'pdf' | 'text' | 'word' | 'excel' | 'powerpoint' | 'none'
 
 const WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 const EXCEL = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+const POWERPOINT = 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
 
 /** Grössere Office-Dateien würden den Tab lange blockieren; dafür gibt es den Download. */
 export const OFFICE_PREVIEW_BYTES = 30 * 1024 * 1024
@@ -18,6 +21,7 @@ export function previewKind(mime: string | undefined): Kind {
   if (mime.startsWith('text/') || mime === 'application/json') return 'text'
   if (mime === WORD) return 'word'
   if (mime === EXCEL) return 'excel'
+  if (mime === POWERPOINT) return 'powerpoint'
   return 'none'
 }
 
@@ -52,6 +56,12 @@ export interface Sheet {
 export async function loadSheets(src: string): Promise<Sheet[]> {
   const [{ default: readXlsxFile }, blob] = await Promise.all([import('read-excel-file/browser'), loadBlob(src)])
   return (await readXlsxFile(blob)).map(({ sheet, data }) => ({ name: sheet, rows: data }))
+}
+
+/** Folien als Text und Bilder; der Leser kommt erst beim Öffnen mit. */
+export async function loadDeck(src: string): Promise<Deck> {
+  const [{ readDeck }, blob] = await Promise.all([import('./pptx'), loadBlob(src)])
+  return readDeck(blob)
 }
 
 async function loadBlob(src: string): Promise<Blob> {
