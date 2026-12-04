@@ -1,5 +1,6 @@
 mod admin;
 mod auth;
+mod client_updates;
 mod drive;
 mod history;
 mod oauth;
@@ -243,6 +244,7 @@ fn router(state: Arc<AppState>) -> Router {
         .merge(admin::routes())
         .merge(oauth::protected_routes())
         .merge(sharing::routes())
+        .merge(client_updates::routes())
         .merge(uploads::routes())
         .merge(history::routes())
         // Alles oberhalb braucht eine Anmeldung, alles darunter nicht.

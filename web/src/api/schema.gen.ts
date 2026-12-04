@@ -835,6 +835,104 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/client/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Neueste Version des Sync-Clients für eine Plattform
+         * @description Jedes gültige Token (auch `device`) und jede Sitzung. Der Server reicht nur
+         *     `client-releases/<platform>/latest.json` im Datenordner weiter
+         *     (`{version, size, sha256, signature, file}`, die Datei `file` daneben).
+         *     `signature` ist Ed25519 über die Datei (base64); prüfen muss der Client, ebenso `sha256` (hex).
+         */
+        get: {
+            parameters: {
+                query: {
+                    platform: "windows-x86_64" | "macos-aarch64" | "macos-x86_64";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Release */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ClientRelease"];
+                    };
+                };
+                /** @description not_found: für diese Plattform liegt kein Release */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/client/download/{file}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Installer herunterladen (url aus /client/latest), mit Range */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    file: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Datei */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/octet-stream": string;
+                    };
+                };
+                /** @description Teilinhalt (Range) */
+                206: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sync/changes": {
         parameters: {
             query?: never;
@@ -2676,6 +2774,16 @@ export interface components {
             path: string;
             is_dir: boolean;
             deleted_at: number;
+        };
+        ClientRelease: {
+            version: string;
+            size: number;
+            /** @description hex */
+            sha256: string;
+            /** @description Ed25519 über die Datei, base64 */
+            signature: string;
+            /** @description Relativ, z. B. /api/client/download/DriveReloaded-1.2.0.msi; gleiche Anmeldung */
+            url: string;
         };
         Version: {
             id: number;
