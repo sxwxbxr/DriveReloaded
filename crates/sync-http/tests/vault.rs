@@ -24,6 +24,8 @@ struct Fake {
     blobs: BTreeMap<String, Vec<u8>>,
     uploads: BTreeMap<String, (String, u64, Vec<u8>)>,
     directory_puts: u32,
+    /// Speichert das nächste Verzeichnis, antwortet aber mit 502 (Antwort verloren).
+    lose_next_put_response: bool,
 }
 
 type Shared = Arc<Mutex<Fake>>;
@@ -74,6 +76,9 @@ async fn directory_put(
     let rev = fake.directory.as_ref().map_or(1, |(_, rev)| rev + 1);
     fake.directory = Some((body.to_vec(), rev));
     fake.directory_puts += 1;
+    if std::mem::take(&mut fake.lose_next_put_response) {
+        return error(StatusCode::BAD_GATEWAY, "http_502");
+    }
     axum::Json(vault_json(&fake)).into_response()
 }
 
@@ -318,6 +323,20 @@ fn replacing_a_file_needs_the_current_blob_and_drops_the_old_one() {
     assert_eq!(download(&laptop, "a.txt").unwrap(), b"zwei");
     let fake = setup.fake.lock().unwrap();
     assert_eq!(fake.blobs.keys().collect::<Vec<_>>(), [&second.0]);
+}
+
+#[test]
+fn lost_directory_response_keeps_the_new_blob() {
+    let setup = setup();
+    let laptop = setup.device();
+    let first = upload(&laptop, "a.txt", b"eins", None);
+    setup.fake.lock().unwrap().lose_next_put_response = true;
+
+    let result = laptop.upload(&path("a.txt"), &mut &b"zwei"[..], 4, Some(&first));
+    assert!(matches!(result, Err(RemoteError::Unavailable(_))));
+
+    // Der Server hat das Verzeichnis gespeichert; es muss auf einen vorhandenen Blob zeigen.
+    assert_eq!(download(&setup.device(), "a.txt").unwrap(), b"zwei");
 }
 
 #[test]
