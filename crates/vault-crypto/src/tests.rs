@@ -39,6 +39,38 @@ fn passphrase_derivation_depends_on_passphrase_and_salt() {
 }
 
 #[test]
+fn passphrase_is_normalized_to_nfc() {
+    let salt = [3; SALT_LEN];
+    let nfc = kek_from_passphrase("B\u{e4}r", &salt).unwrap();
+    let nfd = kek_from_passphrase("Ba\u{308}r", &salt).unwrap();
+    assert_eq!(nfc.as_bytes(), nfd.as_bytes());
+}
+
+#[test]
+fn vault_and_file_keys_are_not_interchangeable() {
+    let vault = Key::random().unwrap();
+    let sealed = encrypt_file(&vault, b"x").unwrap();
+    // Der eingepackte Dateischlüssel im Kopf lässt sich nicht als Tresorschlüssel auspacken.
+    assert_eq!(
+        unwrap(&vault, &sealed[1..1 + WRAPPED_LEN]).unwrap_err(),
+        Error::Decrypt
+    );
+}
+
+#[test]
+fn decryptor_rejects_chunks_after_the_last() {
+    let vault = Key::random().unwrap();
+    let sealed = encrypt_file(&vault, b"hallo").unwrap();
+    let (header, body) = sealed.split_at(HEADER_LEN);
+    let mut decryptor = FileDecryptor::new(&vault, header).unwrap();
+    assert_eq!(decryptor.decrypt_chunk(body, true).unwrap(), b"hallo");
+    assert_eq!(
+        decryptor.decrypt_chunk(body, true).unwrap_err(),
+        Error::Decrypt
+    );
+}
+
+#[test]
 fn passphrase_uses_the_agreed_argon2id_cost() {
     assert_eq!((ARGON2_MIB, ARGON2_PASSES), (64, 3));
 }

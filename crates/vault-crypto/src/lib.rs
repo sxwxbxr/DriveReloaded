@@ -13,6 +13,7 @@ use aes_gcm::aead::{Aead, KeyInit, Payload};
 type Nonce = aes_gcm::aead::Nonce<Aes256Gcm>;
 use hkdf::Hkdf;
 use sha2::Sha256;
+use unicode_normalization::UnicodeNormalization;
 use zeroize::Zeroize;
 
 pub const KEY_LEN: usize = 32;
@@ -88,8 +89,13 @@ pub fn random_salt() -> Result<[u8; SALT_LEN]> {
 }
 
 /// Schlüssel zum Einpacken aus der Passphrase. Langsam gewollt (Argon2id, 64 MiB).
+/// Vorher NFC: dasselbe „ä“ kommt je nach Gerät als ein oder zwei Zeichen und gäbe sonst einen
+/// anderen Schlüssel.
 pub fn kek_from_passphrase(passphrase: &str, salt: &[u8; SALT_LEN]) -> Result<Key> {
-    argon2id(passphrase, salt, ARGON2_MIB * 1024, ARGON2_PASSES)
+    let mut normalized: String = passphrase.nfc().collect();
+    let key = argon2id(&normalized, salt, ARGON2_MIB * 1024, ARGON2_PASSES);
+    normalized.zeroize();
+    key
 }
 
 fn argon2id(passphrase: &str, salt: &[u8], kib: u32, passes: u32) -> Result<Key> {
@@ -147,16 +153,28 @@ fn hkdf(input: &[u8], purpose: &str) -> Key {
     key
 }
 
-/// Packt `key` mit `kek` ein: Nonce ‖ Chiffrat ‖ Tag, [`WRAPPED_LEN`] Byte.
-pub fn wrap(kek: &Key, key: &Key) -> Result<Vec<u8>> {
-    seal(&kek.cipher(), key.as_bytes(), b"drivereloaded schluessel")
+/// Zweck des eingepackten Schlüssels in der AAD, damit Tresor- und Dateischlüssel nie verwechselt werden.
+const AAD_VAULT_KEY: &[u8] = b"drivereloaded tresorschluessel";
+const AAD_FILE_KEY: &[u8] = b"drivereloaded dateischluessel";
+
+/// Packt den Tresorschlüssel mit `kek` ein: Nonce ‖ Chiffrat ‖ Tag, [`WRAPPED_LEN`] Byte.
+pub fn wrap(kek: &Key, vault: &Key) -> Result<Vec<u8>> {
+    wrap_for(kek, vault, AAD_VAULT_KEY)
 }
 
 pub fn unwrap(kek: &Key, wrapped: &[u8]) -> Result<Key> {
+    unwrap_for(kek, wrapped, AAD_VAULT_KEY)
+}
+
+fn wrap_for(kek: &Key, key: &Key, aad: &[u8]) -> Result<Vec<u8>> {
+    seal(&kek.cipher(), key.as_bytes(), aad)
+}
+
+fn unwrap_for(kek: &Key, wrapped: &[u8], aad: &[u8]) -> Result<Key> {
     if wrapped.len() != WRAPPED_LEN {
         return Err(Error::InvalidInput);
     }
-    let mut bytes = open(&kek.cipher(), wrapped, b"drivereloaded schluessel")?;
+    let mut bytes = open(&kek.cipher(), wrapped, aad)?;
     let key = Key::from_bytes(&bytes);
     bytes.zeroize();
     key
@@ -197,7 +215,12 @@ impl FileEncryptor {
         let file_key = Key::random()?;
         let mut prefix = [0; PREFIX_LEN];
         getrandom::fill(&mut prefix).map_err(|_| Error::Random)?;
-        let header = [&[VERSION][..], &wrap(vault, &file_key)?, &prefix].concat();
+        let header = [
+            &[VERSION][..],
+            &wrap_for(vault, &file_key, AAD_FILE_KEY)?,
+            &prefix,
+        ]
+        .concat();
         Ok((
             header,
             FileEncryptor {
@@ -225,6 +248,7 @@ pub struct FileDecryptor {
     cipher: Aes256Gcm,
     prefix: [u8; PREFIX_LEN],
     next: u32,
+    done: bool,
 }
 
 impl FileDecryptor {
@@ -232,7 +256,7 @@ impl FileDecryptor {
         if header.len() != HEADER_LEN || header[0] != VERSION {
             return Err(Error::InvalidInput);
         }
-        let file_key = unwrap(vault, &header[1..1 + WRAPPED_LEN])?;
+        let file_key = unwrap_for(vault, &header[1..1 + WRAPPED_LEN], AAD_FILE_KEY)?;
         let prefix = header[1 + WRAPPED_LEN..]
             .try_into()
             .map_err(|_| Error::InvalidInput)?;
@@ -240,11 +264,17 @@ impl FileDecryptor {
             cipher: file_key.cipher(),
             prefix,
             next: 0,
+            done: false,
         })
     }
 
     /// Stücke in Reihenfolge, je [`CHUNK_LEN`] + [`TAG_LEN`] Byte; `last` für das letzte.
+    /// Nach dem letzten Stück wird alles Weitere abgelehnt (angehängte Daten).
     pub fn decrypt_chunk(&mut self, chunk: &[u8], last: bool) -> Result<Vec<u8>> {
+        if self.done {
+            return Err(Error::Decrypt);
+        }
+        self.done = last;
         let nonce = chunk_nonce(&self.prefix, self.next, last);
         self.next = self.next.checked_add(1).ok_or(Error::Decrypt)?;
         self.cipher
