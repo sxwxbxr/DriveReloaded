@@ -65,6 +65,10 @@ pub struct Invite {
     pub name: Option<String>,
     pub quota_bytes: Option<i64>,
     pub is_admin: bool,
+    /// Hängt den Passkey an ein bestehendes Konto statt eines neuen an (Umzug auf eine andere Adresse, verlorenes Gerät).
+    pub existing_account: bool,
+    #[serde(skip)]
+    pub user_id: Option<String>,
     pub created_at: i64,
     pub expires_at: i64,
 }
@@ -199,7 +203,7 @@ fn revoke_bootstrap_invites(db: &Connection) -> io::Result<usize> {
 fn open_invite(db: &Connection, secret: &str) -> io::Result<(Invite, bool)> {
     let row = db
         .query_row(
-            "SELECT id, name, quota_bytes, created_at, expires_at, is_admin, used_at FROM invites WHERE secret_hash = ?1",
+            "SELECT id, name, quota_bytes, created_at, expires_at, is_admin, used_at, user_id FROM invites WHERE secret_hash = ?1",
             [hash(secret)],
             |r| {
                 Ok((
@@ -208,6 +212,8 @@ fn open_invite(db: &Connection, secret: &str) -> io::Result<(Invite, bool)> {
                         name: r.get(1)?,
                         quota_bytes: r.get(2)?,
                         is_admin: r.get(5)?,
+                        existing_account: r.get::<_, Option<String>>(7)?.is_some(),
+                        user_id: r.get(7)?,
                         created_at: r.get(3)?,
                         expires_at: r.get(4)?,
                     },
@@ -306,6 +312,14 @@ impl Accounts {
         {
             conn.execute("ALTER TABLE users ADD COLUMN display_name TEXT", [])
                 .map_err(db_err)?;
+        }
+        // Einladungen können einen Passkey an ein bestehendes Konto hängen
+        if conn.prepare("SELECT user_id FROM invites LIMIT 0").is_err() {
+            conn.execute(
+                "ALTER TABLE invites ADD COLUMN user_id TEXT REFERENCES users(id)",
+                [],
+            )
+            .map_err(db_err)?;
         }
         conn.execute_batch(
             "CREATE UNIQUE INDEX IF NOT EXISTS tokens_refresh ON tokens(refresh_hash);
@@ -433,6 +447,8 @@ impl Accounts {
             name: name.map(str::to_owned),
             quota_bytes,
             is_admin,
+            existing_account: false,
+            user_id: None,
             created_at: now,
             expires_at: now + valid_secs,
         };
@@ -443,6 +459,50 @@ impl Accounts {
                 params![invite.id, hash(&secret), invite.name, quota_bytes, is_admin, now, invite.expires_at],
             )
             .map_err(db_err)?;
+        Ok((invite, secret))
+    }
+
+    /// Einladung, die einen weiteren Passkey an das Konto `name` hängt (einmal einlösbar); unbekannt → NotFound.
+    pub fn create_passkey_invite(
+        &self,
+        name: &str,
+        valid_secs: i64,
+    ) -> io::Result<(Invite, String)> {
+        let db = self.lock()?;
+        let (user_id, name): (String, String) = db
+            .query_row(
+                "SELECT id, name FROM users WHERE name_key = ?1",
+                [name_key(name)],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(db_err)?
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Konto unbekannt"))?;
+        let secret = random_secret()?;
+        let now = now();
+        let invite = Invite {
+            id: random_id()?,
+            name: Some(name),
+            quota_bytes: None,
+            is_admin: false,
+            existing_account: true,
+            user_id: Some(user_id),
+            created_at: now,
+            expires_at: now + valid_secs,
+        };
+        db.execute(
+            "INSERT INTO invites (id, secret_hash, name, is_admin, created_at, expires_at, user_id)
+             VALUES (?1, ?2, ?3, 0, ?4, ?5, ?6)",
+            params![
+                invite.id,
+                hash(&secret),
+                invite.name,
+                now,
+                invite.expires_at,
+                invite.user_id
+            ],
+        )
+        .map_err(db_err)?;
         Ok((invite, secret))
     }
 
@@ -474,7 +534,7 @@ impl Accounts {
         let db = self.lock()?;
         let mut stmt = db
             .prepare(
-                "SELECT id, name, quota_bytes, created_at, expires_at, is_admin FROM invites
+                "SELECT id, name, quota_bytes, created_at, expires_at, is_admin, user_id FROM invites
                  WHERE used_at IS NULL AND expires_at > ?1 ORDER BY created_at DESC",
             )
             .map_err(db_err)?;
@@ -484,6 +544,8 @@ impl Accounts {
                 name: r.get(1)?,
                 quota_bytes: r.get(2)?,
                 is_admin: r.get(5)?,
+                existing_account: r.get::<_, Option<String>>(6)?.is_some(),
+                user_id: r.get(6)?,
                 created_at: r.get(3)?,
                 expires_at: r.get(4)?,
             })
@@ -523,6 +585,28 @@ impl Accounts {
         let mut db = self.lock()?;
         let tx = db.transaction().map_err(db_err)?;
         let (invite, is_admin) = open_invite(&tx, secret)?;
+        if let Some(existing) = &invite.user_id {
+            // Weiterer Passkey für ein bestehendes Konto: Name und Rechte bleiben, wie sie sind
+            tx.execute(
+                "INSERT INTO passkeys (cred_id, user_id, data, created_at) VALUES (?1, ?2, ?3, ?4)",
+                params![cred_id, existing, passkey, now()],
+            )
+            .map_err(db_err)?;
+            tx.execute(
+                "UPDATE invites SET used_at = ?2 WHERE id = ?1",
+                params![invite.id, now()],
+            )
+            .map_err(db_err)?;
+            let user = tx
+                .query_row(
+                    &format!("SELECT {USER_COLS} FROM users WHERE id = ?1"),
+                    [existing],
+                    user_from_row,
+                )
+                .map_err(db_err)?;
+            tx.commit().map_err(db_err)?;
+            return Ok(user);
+        }
         let user = User {
             id: user_id.to_owned(),
             name: name.to_owned(),
@@ -778,6 +862,32 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("dr-accounts-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         Accounts::open(&dir).unwrap()
+    }
+
+    #[test]
+    fn passkey_invite_adds_a_passkey_to_the_existing_account() {
+        let a = accounts("passkey-einladung");
+        assert_eq!(
+            a.create_passkey_invite("niemand", 3600).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+        let (_, first) = a.create_invite(None, None, true, 3600).unwrap();
+        let seya = a.accept_invite(&first, "u1", "Seya", "alt", "{}").unwrap();
+
+        let (invite, secret) = a.create_passkey_invite("seya", 3600).unwrap();
+        assert!(invite.existing_account && !invite.is_admin);
+        assert_eq!(invite.name.as_deref(), Some("Seya"));
+        let shown = a.invite(&secret).unwrap();
+        assert_eq!(shown.user_id.as_deref(), Some("u1"));
+
+        // Name und id aus dem Aufruf zählen nicht: das bestehende Konto bekommt den Passkey
+        let user = a
+            .accept_invite(&secret, "u2", "fremd", "neu", "{}")
+            .unwrap();
+        assert_eq!((user.id.as_str(), user.is_admin), ("u1", seya.is_admin));
+        assert_eq!(a.user_count().unwrap(), 1);
+        assert_eq!(a.passkey("neu").unwrap().unwrap().0.id, "u1");
+        assert!(is_gone(&a.invite(&secret).unwrap_err()), "nur einmal");
     }
 
     #[test]

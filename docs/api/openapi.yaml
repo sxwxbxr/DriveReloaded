@@ -604,10 +604,11 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [name, expires_at]
+                required: [name, expires_at, existing_account]
                 properties:
-                  name: { type: [string, "null"], description: "Vorschlag für den Nutzernamen" }
+                  name: { type: [string, "null"], description: "Vorschlag für den Nutzernamen; bei `existing_account` der feste Kontoname" }
                   expires_at: { type: integer }
+                  existing_account: { type: boolean, description: "true: Link fügt einem bestehenden Konto einen Passkey hinzu (z. B. nach Umzug auf eine neue Adresse); kein Namensfeld zeigen" }
         default: { $ref: "#/components/responses/Error" }
   /invites/{token}/register/start:
     post:
@@ -616,6 +617,7 @@ paths:
       description: |
         Name: 1 bis 32 Zeichen, Buchstaben, Ziffern, `.`, `_`, `-`, nicht mit `.` beginnend (sonst 400 `invalid_input`).
         Vergeben (ohne Gross/Klein) → 409 `conflict`. Einladung wie bei GET 404/410.
+        Bei `existing_account` wird `name` ignoriert und darf fehlen; der Passkey kommt zum bestehenden Konto.
       security: []
       parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
       requestBody:
@@ -624,9 +626,8 @@ paths:
           application/json:
             schema:
               type: object
-              required: [name]
               properties:
-                name: { type: string }
+                name: { type: string, description: "Pflicht ausser bei `existing_account`" }
       responses:
         "200":
           description: Optionen für `PublicKeyCredential.parseCreationOptionsFromJSON`
@@ -1102,6 +1103,7 @@ paths:
                 name: { type: [string, "null"], description: "Vorschlag für den Nutzernamen" }
                 quota_bytes: { type: [integer, "null"], description: "null = ohne Kontingent" }
                 valid_hours: { type: integer, minimum: 1, maximum: 720 }
+                user: { type: [string, "null"], description: "Nutzername eines bestehenden Kontos: Link fügt diesem Konto einen Passkey hinzu (`name`, `quota_bytes` werden ignoriert). Unbekannt → 404 `not_found`." }
       responses:
         "201":
           description: Angelegt; `url` wird nur hier einmal geliefert
@@ -1423,12 +1425,13 @@ components:
         path: { type: string }
     Invite:
       type: object
-      required: [id, is_admin, created_at, expires_at]
+      required: [id, is_admin, existing_account, created_at, expires_at]
       properties:
         id: { type: string }
         name: { type: [string, "null"] }
         quota_bytes: { type: [integer, "null"] }
         is_admin: { type: boolean, description: "Admin-Einladung. Ohne Namen meist die automatische vom ersten Start; sie verfällt, sobald das erste Konto existiert." }
+        existing_account: { type: boolean, description: "Passkey-Einladung für das Konto `name`" }
         created_at: { type: integer }
         expires_at: { type: integer }
 

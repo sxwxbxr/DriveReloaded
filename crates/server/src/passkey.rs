@@ -260,6 +260,12 @@ pub fn bootstrap_admin(s: &AppState) -> io::Result<Option<String>> {
     admin_invite(&s.accounts, &s.origin).map(Some)
 }
 
+/// Einladungslink, der einen weiteren Passkey an das Konto `name` hängt, 24 h gültig und nur einmal einlösbar.
+pub fn passkey_invite(accounts: &Accounts, origin: &str, name: &str) -> io::Result<String> {
+    let (_, secret) = accounts.create_passkey_invite(name, 24 * 3600)?;
+    Ok(format!("{origin}/einladung/{secret}"))
+}
+
 /// Einladungslink für ein neues Admin-Konto, 24 h gültig und nur einmal einlösbar.
 pub fn admin_invite(accounts: &Accounts, origin: &str) -> io::Result<String> {
     let (_, secret) = accounts.create_invite(None, None, true, 24 * 3600)?;
@@ -332,13 +338,17 @@ async fn login_finish(
 
 async fn invite(State(s): Shared, Path(token): Path<String>) -> ApiResult<Json<Value>> {
     let invite = s.accounts.invite(&token)?;
-    Ok(Json(
-        json!({ "name": invite.name, "expires_at": invite.expires_at }),
-    ))
+    Ok(Json(json!({
+        "name": invite.name,
+        "expires_at": invite.expires_at,
+        "existing_account": invite.existing_account,
+    })))
 }
 
 #[derive(Deserialize)]
 struct RegisterStart {
+    /// Bei Einladungen für ein bestehendes Konto ohne Bedeutung
+    #[serde(default)]
     name: String,
 }
 
@@ -350,15 +360,38 @@ async fn register_start(
     // Wartung heisst nur lesen, also auch keine neuen Konten; anmelden geht weiter.
     not_in_maintenance(&s)?;
     let Json(b) = body?;
-    s.accounts.invite(&token)?;
-    drivereloaded_core::accounts::check_user_name(&b.name)?;
-    if s.accounts.name_taken(&b.name)? {
-        return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Name ist schon vergeben").into());
-    }
-    let user_id = Uuid::new_v4();
+    let invite = s.accounts.invite(&token)?;
+    let (user_id, name, exclude) = match (&invite.user_id, invite.name) {
+        // Weiterer Passkey für ein bestehendes Konto: dessen id als WebAuthn-Nutzer, sonst findet die Anmeldung es nicht
+        (Some(existing), Some(name)) => {
+            let exclude = s
+                .accounts
+                .passkey_data_of(existing)?
+                .iter()
+                .filter_map(|d| serde_json::from_str::<Passkey>(d).ok())
+                .map(|p| p.cred_id().clone())
+                .collect();
+            (
+                Uuid::parse_str(existing).map_err(io::Error::other)?,
+                name,
+                Some(exclude),
+            )
+        }
+        _ => {
+            drivereloaded_core::accounts::check_user_name(&b.name)?;
+            if s.accounts.name_taken(&b.name)? {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "Name ist schon vergeben",
+                )
+                .into());
+            }
+            (Uuid::new_v4(), b.name, None)
+        }
+    };
     let (ccr, reg) = s
         .webauthn
-        .start_passkey_registration(user_id, &b.name, &b.name, None)
+        .start_passkey_registration(user_id, &name, &name, exclude)
         .map_err(|e| io::Error::other(e.to_string()))?;
     let mut options = serde_json::to_value(&ccr.public_key).map_err(io::Error::other)?;
     // Anmeldung ohne Nutzername geht nur mit Passkeys, die das Gerät selbst findet (discoverable).
@@ -370,7 +403,7 @@ async fn register_start(
             reg,
             invite: token,
             user_id,
-            name: b.name,
+            name,
         },
     )?;
     Ok(Json(json!({ "options": options })))
@@ -580,6 +613,38 @@ mod tests {
             .body(Body::empty())
             .unwrap();
         assert_eq!(call(&s, req).await.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn passkey_invite_registers_for_the_existing_account() {
+        let s = state("passkey-einladung");
+        invited_user(&s, "seya");
+        let user = s.accounts.passkey("seya-k1").unwrap().unwrap().0;
+        let url = passkey_invite(&s.accounts, &s.origin, "Seya").unwrap();
+        let secret = url.rsplit('/').next().unwrap();
+
+        let req = Request::get(format!("/api/invites/{secret}"))
+            .body(Body::empty())
+            .unwrap();
+        let (_, body) = call(&s, req).await;
+        assert_eq!(
+            (body["name"].as_str(), body["existing_account"].as_bool()),
+            (Some("seya"), Some(true))
+        );
+
+        // Ohne Namen: das Konto steht schon fest; der Name ist vergeben und trotzdem kein 409
+        let uri = format!("/api/invites/{secret}/register/start");
+        let (status, body) = call(&s, post_json(&uri, "{}")).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["options"]["user"]["name"], "seya");
+        let handle = URL_SAFE_NO_PAD
+            .decode(body["options"]["user"]["id"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(Uuid::from_slice(&handle).unwrap().to_string(), user.id);
+        let exclude = body["options"]["excludeCredentials"]
+            .as_array()
+            .map_or(0, Vec::len);
+        assert_eq!(exclude, 0, "Test-Passkey ist kein echtes Passkey-JSON");
     }
 
     #[tokio::test]

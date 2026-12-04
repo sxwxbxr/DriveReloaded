@@ -170,6 +170,8 @@ async fn invites(State(s): Shared) -> ApiResult<Json<Vec<Invite>>> {
 
 #[derive(Deserialize)]
 struct NewInvite {
+    /// Bestehendes Konto (Nutzername): der Link hängt dort einen Passkey an, sonst entsteht ein neues Konto
+    user: Option<String>,
     name: Option<String>,
     quota_bytes: Option<i64>,
     valid_hours: i64,
@@ -187,12 +189,17 @@ async fn create_invite(
         )
         .into());
     }
-    let (invite, secret) = s.accounts.create_invite(
-        b.name.as_deref(),
-        b.quota_bytes,
-        false,
-        b.valid_hours * 3600,
-    )?;
+    let (invite, secret) = match &b.user {
+        Some(user) => s
+            .accounts
+            .create_passkey_invite(user, b.valid_hours * 3600)?,
+        None => s.accounts.create_invite(
+            b.name.as_deref(),
+            b.quota_bytes,
+            false,
+            b.valid_hours * 3600,
+        )?,
+    };
     let mut body = serde_json::to_value(invite).map_err(std::io::Error::other)?;
     body["url"] = format!("{}/einladung/{secret}", s.origin).into();
     Ok((StatusCode::CREATED, Json(body)))
@@ -496,6 +503,23 @@ mod tests {
         assert_eq!(call(&s, req).await.0, StatusCode::NO_CONTENT);
         let (status, _) = call(&s, create(&cookie, r#"{"valid_hours":0}"#)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn admin_creates_passkey_invite_only_for_existing_account() {
+        let s = state("admin-passkey-invite");
+        let cookie = test_login(&s, "seya", true);
+        let (status, invite) =
+            call(&s, create(&cookie, r#"{"user":"SEYA","valid_hours":24}"#)).await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(invite["existing_account"], true);
+        assert_eq!(invite["name"], "seya");
+        let (status, _) = call(
+            &s,
+            create(&cookie, r#"{"user":"niemand","valid_hours":24}"#),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
