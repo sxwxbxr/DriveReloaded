@@ -41,4 +41,5 @@ wry = "0.58"
 keyring = "3.6"
 
 [dev-dependencies]
+drivereloaded-sync-core = { path = "../sync-core", features = ["test-support"] }
 tempfile = "3"
