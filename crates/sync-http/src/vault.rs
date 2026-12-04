@@ -286,10 +286,13 @@ impl Remote for VaultRemote {
         });
         match replaced {
             Ok(old) => self.discard_blobs(old),
-            Err(error) => {
+            // Nur bei einem klaren Nein; nach einer verlorenen Antwort kann das Verzeichnis schon auf
+            // den neuen Blob zeigen. Verwaiste Blobs räumt der Server nach 24 h weg.
+            Err(RemoteError::Conflict) => {
                 self.discard_blobs([blob]);
-                return Err(error);
+                return Err(RemoteError::Conflict);
             }
+            Err(error) => return Err(error),
         }
         Ok(RemoteFile {
             path: path.clone(),
@@ -350,6 +353,8 @@ impl Remote for VaultRemote {
         })
     }
 
+    // shortcut: prüft die Revisionen der Dateien im Ordner nicht; eine gerade anderswo geänderte Datei
+    // geht mit in den Tresor-Papierkorb (30 Tage). Ausbauen, falls das im Alltag stört.
     fn delete_folder(&self, path: &SyncPath) -> Result<(), RemoteError> {
         let inside = |candidate: &str| {
             candidate == path.as_str()
