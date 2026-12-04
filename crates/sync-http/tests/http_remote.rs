@@ -120,6 +120,19 @@ async fn files_move(axum::Json(body): axum::Json<serde_json::Value>) -> Response
         .into_response()
 }
 
+async fn files_list(Query(q): Params) -> Response {
+    assert_eq!(q["path"], "");
+    let entry = |name: &str, is_dir: bool| json!({"id": name, "path": name, "name": name, "is_dir": is_dir, "size": 0, "modified": 0, "rev": "r", "mime": null, "blake3": null});
+    axum::Json(json!([
+        entry("@", true),
+        entry("~anna", true),
+        entry("Arbeit", true),
+        entry("Fotos", true),
+        entry("notiz.txt", false),
+    ]))
+    .into_response()
+}
+
 fn start_server() -> String {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
@@ -136,7 +149,7 @@ fn start_server() -> String {
                 .route("/api/files/move", axum::routing::post(files_move))
                 .route(
                     "/api/files",
-                    axum::routing::put(files_put).delete(files_delete),
+                    get(files_list).put(files_put).delete(files_delete),
                 );
             let listener = tokio::net::TcpListener::from_std(listener).unwrap();
             axum::serve(listener, app).await.unwrap();
@@ -296,4 +309,10 @@ fn move_keeps_revision_and_hash_and_creates_the_target_folder() {
         remote.move_file(&path("a.txt"), &path("b.txt"), &Revision("alt".into())),
         Err(RemoteError::Conflict)
     ));
+}
+
+#[test]
+fn lists_only_own_top_level_folders_for_selection() {
+    let remote = HttpRemote::new(&start_server(), "geheim").unwrap();
+    assert_eq!(remote.top_level_folders().unwrap(), ["Arbeit", "Fotos"]);
 }

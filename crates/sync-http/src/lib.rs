@@ -79,6 +79,27 @@ impl HttpRemote {
         Err(error_from_code(&code, status.is_server_error()))
     }
 
+    /// Ordner direkt in der Ablage zur Auswahl, ohne Bibliotheken und
+    /// Geteiltes (GET /files).
+    pub fn top_level_folders(&self) -> Result<Vec<String>, RemoteError> {
+        #[derive(Deserialize)]
+        struct Listed {
+            name: String,
+            is_dir: bool,
+        }
+        let builder = self.request(Method::GET, "/files").query(&[("path", "")]);
+        let entries: Vec<Listed> = self.send(builder)?.json().map_err(unavailable)?;
+        Ok(entries
+            .into_iter()
+            .filter(|entry| {
+                entry.is_dir
+                    && SyncPath::new(entry.name.as_str())
+                        .is_ok_and(|path| !path.is_reserved() && !path.is_ignored())
+            })
+            .map(|entry| entry.name)
+            .collect())
+    }
+
     /// Neueste Version des Sync-Clients für `platform`; `None`, wenn der Server keine anbietet.
     pub fn latest_client(&self, platform: &str) -> Result<Option<ClientRelease>, RemoteError> {
         let builder = self

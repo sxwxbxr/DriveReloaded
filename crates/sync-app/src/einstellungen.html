@@ -30,6 +30,11 @@
   .check { display: flex; gap: 8px; align-items: center; color: var(--text); margin: 0 0 16px; }
   .footer { display: flex; justify-content: flex-end; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
   [hidden] { display: none !important; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  fieldset { border: 0; padding: 0; margin: 0 0 16px; }
+  #ordnerliste { max-height: 132px; overflow-y: auto; padding: 0 0 0 24px; }
+  #ordnerliste .check { margin: 0 0 4px; }
+  #ordnerhinweis { color: var(--muted); margin: 0 0 8px 24px; }
   #fehler { color: var(--error); min-height: 20px; margin: 0 0 8px; }
 </style>
 </head>
@@ -57,6 +62,12 @@
   </div>
   <label class="check"><input id="autostart" type="checkbox"> Beim Anmelden starten</label>
   <label class="check" id="bedarf-zeile"><input id="bedarf" type="checkbox"> Dateien bei Bedarf herunterladen</label>
+  <fieldset id="auswahl-bereich">
+    <legend class="visually-hidden">Ordner für diesen Rechner</legend>
+    <label class="check"><input id="auswahl" type="checkbox"> Nur ausgewählte Ordner abgleichen</label>
+    <p id="ordnerhinweis" aria-live="polite"></p>
+    <div id="ordnerliste"></div>
+  </fieldset>
   <p id="fehler" role="alert"></p>
   <div class="footer">
     <button type="submit" class="primary">Speichern</button>
@@ -71,11 +82,53 @@
   $("autostart").checked = start.autostart;
   $("bedarf").checked = start.files_on_demand;
   $("bedarf-zeile").hidden = !start.on_demand_supported;
+  $("auswahl-bereich").hidden = !start.folders_supported;
+  $("auswahl").checked = start.selected_folders !== null;
+  const gewaehlt = new Set(start.selected_folders || []);
+  const zeigeOrdner = (namen) => {
+    $("ordnerliste").replaceChildren(...namen.map((name) => {
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.value = name;
+      box.checked = gewaehlt.has(name);
+      box.addEventListener("change", () => box.checked ? gewaehlt.add(name) : gewaehlt.delete(name));
+      const zeile = document.createElement("label");
+      zeile.className = "check";
+      zeile.append(box, " " + name);
+      return zeile;
+    }));
+  };
+  const ladeOrdner = () => {
+    $("ordnerliste").hidden = $("ordnerhinweis").hidden = !$("auswahl").checked;
+    if (!$("auswahl").checked) return;
+    $("ordnerhinweis").textContent = "Ordner werden geladen …";
+    window.ipc.postMessage(JSON.stringify({ aktion: "serverordner", server_url: $("server").value, token: $("token").value }));
+  };
+  // Bis der Server antwortet, die bisherige Wahl zeigen.
+  zeigeOrdner([...gewaehlt]);
+  $("auswahl").addEventListener("change", ladeOrdner);
+  if (start.folders_supported) ladeOrdner();
+  window.setServerFolders = (antwort) => {
+    if (antwort.Err !== undefined) {
+      $("ordnerhinweis").textContent = "Ordner nicht geladen: " + antwort.Err;
+      return;
+    }
+    // Gewählte Ordner, die es auf dem Server nicht mehr gibt, bleiben sichtbar.
+    zeigeOrdner([...new Set([...antwort.Ok, ...gewaehlt])].sort((a, b) => a.localeCompare(b)));
+    $("ordnerhinweis").textContent = antwort.Ok.length
+      ? "Nicht gewählte Ordner bleiben nur auf dem Server."
+      : "Auf dem Server gibt es noch keine Ordner.";
+  };
   if (start.has_token) $("token").placeholder = "Gespeichert, leer lassen zum Behalten";
   $("waehlen").addEventListener("click", () => window.ipc.postMessage(JSON.stringify({ aktion: "ordner" })));
   $("form").addEventListener("submit", (event) => {
     event.preventDefault();
     $("fehler").textContent = "";
+    // Ohne Wahl verschwänden alle Ordner lokal, das wirkt wie „alles weg“.
+    if (start.folders_supported && $("auswahl").checked && gewaehlt.size === 0) {
+      $("fehler").textContent = "Bitte mindestens einen Ordner wählen oder den Haken entfernen.";
+      return;
+    }
     window.ipc.postMessage(JSON.stringify({
       aktion: "speichern",
       server_url: $("server").value,
@@ -84,6 +137,7 @@
       sync_root: $("ordner").value,
       autostart: $("autostart").checked,
       files_on_demand: $("bedarf").checked,
+      selected_folders: start.folders_supported && $("auswahl").checked ? [...gewaehlt].sort() : null,
     }));
   });
   window.setFolder = (path) => { $("ordner").value = path; };
