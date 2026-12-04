@@ -14,6 +14,7 @@ import { Toast } from '../../shared/ui/Toast'
 import styles from './DrivePage.module.css'
 import { useDriveOutlet } from './driveOutlet'
 import { EmptyState } from './EmptyState'
+import { isTouchScreen } from './entryEvents'
 import { entryMenu, type EntryCommands } from './entryMenu'
 import { FileGrid } from './FileGrid'
 import { FileList } from './FileList'
@@ -164,6 +165,8 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
   const chosen = entries.filter((e) => selection.ids.has(e.id))
   /** Wirkt auf die ganze Auswahl, wenn der Eintrag dazugehört, sonst nur auf ihn. */
   const targetsOf = (entry: DriveEntry) => (selection.ids.has(entry.id) && chosen.length > 1 ? chosen : [entry])
+  // Auf Touch-Geräten zeigt die Leiste schon einen Eintrag an, sonst fände man aus der Auswahl nicht heraus.
+  const showSelectionBar = chosen.length > 1 || (chosen.length === 1 && isTouchScreen())
   const menuTargets = menu ? targetsOf(menu.entry) : []
   const menuItems = !menu ? [] : menuTargets.length > 1 ? selectionMenu(menuTargets) : entryMenu(section, menu.entry, commands)
   const hasActions = section.capabilities.edit || section.capabilities.restore
@@ -173,10 +176,12 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
     onSelectNone: () => setSelection(EMPTY_SELECTION),
     onOpen: commands.open,
     onMenu: (entry: DriveEntry, at: Point) => {
-      if (!selection.ids.has(entry.id)) setSelection({ ids: new Set([entry.id]), anchor: entry.id })
+      // Auf Touch-Geräten hiesse eine Auswahl „Tippen wählt aus“; das Menü soll das nicht auslösen.
+      if (!selection.ids.has(entry.id) && !isTouchScreen()) setSelection({ ids: new Set([entry.id]), anchor: entry.id })
       if (entryMenu(section, entry, commands).length > 0) setMenu({ entry, at })
     },
     onDelete: (entry: DriveEntry) => section.capabilities.edit && trashAll(targetsOf(entry)),
+    selecting: chosen.length > 0,
   }
 
   return (
@@ -195,7 +200,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
       {loaded.status === 'ready' && entries.length === 0 && (
         <EmptyState icon={section.id === 'drive' ? 'folder' : section.icon} label="Leer" />
       )}
-      {chosen.length > 1 && <SelectionBar count={chosen.length} items={selectionMenu(chosen)} onClear={() => setSelection(EMPTY_SELECTION)} />}
+      {showSelectionBar && <SelectionBar count={chosen.length} items={selectionMenu(chosen)} onClear={() => setSelection(EMPTY_SELECTION)} />}
       {entries.length > 0 &&
         (layout === 'list' ? (
           <FileList entries={entries} selectedIds={selection.ids} hasActions={hasActions} {...handlers} />
