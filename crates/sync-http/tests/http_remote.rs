@@ -92,6 +92,19 @@ async fn files_delete(Query(q): Params) -> Response {
     }
 }
 
+async fn files_move(axum::Json(body): axum::Json<serde_json::Value>) -> Response {
+    if body["if_match"] != "r1" {
+        return error(StatusCode::PRECONDITION_FAILED, "precondition_failed");
+    }
+    let to = body["to"].as_str().unwrap();
+    if parent(to).is_some_and(|p| !folder_exists(p)) {
+        return error(StatusCode::NOT_FOUND, "not_found");
+    }
+    let hash = ContentHash::of_bytes(b"hallo").to_hex();
+    axum::Json(json!({"id": "i1", "path": to, "is_dir": false, "size": 5, "modified": 0, "rev": "r1", "blake3": hash}))
+        .into_response()
+}
+
 fn start_server() -> String {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
@@ -103,6 +116,7 @@ fn start_server() -> String {
                 .route("/api/sync/changes", get(changes))
                 .route("/api/files/content", get(content))
                 .route("/api/folders", axum::routing::post(folders_post))
+                .route("/api/files/move", axum::routing::post(files_move))
                 .route(
                     "/api/files",
                     axum::routing::put(files_put).delete(files_delete),
@@ -216,4 +230,23 @@ fn upload_creates_missing_parent_folders() {
     assert_eq!(written.rev, Revision("r9".into()));
     let folders = FOLDERS.lock().unwrap().clone();
     assert!(folders.ends_with(&["vorhanden/neu".into(), "vorhanden/neu/tief".into()]));
+}
+
+#[test]
+fn move_keeps_revision_and_hash_and_creates_the_target_folder() {
+    let remote = HttpRemote::new(&start_server(), "geheim").unwrap();
+    let rev = Revision("r1".into());
+
+    let moved = remote
+        .move_file(&path("a.txt"), &path("Ziel/a.txt"), &rev)
+        .unwrap();
+
+    assert_eq!(moved.path, path("Ziel/a.txt"));
+    assert_eq!(moved.rev, rev);
+    assert_eq!(moved.hash, Some(ContentHash::of_bytes(b"hallo")));
+    assert!(folder_exists("Ziel"));
+    assert!(matches!(
+        remote.move_file(&path("a.txt"), &path("b.txt"), &Revision("alt".into())),
+        Err(RemoteError::Conflict)
+    ));
 }

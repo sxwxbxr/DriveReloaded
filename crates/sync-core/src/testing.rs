@@ -106,6 +106,21 @@ impl FakeRemote {
         );
     }
 
+    /// Löscht eine Datei an der API vorbei (Samba): Das Journal erfährt nichts davon.
+    pub fn remove_unjournaled(&self, path: &str) {
+        let path = SyncPath::new(path).expect("gültiger Testpfad");
+        self.lock().files.remove(&path);
+    }
+
+    /// Benennt eine Datei direkt auf dem Server um, etwa über das Webinterface.
+    pub fn rename(&self, from: &str, to: &str) {
+        let from = SyncPath::new(from).expect("gültiger Testpfad");
+        let to = SyncPath::new(to).expect("gültiger Testpfad");
+        self.lock()
+            .rename(&from, &to)
+            .expect("Datei liegt auf dem Server");
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().expect("FakeRemote-Mutex vergiftet")
     }
@@ -139,6 +154,16 @@ impl Inner {
         self.files.insert(path, (file.clone(), bytes));
         self.journal.push(RemoteChange::Upsert(file.clone()));
         file
+    }
+
+    /// Wie der Server: Löschen am alten, Anlegen am neuen Pfad, Revision bleibt.
+    fn rename(&mut self, from: &SyncPath, to: &SyncPath) -> Result<RemoteFile, RemoteError> {
+        let (mut file, bytes) = self.files.remove(from).ok_or(RemoteError::NotFound)?;
+        file.path = to.clone();
+        self.files.insert(to.clone(), (file.clone(), bytes));
+        self.journal.push(RemoteChange::Delete(from.clone()));
+        self.journal.push(RemoteChange::Upsert(file.clone()));
+        Ok(file)
     }
 }
 
@@ -255,6 +280,29 @@ impl Remote for FakeRemote {
             Err(unavailable())
         } else {
             Ok(())
+        }
+    }
+
+    fn move_file(
+        &self,
+        from: &SyncPath,
+        to: &SyncPath,
+        expected: &Revision,
+    ) -> Result<RemoteFile, RemoteError> {
+        let mut inner = self.lock();
+        let failure = inner.roll_failure();
+        if matches!(failure, Some(FailurePoint::Before)) {
+            return Err(unavailable());
+        }
+        let (file, _) = inner.files.get(from).ok_or(RemoteError::NotFound)?;
+        if &file.rev != expected || inner.files.contains_key(to) {
+            return Err(RemoteError::Conflict);
+        }
+        let moved = inner.rename(from, to)?;
+        if failure.is_some() {
+            Err(unavailable())
+        } else {
+            Ok(moved)
         }
     }
 }

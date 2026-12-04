@@ -359,3 +359,124 @@ fn uploads_resume_after_the_pause_once_there_is_space() {
     assert!(!report.storage_full);
     assert_eq!(report.uploaded, vec![path("a.txt")]);
 }
+
+#[test]
+fn local_rename_moves_on_the_server_instead_of_uploading() {
+    let (remote, mut laptop, mut desktop) = setup();
+    laptop.write("Ordner/alt.txt", b"Inhalt");
+    laptop.sync().unwrap();
+    desktop.sync().unwrap();
+
+    std::fs::create_dir_all(laptop.root.join("Neu")).unwrap();
+    std::fs::rename(
+        laptop.root.join("Ordner/alt.txt"),
+        laptop.root.join("Neu/neu.txt"),
+    )
+    .unwrap();
+    let report = laptop.sync().unwrap();
+
+    assert_eq!(report.moved, vec![path("Neu/neu.txt")]);
+    assert!(report.uploaded.is_empty() && report.deleted_remote.is_empty());
+    assert_eq!(remote.contents(), laptop.contents());
+
+    let report = desktop.sync().unwrap();
+    assert_eq!(report.moved, vec![path("Neu/neu.txt")]);
+    assert!(report.downloaded.is_empty());
+    assert_eq!(desktop.contents(), laptop.contents());
+}
+
+#[test]
+fn renaming_a_big_folder_is_not_held_back_as_mass_deletion() {
+    let (remote, mut laptop, _) = setup();
+    for i in 0..40 {
+        laptop.write(&format!("Alt/{i}.txt"), format!("{i}").as_bytes());
+    }
+    laptop.sync().unwrap();
+
+    std::fs::rename(laptop.root.join("Alt"), laptop.root.join("Neu")).unwrap();
+    let report = laptop.sync().unwrap();
+
+    assert_eq!(report.held_back_deletions, None);
+    assert_eq!(report.moved.len(), 40);
+    assert_eq!(remote.contents(), laptop.contents());
+}
+
+#[test]
+fn server_rename_is_followed_locally_without_download() {
+    let (remote, mut laptop, _) = setup();
+    remote.put("bericht.txt", b"Inhalt");
+    laptop.sync().unwrap();
+
+    remote.rename("bericht.txt", "Archiv/Bericht.txt");
+    let report = laptop.sync().unwrap();
+
+    assert_eq!(report.moved, vec![path("Archiv/Bericht.txt")]);
+    assert!(report.downloaded.is_empty() && report.deleted_local.is_empty());
+    assert_eq!(remote.contents(), laptop.contents());
+}
+
+#[test]
+fn case_only_rename_on_the_server_is_followed() {
+    let (remote, mut laptop, _) = setup();
+    remote.put("bericht.txt", b"Inhalt");
+    laptop.sync().unwrap();
+
+    remote.rename("bericht.txt", "Bericht.txt");
+    let report = laptop.sync().unwrap();
+
+    assert_eq!(report.moved, vec![path("Bericht.txt")]);
+    assert_eq!(remote.contents(), laptop.contents());
+}
+
+#[test]
+fn renamed_file_edited_meanwhile_on_the_server_keeps_both() {
+    let (remote, mut laptop, _) = setup();
+    laptop.write("alt.txt", b"Basis");
+    laptop.sync().unwrap();
+
+    remote.put("alt.txt", b"im Browser bearbeitet");
+    std::fs::rename(laptop.root.join("alt.txt"), laptop.root.join("neu.txt")).unwrap();
+    laptop.sync().unwrap();
+
+    assert_eq!(remote.contents(), laptop.contents());
+    assert_eq!(
+        laptop.read("alt.txt").as_deref(),
+        Some(&b"im Browser bearbeitet"[..])
+    );
+    assert_eq!(laptop.read("neu.txt").as_deref(), Some(&b"Basis"[..]));
+}
+
+#[test]
+fn rename_of_a_file_deleted_behind_the_api_uploads_it_again() {
+    let (remote, mut laptop, _) = setup();
+    laptop.write("alt.txt", b"Inhalt");
+    laptop.sync().unwrap();
+
+    remote.remove_unjournaled("alt.txt");
+    std::fs::rename(laptop.root.join("alt.txt"), laptop.root.join("neu.txt")).unwrap();
+    // Der erste Abgleich merkt, dass es nichts zu verschieben gibt, der nächste lädt hoch.
+    laptop.sync().unwrap();
+    laptop.sync().unwrap();
+
+    assert_eq!(remote.contents(), laptop.contents());
+}
+
+#[test]
+fn case_only_rename_on_the_computer_is_moved_on_the_server() {
+    let (remote, mut laptop, _) = setup();
+    laptop.write("bericht.txt", b"Inhalt");
+    laptop.sync().unwrap();
+
+    std::fs::rename(
+        laptop.root.join("bericht.txt"),
+        laptop.root.join("Bericht.txt"),
+    )
+    .unwrap();
+    let report = laptop.sync().unwrap();
+
+    assert_eq!(report.moved, vec![path("Bericht.txt")]);
+    assert_eq!(
+        remote.contents().keys().collect::<Vec<_>>(),
+        vec![&path("Bericht.txt")]
+    );
+}

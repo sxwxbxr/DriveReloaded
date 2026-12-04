@@ -52,6 +52,8 @@ pub struct SyncReport {
     pub downloaded: Vec<SyncPath>,
     pub deleted_local: Vec<SyncPath>,
     pub deleted_remote: Vec<SyncPath>,
+    /// Umbenannt oder verschoben, mit neuem Pfad.
+    pub moved: Vec<SyncPath>,
     /// Konfliktkopien, die angelegt wurden.
     pub conflict_copies: Vec<SyncPath>,
     /// Aktionen, die fehlschlugen und im nächsten Abgleich erneut versucht werden.
@@ -70,6 +72,7 @@ impl SyncReport {
             + self.downloaded.len()
             + self.deleted_local.len()
             + self.deleted_remote.len()
+            + self.moved.len()
             + self.conflict_copies.len()
     }
 }
@@ -162,8 +165,11 @@ impl<R: Remote> SyncEngine<R> {
         let local = scan::scan(&self.root, &base)?;
         let actions = plan::plan(&base, &local, &remote);
 
-        let planned_paths: BTreeSet<&SyncPath> =
-            actions.iter().map(|planned| &planned.path).collect();
+        let planned_paths: BTreeSet<&SyncPath> = actions
+            .iter()
+            .flat_map(|planned| [Some(&planned.path), planned.action.moved_from()])
+            .flatten()
+            .collect();
         for path in pending.keys().filter(|path| !planned_paths.contains(path)) {
             self.state.clear_pending(path)?;
         }
@@ -258,7 +264,82 @@ impl<R: Remote> SyncEngine<R> {
                 self.state.forget(path)?;
                 Ok(Outcome::Done)
             }
+            Action::MoveRemote { from, expected } => {
+                self.move_remote(from, path, expected, &local[path])
+            }
+            Action::MoveLocal { from, expected } => {
+                self.move_local(from, path, expected, &remote[path])
+            }
         }
+    }
+
+    fn move_remote(
+        &mut self,
+        from: &SyncPath,
+        to: &SyncPath,
+        expected: &Revision,
+        scanned: &LocalFile,
+    ) -> SyncResult<Outcome> {
+        let moved = match self.remote.move_file(from, to, expected) {
+            Err(RemoteError::Conflict) => return Ok(Outcome::Superseded),
+            // An der API vorbei gelöscht (Samba): vergessen, dann lädt der
+            // nächste Durchlauf die Datei neu hoch, statt ewig zu verschieben.
+            Err(RemoteError::NotFound) => {
+                self.state.forget(from)?;
+                return Ok(Outcome::Superseded);
+            }
+            result => result?,
+        };
+        // Zeit aus dem Scan: Wurde die Datei inzwischen geändert, liest der
+        // nächste Scan sie neu ein und lädt die Änderung hoch.
+        self.state.forget(from)?;
+        self.state.record_synced(&synced_file(
+            to,
+            &moved.rev,
+            scanned.hash,
+            scanned.size,
+            scanned.mtime_ns,
+        ))?;
+        Ok(Outcome::Done)
+    }
+
+    fn move_local(
+        &mut self,
+        from: &SyncPath,
+        to: &SyncPath,
+        expected: &LocalFile,
+        remote: &RemoteFile,
+    ) -> SyncResult<Outcome> {
+        let source = checked_target(&self.root, from, false)?;
+        if local_hash(&source, Some(expected.hash))? != Some(expected.hash) {
+            return Ok(Outcome::Superseded);
+        }
+        if is_placeholder(&source)? {
+            // Die Kennung im Platzhalter nennt den alten Server-Pfad; ein
+            // neuer Platzhalter kostet keinen Download.
+            std::fs::remove_file(&source)?;
+            self.state.forget(from)?;
+            return self.download(to, None, remote);
+        }
+        let target = checked_target(&self.root, to, true)?;
+        // Nur Gross/Klein geändert: Auf Windows und macOS ist das Ziel
+        // dieselbe Datei. Sonst nie etwas überschreiben, das inzwischen da ist.
+        // shortcut: Zwischen Prüfung und Umbenennen bleibt ein Zeitfenster von Millisekunden, wie beim Herunterladen.
+        let case_only = from.as_str().to_lowercase() == to.as_str().to_lowercase();
+        if !case_only && std::fs::symlink_metadata(&target).is_ok() {
+            return Ok(Outcome::Superseded);
+        }
+        std::fs::rename(&source, &target)?;
+        let stat = FileStat::read(&target)?;
+        self.state.forget(from)?;
+        self.state.record_synced(&synced_file(
+            to,
+            &remote.rev,
+            expected.hash,
+            stat.size,
+            stat.mtime_ns,
+        ))?;
+        Ok(Outcome::Done)
     }
 
     fn upload(
@@ -469,6 +550,7 @@ fn record(report: &mut SyncReport, planned: &PlannedAction) {
         Action::DeleteLocal { .. } => report.deleted_local.push(path),
         Action::DeleteRemote { .. } => report.deleted_remote.push(path),
         Action::Conflict { .. } => report.conflict_copies.push(path),
+        Action::MoveRemote { .. } | Action::MoveLocal { .. } => report.moved.push(path),
         Action::RecordSynced { .. } | Action::Forget => {}
     }
 }
