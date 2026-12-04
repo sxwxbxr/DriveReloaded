@@ -334,6 +334,30 @@ paths:
             application/json:
               schema: { type: array, items: { $ref: "#/components/schemas/Version" } }
         default: { $ref: "#/components/responses/Error" }
+  /versions/{id}:
+    patch:
+      x-status: implemented
+      summary: Version benennen und/oder behalten
+      description: |
+        Nur angegebene Felder ändern sich. `label: ""` entfernt den Namen (höchstens 200 Zeichen).
+        `keep` nimmt die Version von einer automatischen Bereinigung aus; heute werden Versionen
+        nie automatisch gelöscht.
+      parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label: { type: string }
+                keep: { type: boolean }
+      responses:
+        "200":
+          description: Version
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Version" } }
+        default: { $ref: "#/components/responses/Error" }
   /versions/{id}/restore:
     post:
       x-status: implemented
@@ -1205,11 +1229,13 @@ components:
         deleted_at: { type: integer }
     Version:
       type: object
-      required: [id, size, created_at]
+      required: [id, size, created_at, label, keep]
       properties:
         id: { type: integer }
         size: { type: integer }
         created_at: { type: integer }
+        label: { type: [string, "null"] }
+        keep: { type: boolean }
 
     ChangesPage:
       type: object

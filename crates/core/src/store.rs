@@ -36,6 +36,10 @@ pub struct Version {
     pub id: i64,
     pub size: i64,
     pub created_at: i64,
+    /// Name, den der Nutzer der Version gibt
+    pub label: Option<String>,
+    /// Von einer künftigen automatischen Bereinigung ausgenommen
+    pub keep: bool,
 }
 
 pub(crate) fn now() -> i64 {
@@ -257,6 +261,16 @@ impl Store {
              CREATE TABLE IF NOT EXISTS journal (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, path TEXT NOT NULL, kind TEXT NOT NULL, is_dir INTEGER NOT NULL, rev TEXT NOT NULL, size INTEGER NOT NULL, blake3 TEXT, modified INTEGER NOT NULL);",
         )
         .map_err(db_err)?;
+        // Versionen benennen und behalten; ältere Datenbanken bekommen die Spalten nachgereicht
+        if conn.prepare("SELECT label FROM versions LIMIT 0").is_err() {
+            conn.execute_batch(
+                "BEGIN;
+                 ALTER TABLE versions ADD COLUMN label TEXT;
+                 ALTER TABLE versions ADD COLUMN keep INTEGER NOT NULL DEFAULT 0;
+                 COMMIT;",
+            )
+            .map_err(db_err)?;
+        }
         Ok(Self {
             files,
             meta,
@@ -857,19 +871,57 @@ impl Store {
         let path = self.rel_of(&fs::resolve(&self.files, rel)?);
         let db = self.lock()?;
         let mut stmt = db
-            .prepare("SELECT id, size, created_at FROM versions WHERE path = ?1 ORDER BY created_at DESC, id DESC")
+            .prepare(&format!(
+                "{VERSION_COLS} WHERE path = ?1 ORDER BY created_at DESC, id DESC"
+            ))
             .map_err(db_err)?;
-        let rows = stmt
-            .query_map([path], |r| {
-                Ok(Version {
-                    id: r.get(0)?,
-                    size: r.get(1)?,
-                    created_at: r.get(2)?,
-                })
-            })
-            .map_err(db_err)?;
+        let rows = stmt.query_map([path], version_row).map_err(db_err)?;
         rows.collect::<Result<_, _>>().map_err(db_err)
     }
+
+    /// Name setzen (`Some("")` entfernt ihn) und/oder behalten; `None` lässt das Feld, wie es ist.
+    pub fn update_version(
+        &self,
+        id: i64,
+        label: Option<&str>,
+        keep: Option<bool>,
+    ) -> io::Result<Version> {
+        let label = label.map(str::trim);
+        if label.is_some_and(|l| l.chars().count() > 200) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Name höchstens 200 Zeichen",
+            ));
+        }
+        let db = self.lock()?;
+        let n = db
+            .execute(
+                "UPDATE versions SET label = CASE WHEN ?2 THEN NULLIF(?3, '') ELSE label END,
+                 keep = COALESCE(?4, keep) WHERE id = ?1 AND path NOT LIKE ':%'",
+                params![id, label.is_some(), label, keep],
+            )
+            .map_err(db_err)?;
+        if n == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "Version gibt es nicht",
+            ));
+        }
+        db.query_row(&format!("{VERSION_COLS} WHERE id = ?1"), [id], version_row)
+            .map_err(db_err)
+    }
+}
+
+const VERSION_COLS: &str = "SELECT id, size, created_at, label, keep FROM versions";
+
+fn version_row(r: &rusqlite::Row) -> rusqlite::Result<Version> {
+    Ok(Version {
+        id: r.get(0)?,
+        size: r.get(1)?,
+        created_at: r.get(2)?,
+        label: r.get(3)?,
+        keep: r.get(4)?,
+    })
 }
 
 /// `Bericht.pdf` → `Bericht (2).pdf`, falls belegt.
@@ -1004,6 +1056,21 @@ mod tests {
         assert_eq!(
             std::fs::read(s.meta.join("versions").join(v[0].id.to_string())).unwrap(),
             b"alt"
+        );
+        // benennen und behalten, Name wieder entfernen
+        let id = v[0].id;
+        let u = s
+            .update_version(id, Some(" Entwurf 1 "), Some(true))
+            .unwrap();
+        assert_eq!((u.label.as_deref(), u.keep), (Some("Entwurf 1"), true));
+        let u = s.update_version(id, None, Some(false)).unwrap();
+        assert_eq!((u.label.as_deref(), u.keep), (Some("Entwurf 1"), false));
+        assert_eq!(s.update_version(id, Some(""), None).unwrap().label, None);
+        assert_eq!(
+            s.update_version(id + 99, None, Some(true))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::NotFound
         );
         assert_eq!(
             s.write("../ausbruch.txt", b"x", None).unwrap_err().kind(),

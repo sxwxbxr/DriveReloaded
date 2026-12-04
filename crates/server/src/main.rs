@@ -20,7 +20,7 @@ use axum::http::request::Parts;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, get, post};
+use axum::routing::{any, get, patch, post};
 use axum::{Extension, Json, Router};
 use futures_util::TryStreamExt;
 use serde::Deserialize;
@@ -226,6 +226,7 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/api/trash", get(list_trash))
         .route("/api/trash/{id}/restore", post(restore))
         .route("/api/versions", get(versions))
+        .route("/api/versions/{id}", patch(update_version))
         .route("/api/versions/{id}/restore", post(restore_version))
         .route("/api/search", get(search))
         .route("/api/sync/changes", get(sync_changes))
@@ -560,6 +561,24 @@ async fn restore_version(
     Ok(Json(store.restore_version(id)?))
 }
 
+#[derive(Deserialize)]
+struct VersionPatch {
+    label: Option<String>,
+    keep: Option<bool>,
+}
+
+async fn update_version(
+    UserStore(store): UserStore,
+    Path(id): Path<i64>,
+    Json(b): Json<VersionPatch>,
+) -> ApiResult<Json<store::Version>> {
+    Ok(Json(store.update_version(
+        id,
+        b.label.as_deref(),
+        b.keep,
+    )?))
+}
+
 async fn file_meta(drive: Drive, Query(q): Query<PathQuery>) -> ApiResult<Json<fs::Entry>> {
     let t = drive.at(&q.path)?;
     let e = t.store.entry(&t.rel)?;
@@ -760,6 +779,32 @@ mod tests {
         let res = put(Body::from_stream(chunks), None).await.unwrap();
         assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
         assert_eq!(store.entry("gross.bin").unwrap().size, 16);
+    }
+
+    #[tokio::test]
+    async fn version_gets_a_name_and_is_kept_only_in_own_store() {
+        use axum::body::Body;
+        use axum::http::Request;
+
+        let s = state("version-name");
+        let (cookie, store) = login(&s, "seya");
+        let (other, _) = login(&s, "gast");
+        let alt = store.write("a.txt", b"1", None).unwrap();
+        store.write("a.txt", b"2", Some(&alt.rev)).unwrap();
+        let id = store.versions("a.txt").unwrap()[0].id;
+        let patch = |cookie: &str| {
+            Request::patch(format!("/api/versions/{id}"))
+                .header("cookie", cookie)
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"label":"Abgabe","keep":true}"#))
+                .unwrap()
+        };
+        let (st, v) = call(&s, patch(&cookie)).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!((&v["label"], &v["keep"]), (&json!("Abgabe"), &json!(true)));
+        // fremde Version: gibt es für den anderen nicht
+        let (st, _) = call(&s, patch(&other)).await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
