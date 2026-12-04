@@ -456,6 +456,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/files/zip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ordner als ZIP herunterladen (samt Unterordnern)
+         * @description Wird beim Senden erzeugt, ohne Kompression, ZIP64 für Dateien ab 4 GB; Länge vorab unbekannt.
+         *     Leerer Pfad: die ganze eigene Ablage (`Ablage.zip`). Nicht lesbare Einträge fehlen im Archiv.
+         *     Bricht das Lesen mitten im Senden ab, endet der Körper vorzeitig (Download schlägt fehl).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Relativer Pfad, `""` = Wurzel. */
+                    path?: components["parameters"]["Path"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ZIP mit `Content-Disposition: attachment; filename*=UTF-8''<Ordner>.zip` */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/zip": string;
+                    };
+                };
+                /** @description Pfad ist eine Datei */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/files/move": {
         parameters: {
             query?: never;
@@ -629,6 +681,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/favorites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Eigene Favoriten, zuletzt hinzugefügte zuerst
+         * @description Verschieben über die API nimmt Favoriten mit. Was nicht mehr auffindbar ist (Papierkorb,
+         *     Freigabe entzogen, über Samba verschoben), fehlt in der Liste, bleibt aber gemerkt.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Einträge */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Entry"][];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        /** Datei oder Ordner als Favorit merken (nur Bestehendes, sonst 404; doppelt ist kein Fehler) */
+        put: {
+            parameters: {
+                query?: {
+                    /** @description Relativer Pfad, `""` = Wurzel. */
+                    path?: components["parameters"]["Path"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Gemerkt */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        /** Favorit entfernen (auch wenn es ihn nicht gibt) */
+        delete: {
+            parameters: {
+                query?: {
+                    /** @description Relativer Pfad, `""` = Wurzel. */
+                    path?: components["parameters"]["Path"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Entfernt */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/activity": {
         parameters: {
             query?: never;
@@ -794,6 +931,57 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/versions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Version benennen und/oder behalten
+         * @description Nur angegebene Felder ändern sich. `label: ""` entfernt den Namen (höchstens 200 Zeichen).
+         *     `keep` nimmt die Version von einer automatischen Bereinigung aus; heute werden Versionen
+         *     nie automatisch gelöscht.
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        label?: string;
+                        keep?: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description Version */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Version"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
         trace?: never;
     };
     "/versions/{id}/restore": {
@@ -1418,7 +1606,37 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Eigenen Anzeigenamen setzen (leer entfernt ihn)
+         * @description Höchstens 60 Zeichen, ohne Steuerzeichen, wird getrimmt. Angemeldet wird weiter mit `name`.
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        display_name: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Nutzer */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Me"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
         trace?: never;
     };
     "/tokens": {
@@ -2622,6 +2840,8 @@ export interface components {
         Me: {
             id: string;
             name: string;
+            /** @description Frei gewählt; Oberflächen zeigen ihn statt `name`, wenn gesetzt. */
+            display_name: string | null;
             is_admin: boolean;
             /** @description Belegung der eigenen Ablage (ohne Papierkorb und Versionen). */
             used_bytes: number;
@@ -2681,6 +2901,8 @@ export interface components {
             id: number;
             size: number;
             created_at: number;
+            label: string | null;
+            keep: boolean;
         };
         ChangesPage: {
             cursor: number;
