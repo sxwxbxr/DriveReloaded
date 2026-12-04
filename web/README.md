@@ -20,6 +20,7 @@ mit Chromiums virtuellem Authenticator per Passkey an. Tests liegen in `e2e/*.e2
 | Ort | Inhalt |
 |---|---|
 | `src/api/` | `DriveApi` (Schnittstelle zum Server), Datenmodell, Mock-Daten. `schema.gen.ts` ist aus `docs/api/openapi.yaml` generiert (`npm run api:types`), nie von Hand ändern. |
+| `src/vault/` | Tresor im Browser. `wasm/` ist aus `crates/vault-wasm` generiert (`npm run wasm`, braucht Rust mit Ziel `wasm32-unknown-unknown` und `wasm-bindgen-cli` in derselben Version wie die Crate) und liegt im Repo, damit Build und Tests ohne Rust laufen. Nie von Hand ändern. |
 | `src/app/` | Einstieg, Routen, Bereitstellung der API |
 | `src/features/<bereich>/` | Eine Seite pro Ordner: Komponenten, Hooks, Styles, Tests nebeneinander |
 | `src/shared/ui/` | Bausteine ohne Fachwissen: Menü, Dialog, Buttons, Icons |
