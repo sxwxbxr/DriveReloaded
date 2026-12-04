@@ -219,6 +219,22 @@ paths:
             application/json: { schema: { $ref: "#/components/schemas/Entry" } }
         default: { $ref: "#/components/responses/Error" }
 
+  /files/zip:
+    get:
+      x-status: implemented
+      summary: Ordner als ZIP herunterladen (samt Unterordnern)
+      description: |
+        Wird beim Senden erzeugt, ohne Kompression, ZIP64 für Dateien ab 4 GB; Länge vorab unbekannt.
+        Leerer Pfad: die ganze eigene Ablage (`Ablage.zip`). Nicht lesbare Einträge fehlen im Archiv.
+        Bricht das Lesen mitten im Senden ab, endet der Körper vorzeitig (Download schlägt fehl).
+      parameters: [{ $ref: "#/components/parameters/Path" }]
+      responses:
+        "200":
+          description: ZIP mit `Content-Disposition: attachment; filename*=UTF-8''<Ordner>.zip`
+          content:
+            application/zip: { schema: { type: string, format: binary } }
+        "400": { description: Pfad ist eine Datei, kein Ordner }
+        default: { $ref: "#/components/responses/Error" }
   /files/move:
     post:
       x-status: implemented

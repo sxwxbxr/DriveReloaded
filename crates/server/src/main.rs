@@ -1,4 +1,5 @@
 mod admin;
+mod archive;
 mod auth;
 mod drive;
 mod favorites;
@@ -240,6 +241,7 @@ fn router(state: Arc<AppState>) -> Router {
         .merge(oauth::protected_routes())
         .merge(sharing::routes())
         .merge(favorites::routes())
+        .merge(archive::routes())
         // Alles oberhalb braucht eine Anmeldung, alles darunter nicht.
         // Innen zählt `stats` (sieht schon die Anmeldung), aussen prüft `auth::require`.
         .route_layer(middleware::from_fn_with_state(state.clone(), stats::record))
