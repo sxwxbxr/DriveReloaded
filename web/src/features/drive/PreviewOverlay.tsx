@@ -4,7 +4,8 @@ import { useLoad } from '../../shared/lib/useLoad'
 import { IconButton } from '../../shared/ui/IconButton'
 import { EntryIcon } from './EntryIcon'
 import styles from './PreviewOverlay.module.css'
-import { loadText, OFFICE_PREVIEW_BYTES, previewKind, renderWord } from './preview'
+import { loadSheets, loadText, OFFICE_PREVIEW_BYTES, previewKind, renderWord } from './preview'
+import { SheetView } from './SheetView'
 
 interface PreviewOverlayProps {
   entry: DriveEntry
@@ -43,6 +44,7 @@ function Content({ entry, src }: { entry: DriveEntry; src: string }) {
   if (kind === 'video') return <video className={styles.image} src={src} controls autoPlay aria-label={entry.name} onError={() => setFailed(true)} />
   if (kind === 'audio') return <audio className={styles.audio} src={src} controls autoPlay aria-label={entry.name} onError={() => setFailed(true)} />
   if (kind === 'word' && entry.size <= OFFICE_PREVIEW_BYTES) return <WordContent entry={entry} src={src} />
+  if (kind === 'excel' && entry.size <= OFFICE_PREVIEW_BYTES) return <ExcelContent entry={entry} src={src} />
   if (kind === 'pdf') return <iframe className={styles.frame} src={src} title={entry.name} />
   if (kind === 'text') return <TextContent entry={entry} src={src} />
   return <Placeholder entry={entry} />
@@ -73,4 +75,12 @@ function WordContent({ entry, src }: { entry: DriveEntry; src: string }) {
   if (html.status !== 'ready') return <div className={styles.placeholder} aria-busy="true" />
   // sandbox ohne Rechte: keine Skripte, eigener Ursprung, Links in der Datei bleiben wirkungslos.
   return <iframe className={styles.frame} sandbox="" srcDoc={html.data} title={entry.name} />
+}
+
+/** Zellen gehen als Text durch React, deshalb ohne iframe: nichts aus der Datei wird als HTML ausgeführt. */
+function ExcelContent({ entry, src }: { entry: DriveEntry; src: string }) {
+  const [sheets] = useLoad(() => loadSheets(src), src)
+  if (sheets.status === 'error') return <Placeholder entry={entry} />
+  if (sheets.status !== 'ready') return <div className={styles.placeholder} aria-busy="true" />
+  return <SheetView sheets={sheets.data} label={entry.name} />
 }
