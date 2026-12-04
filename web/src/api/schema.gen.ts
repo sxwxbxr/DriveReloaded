@@ -1552,9 +1552,11 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            /** @description Vorschlag für den Nutzernamen */
+                            /** @description Vorschlag für den Nutzernamen; bei `existing_account` der feste Kontoname */
                             name: string | null;
                             expires_at: number;
+                            /** @description true: Link fügt einem bestehenden Konto einen Passkey hinzu (z. B. nach Umzug auf eine neue Adresse); kein Namensfeld zeigen */
+                            existing_account: boolean;
                         };
                     };
                 };
@@ -1582,6 +1584,7 @@ export interface paths {
          * Konto aus Einladung anlegen, Schritt 1 (Passkey erzeugen)
          * @description Name: 1 bis 32 Zeichen, Buchstaben, Ziffern, `.`, `_`, `-`, nicht mit `.` beginnend (sonst 400 `invalid_input`).
          *     Vergeben (ohne Gross/Klein) → 409 `conflict`. Einladung wie bei GET 404/410.
+         *     Bei `existing_account` wird `name` ignoriert und darf fehlen; der Passkey kommt zum bestehenden Konto.
          */
         post: {
             parameters: {
@@ -1595,7 +1598,8 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        name: string;
+                        /** @description Pflicht ausser bei `existing_account` */
+                        name?: string;
                     };
                 };
             };
@@ -3077,6 +3081,8 @@ export interface components {
             quota_bytes?: number | null;
             /** @description Admin-Einladung. Ohne Namen meist die automatische vom ersten Start; sie verfällt, sobald das erste Konto existiert. */
             is_admin: boolean;
+            /** @description Passkey-Einladung für das Konto `name` (nur per CLI `passkey-einladung` auf dem Server) */
+            existing_account: boolean;
             created_at: number;
             expires_at: number;
         };

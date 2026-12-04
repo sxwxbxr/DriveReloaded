@@ -26,6 +26,17 @@ sudo systemd-run --pipe --wait --quiet -p User=drivereloaded -p EnvironmentFile=
 
 Das legt eine neue Admin-Einladung an (24 h, einmal) und gibt den Link aus; der laufende Dienst muss dafür nicht gestoppt werden. Mit dem Link entsteht ein **neues** Admin-Konto; das alte bleibt bestehen.
 
+## Neue Adresse (z. B. Umzug auf drive.sweber.dev)
+
+Passkeys gelten nur für die Adresse, unter der sie angelegt wurden. Nach dem Wechsel von `DR_ORIGIN` in `/etc/drivereloaded.env` und `sudo systemctl restart drivereloaded` braucht jedes Konto einen neuen Passkey für die neue Adresse:
+
+```
+sudo systemd-run --pipe --wait --quiet -p User=drivereloaded -p EnvironmentFile=/etc/drivereloaded.env \
+  -E DR_DATA_DIR=/mnt/media/drive /opt/drivereloaded/drivereloaded-server passkey-einladung seya
+```
+
+Den Link unter der neuen Adresse öffnen und den Passkey anlegen. Er kommt zum **bestehenden** Konto, Dateien und Rechte bleiben. Für weitere Nutzer denselben Befehl mit deren Nutzernamen verwenden. Die alten Passkeys bleiben in der Liste und lassen sich im Profil entfernen.
+
 ## Sicherheit
 
 - Der Link steht im Journal des Pi. Wer dort lesen darf (sudo, Gruppen `adm`/`systemd-journal`), könnte ihn einlösen, solange er offen ist. Nach dem Einlösen ist er wertlos.
