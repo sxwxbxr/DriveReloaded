@@ -96,10 +96,13 @@ pub trait Remote {
 
     /// Lädt `content` hoch. Mit `expected` nur, wenn der Server noch diese
     /// Revision hat; ohne nur, wenn die Datei dort noch nicht existiert.
+    /// `size` ist die Grösse aus dem Scan; grosse Dateien gehen damit in
+    /// Stücken hoch. Weicht der Inhalt davon ab, darf der Upload scheitern.
     fn upload(
         &self,
         path: &SyncPath,
         content: &mut dyn Read,
+        size: u64,
         expected: Option<&Revision>,
     ) -> Result<RemoteFile, RemoteError>;
 
@@ -135,9 +138,10 @@ impl<R: Remote + ?Sized> Remote for Arc<R> {
         &self,
         path: &SyncPath,
         content: &mut dyn Read,
+        size: u64,
         expected: Option<&Revision>,
     ) -> Result<RemoteFile, RemoteError> {
-        (**self).upload(path, content, expected)
+        (**self).upload(path, content, size, expected)
     }
 
     fn delete(&self, path: &SyncPath, expected: &Revision) -> Result<(), RemoteError> {

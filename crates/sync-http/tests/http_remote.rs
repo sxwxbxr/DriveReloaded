@@ -133,6 +133,106 @@ async fn files_list(Query(q): Params) -> Response {
     .into_response()
 }
 
+/// Uploads in Stücken (tus) nach Kennung: Ziel, Länge, Daten, schon einmal abgebrochen.
+struct TusUpload {
+    path: String,
+    length: u64,
+    data: Vec<u8>,
+    broke_once: bool,
+}
+
+static UPLOADS: std::sync::Mutex<Vec<(String, TusUpload)>> = std::sync::Mutex::new(Vec::new());
+static DISCARDED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn with_upload<T>(id: &str, f: impl FnOnce(&mut TusUpload) -> T) -> Option<T> {
+    let mut uploads = UPLOADS.lock().unwrap();
+    uploads.iter_mut().find(|(i, _)| i == id).map(|(_, u)| f(u))
+}
+
+async fn uploads_post(headers: HeaderMap) -> Response {
+    use base64::Engine;
+    let text = |name: &str| {
+        headers
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+    };
+    assert_eq!(text("tus-resumable"), "1.0.0");
+    let length: u64 = text("upload-length").parse().unwrap();
+    let encoded = text("upload-metadata").strip_prefix("path ").unwrap();
+    let path = String::from_utf8(
+        base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .unwrap(),
+    )
+    .unwrap();
+    if parent(&path).is_some_and(|p| !folder_exists(p)) {
+        return error(StatusCode::NOT_FOUND, "not_found");
+    }
+    let id = path.replace(['/', '.'], "_");
+    UPLOADS.lock().unwrap().push((
+        id.clone(),
+        TusUpload {
+            path,
+            length,
+            data: Vec::new(),
+            broke_once: false,
+        },
+    ));
+    (
+        StatusCode::CREATED,
+        [
+            ("location", format!("/api/uploads/{id}")),
+            ("tus-resumable", "1.0.0".into()),
+        ],
+    )
+        .into_response()
+}
+
+async fn uploads_head(axum::extract::Path(id): axum::extract::Path<String>) -> Response {
+    match with_upload(&id, |u| u.data.len()) {
+        Some(offset) => (StatusCode::OK, [("upload-offset", offset.to_string())]).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn uploads_patch(
+    axum::extract::Path(id): axum::extract::Path<String>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    let at: usize = headers["upload-offset"].to_str().unwrap().parse().unwrap();
+    assert_eq!(headers["content-type"], "application/offset+octet-stream");
+    with_upload(&id, |u| {
+        if at != u.data.len() {
+            return error(StatusCode::CONFLICT, "conflict");
+        }
+        // Bricht beim ersten Stück einmal mittendrin ab.
+        if u.path.contains("abbruch") && !u.broke_once {
+            u.broke_once = true;
+            u.data.extend_from_slice(&body[..body.len() / 2]);
+            return error(StatusCode::BAD_GATEWAY, "internal");
+        }
+        u.data.extend_from_slice(&body);
+        if (u.data.len() as u64) < u.length {
+            return (StatusCode::NO_CONTENT, [("upload-offset", u.data.len().to_string())]).into_response();
+        }
+        let hash = ContentHash::of_bytes(&u.data).to_hex();
+        axum::Json(json!({"id": "t", "path": u.path, "name": "x", "is_dir": false, "size": u.length, "modified": 0, "rev": "t1", "mime": null, "blake3": hash})).into_response()
+    })
+    .unwrap_or_else(|| error(StatusCode::NOT_FOUND, "not_found"))
+}
+
+async fn uploads_delete(axum::extract::Path(id): axum::extract::Path<String>) -> StatusCode {
+    DISCARDED.lock().unwrap().push(id.clone());
+    UPLOADS.lock().unwrap().retain(|(i, _)| *i != id);
+    StatusCode::NO_CONTENT
+}
+
+fn uploaded(id: &str) -> Option<Vec<u8>> {
+    with_upload(id, |u| u.data.clone())
+}
+
 fn start_server() -> String {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
@@ -147,6 +247,13 @@ fn start_server() -> String {
                 .route("/api/client/latest", get(client_latest))
                 .route("/api/client/download/{file}", get(client_download))
                 .route("/api/files/move", axum::routing::post(files_move))
+                .route("/api/uploads", axum::routing::post(uploads_post))
+                .route(
+                    "/api/uploads/{id}",
+                    axum::routing::head(uploads_head)
+                        .patch(uploads_patch)
+                        .delete(uploads_delete),
+                )
                 .route(
                     "/api/files",
                     get(files_list).put(files_put).delete(files_delete),
@@ -215,6 +322,7 @@ fn uploads_and_deletes_only_with_matching_revision() {
         .upload(
             &path("a.txt"),
             &mut &b"neu"[..],
+            3,
             Some(&Revision("r1".into())),
         )
         .unwrap();
@@ -224,6 +332,7 @@ fn uploads_and_deletes_only_with_matching_revision() {
         remote.upload(
             &path("a.txt"),
             &mut &b"neu"[..],
+            3,
             Some(&Revision("alt".into()))
         ),
         Err(RemoteError::Conflict)
@@ -255,7 +364,7 @@ fn upload_creates_missing_parent_folders() {
     FOLDERS.lock().unwrap().push("vorhanden".into());
 
     let written = remote
-        .upload(&path("vorhanden/neu/tief/b.txt"), &mut &b"abc"[..], None)
+        .upload(&path("vorhanden/neu/tief/b.txt"), &mut &b"abc"[..], 3, None)
         .unwrap();
 
     assert_eq!(written.rev, Revision("r9".into()));
@@ -315,4 +424,56 @@ fn move_keeps_revision_and_hash_and_creates_the_target_folder() {
 fn lists_only_own_top_level_folders_for_selection() {
     let remote = HttpRemote::new(&start_server(), "geheim").unwrap();
     assert_eq!(remote.top_level_folders().unwrap(), ["Arbeit", "Fotos"]);
+}
+
+#[test]
+fn big_files_go_up_in_pieces_into_new_folders() {
+    let remote = HttpRemote::new(&start_server(), "geheim")
+        .unwrap()
+        .with_chunk_size(4);
+    let data = b"0123456789";
+
+    let written = remote
+        .upload(&path("Stuecke/gross.bin"), &mut &data[..], 10, None)
+        .unwrap();
+
+    assert_eq!(written.rev, Revision("t1".into()));
+    assert_eq!(written.hash, Some(ContentHash::of_bytes(data)));
+    assert_eq!(uploaded("Stuecke_gross_bin").unwrap(), data);
+    assert!(folder_exists("Stuecke"));
+}
+
+#[test]
+fn an_interrupted_piece_resumes_where_the_server_stands() {
+    let remote = HttpRemote::new(&start_server(), "geheim")
+        .unwrap()
+        .with_chunk_size(4);
+    let data = b"0123456789";
+
+    remote
+        .upload(&path("abbruch.bin"), &mut &data[..], 10, None)
+        .unwrap();
+
+    assert_eq!(uploaded("abbruch_bin").unwrap(), data);
+}
+
+#[test]
+fn a_file_that_shrinks_while_uploading_is_discarded_on_the_server() {
+    let remote = HttpRemote::new(&start_server(), "geheim")
+        .unwrap()
+        .with_chunk_size(4);
+
+    let result = remote.upload(&path("schrumpft.bin"), &mut &b"0123456789"[..], 12, None);
+
+    assert!(
+        matches!(result, Err(RemoteError::Rejected(_))),
+        "{result:?}"
+    );
+    assert!(
+        DISCARDED
+            .lock()
+            .unwrap()
+            .contains(&"schrumpft_bin".to_owned())
+    );
+    assert!(uploaded("schrumpft_bin").is_none());
 }

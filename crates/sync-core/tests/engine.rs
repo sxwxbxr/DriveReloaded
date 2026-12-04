@@ -655,3 +655,20 @@ fn selecting_a_folder_again_brings_back_the_newest_state() {
     assert_eq!(remote.contents(), laptop.contents());
     assert_eq!(laptop.read("Fotos/a.jpg").as_deref(), Some(&b"neu"[..]));
 }
+
+/// Wie nach einem Upload, dessen Antwort verloren ging: Der Server hat
+/// den neuen Stand schon, der Client kennt nur die alte rev.
+#[test]
+fn an_upload_whose_answer_was_lost_leaves_no_conflict_copy() {
+    let (remote, mut laptop, _) = setup();
+    laptop.write("a.txt", b"alt");
+    laptop.sync().unwrap();
+    laptop.write("a.txt", b"neu");
+    remote.put("a.txt", b"neu");
+
+    let report = laptop.sync().unwrap();
+
+    assert!(report.conflict_copies.is_empty(), "{report:?}");
+    assert!(report.uploaded.is_empty() && report.downloaded.is_empty());
+    assert_eq!(remote.contents(), laptop.contents());
+}

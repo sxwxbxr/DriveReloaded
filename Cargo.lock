@@ -1324,6 +1324,7 @@ name = "drivereloaded-sync-http"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.23.1",
  "drivereloaded-protocol",
  "drivereloaded-sync-core",
  "reqwest",

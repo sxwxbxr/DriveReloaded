@@ -3,6 +3,9 @@
 //! Blockierend: Der Sync-Kern läuft in einem eigenen Thread des Clients.
 
 use std::io::{Read, Write};
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use std::time::Duration;
 
 use drivereloaded_protocol::{Change, ChangeKind, ChangesPage, ErrorBody};
@@ -14,8 +17,15 @@ use reqwest::blocking::{Client, RequestBuilder, Response};
 use serde::Deserialize;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-/// 100 MB über eine langsame Leitung; grössere Dateien kommen später über tus.
+/// 100 MB über eine langsame Leitung; grössere Dateien gehen in Stücken.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// Stückgrösse für /uploads (Vertrag: 50 MB empfohlen, Cloudflare erlaubt 100 MB).
+/// Kleinere Dateien gehen in einer Anfrage per PUT.
+const CHUNK_SIZE: u64 = 50 * 1024 * 1024;
+/// So oft wird ein abgebrochenes Stück ab dem Stand des Servers fortgesetzt.
+const PIECE_ATTEMPTS: u32 = 3;
+const RETRY_PAUSE: Duration = Duration::from_secs(1);
+const TUS: (&str, &str) = ("tus-resumable", "1.0.0");
 const PAGE_SIZE: &str = "1000";
 const HASH_HEADER: &str = "x-content-blake3";
 
@@ -23,6 +33,7 @@ pub struct HttpRemote {
     client: Client,
     base_url: String,
     token: String,
+    chunk_size: u64,
 }
 
 impl HttpRemote {
@@ -37,7 +48,154 @@ impl HttpRemote {
             client,
             base_url: base_url.trim_end_matches('/').to_owned(),
             token: token.into(),
+            chunk_size: CHUNK_SIZE,
         })
+    }
+
+    /// Nur für Tests: kleinere Stücke, damit sie keine 50 MB brauchen.
+    #[doc(hidden)]
+    pub fn with_chunk_size(mut self, chunk_size: u64) -> Self {
+        self.chunk_size = chunk_size.max(1);
+        self
+    }
+
+    /// Wie `send`; fehlt der Elternordner (404), wird er angelegt und die
+    /// Anfrage wiederholt. So kostet nicht jede Datei Ordner-Anfragen.
+    fn send_creating_parents(
+        &self,
+        path: &SyncPath,
+        builder: RequestBuilder,
+    ) -> Result<Response, RemoteError> {
+        let retry = builder.try_clone();
+        match (self.send(builder), retry) {
+            (Err(RemoteError::NotFound), Some(retry)) if path.as_str().contains('/') => {
+                self.create_parents(path)?;
+                self.send(retry)
+            }
+            (result, _) => result,
+        }
+    }
+
+    /// Grosse Dateien über /uploads (tus 1.0.0), Stück für Stück.
+    fn upload_in_pieces(
+        &self,
+        path: &SyncPath,
+        content: &mut dyn Read,
+        size: u64,
+        expected: Option<&Revision>,
+    ) -> Result<RemoteFile, RemoteError> {
+        let mut metadata = format!("path {}", STANDARD.encode(path.as_str()));
+        if let Some(rev) = expected {
+            metadata.push_str(&format!(",if_match {}", STANDARD.encode(&rev.0)));
+        }
+        let builder = self
+            .request(Method::POST, "/uploads")
+            .header(TUS.0, TUS.1)
+            .header("upload-length", size)
+            .header("upload-metadata", metadata);
+        let created = self.send_creating_parents(path, builder)?;
+        let endpoint = header(&created, "location")
+            .and_then(|location| self.upload_endpoint(&location))
+            .ok_or_else(|| RemoteError::Rejected("Upload-Adresse ungültig".into()))?;
+        let written = self.send_pieces(&endpoint, content, size);
+        if written.is_err() {
+            // Angefangene Daten belegen sonst bis zum Verfall Platz auf dem Server.
+            let _ = self.send(self.request(Method::DELETE, &endpoint).header(TUS.0, TUS.1));
+        }
+        let written = written?;
+        Ok(RemoteFile {
+            path: path.clone(),
+            rev: Revision(written.rev),
+            size,
+            // Fehlt er noch, nimmt der Kern den aus dem Scan.
+            hash: written.blake3.as_deref().and_then(ContentHash::from_hex),
+        })
+    }
+
+    /// `/uploads/<id>` aus dem Location-Header; nur zum eigenen Server, denn
+    /// das Geräte-Token geht mit jedem Stück mit.
+    fn upload_endpoint(&self, location: &str) -> Option<String> {
+        let relative = location.strip_prefix(&self.base_url).unwrap_or(location);
+        let id = relative.strip_prefix("/api/uploads/")?;
+        let plain = !id.is_empty()
+            && id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        plain.then(|| format!("/uploads/{id}"))
+    }
+
+    fn send_pieces(
+        &self,
+        endpoint: &str,
+        content: &mut dyn Read,
+        size: u64,
+    ) -> Result<Written, RemoteError> {
+        let mut offset = 0;
+        loop {
+            let mut piece = Vec::new();
+            content
+                .take(self.chunk_size)
+                .read_to_end(&mut piece)
+                .map_err(|e| RemoteError::Rejected(format!("Datei nicht lesbar: {e}")))?;
+            let end = offset + piece.len() as u64;
+            if piece.is_empty() || end > size {
+                return Err(RemoteError::Rejected(
+                    "Datei hat sich beim Hochladen geändert".into(),
+                ));
+            }
+            if let Some(written) = self.send_piece(endpoint, offset, &piece)? {
+                return Ok(written);
+            }
+            if end == size {
+                return Err(RemoteError::Rejected(
+                    "Server hat den Upload nicht abgeschlossen".into(),
+                ));
+            }
+            offset = end;
+        }
+    }
+
+    /// Hängt `piece` ab `offset` an. Bricht die Verbindung ab, zählt nur, was
+    /// der Server per HEAD meldet; der Rest des Stücks geht erneut. Gibt den
+    /// Eintrag zurück, wenn das Stück die Datei abschloss.
+    fn send_piece(
+        &self,
+        endpoint: &str,
+        offset: u64,
+        piece: &[u8],
+    ) -> Result<Option<Written>, RemoteError> {
+        let mut sent = 0;
+        let mut attempt = 1;
+        loop {
+            let builder = self
+                .request(Method::PATCH, endpoint)
+                .header(TUS.0, TUS.1)
+                .header("upload-offset", offset + sent as u64)
+                .header(
+                    reqwest::header::CONTENT_TYPE,
+                    "application/offset+octet-stream",
+                )
+                .body(piece[sent..].to_vec());
+            match self.send(builder) {
+                Ok(response) if response.status() == reqwest::StatusCode::OK => {
+                    return response.json().map(Some).map_err(unavailable);
+                }
+                Ok(_) => return Ok(None),
+                Err(RemoteError::Unavailable(error)) if attempt < PIECE_ATTEMPTS => {
+                    tracing::debug!(%error, attempt, "Stück abgebrochen, setze fort");
+                    std::thread::sleep(RETRY_PAUSE);
+                    let head =
+                        self.send(self.request(Method::HEAD, endpoint).header(TUS.0, TUS.1))?;
+                    let on_server = header(&head, "upload-offset")
+                        .and_then(|raw| raw.parse::<u64>().ok())
+                        .filter(|at| (offset..=offset + piece.len() as u64).contains(at))
+                        .ok_or_else(|| RemoteError::Rejected("Upload-Stand passt nicht".into()))?;
+                    sent = (on_server - offset) as usize;
+                    attempt += 1;
+                }
+                Err(error) => return Err(error),
+            }
+        }
     }
 
     fn request(&self, method: Method, endpoint: &str) -> RequestBuilder {
@@ -201,13 +359,24 @@ impl Remote for HttpRemote {
         &self,
         path: &SyncPath,
         content: &mut dyn Read,
+        size: u64,
         expected: Option<&Revision>,
     ) -> Result<RemoteFile, RemoteError> {
-        // shortcut: ganze Datei im Speicher und eine Anfrage (Cloudflare: 100 MB), tus-Upload in Stücken folgt mit /uploads.
+        if size > self.chunk_size {
+            return self.upload_in_pieces(path, content, size, expected);
+        }
+        // Kleine Dateien in einer Anfrage; ist die Datei seit dem Scan
+        // gewachsen, lieber scheitern als unbegrenzt in den Speicher lesen.
         let mut bytes = Vec::new();
         content
+            .take(self.chunk_size + 1)
             .read_to_end(&mut bytes)
             .map_err(|e| RemoteError::Rejected(format!("Datei nicht lesbar: {e}")))?;
+        if bytes.len() as u64 > self.chunk_size {
+            return Err(RemoteError::Rejected(
+                "Datei hat sich beim Hochladen geändert".into(),
+            ));
+        }
         let hash = ContentHash::of_bytes(&bytes);
         let size = bytes.len() as u64;
         let builder = with_if_match(
@@ -216,16 +385,7 @@ impl Remote for HttpRemote {
             expected,
         )
         .body(bytes);
-        // Der Server legt keine Elternordner an; erst bei 404 anlegen, damit
-        // nicht jede Datei Ordner-Anfragen kostet.
-        let retry = builder.try_clone();
-        let response = match (self.send(builder), retry) {
-            (Err(RemoteError::NotFound), Some(retry)) if path.as_str().contains('/') => {
-                self.create_parents(path)?;
-                self.send(retry)?
-            }
-            (result, _) => result?,
-        };
+        let response = self.send_creating_parents(path, builder)?;
         let written: Written = response.json().map_err(unavailable)?;
         Ok(RemoteFile {
             path: path.clone(),
@@ -383,6 +543,29 @@ mod tests {
             size: 5,
             blake3,
             modified: 0,
+        }
+    }
+
+    #[test]
+    fn upload_pieces_go_only_to_the_own_server() {
+        let remote = HttpRemote::new("https://drive.example", "t").unwrap();
+        for own in [
+            "/api/uploads/ab-1_c",
+            "https://drive.example/api/uploads/ab-1_c",
+        ] {
+            assert_eq!(
+                remote.upload_endpoint(own).as_deref(),
+                Some("/uploads/ab-1_c")
+            );
+        }
+        for foreign in [
+            "https://fremd.example/api/uploads/x",
+            "//fremd.example/api/uploads/x",
+            "/api/uploads/../files",
+            "/api/uploads/%2e%2e",
+            "/api/uploads/",
+        ] {
+            assert_eq!(remote.upload_endpoint(foreign), None, "{foreign}");
         }
     }
 
