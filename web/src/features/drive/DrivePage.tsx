@@ -77,6 +77,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
     share: (entry) => setSharing(entry),
     trash: (entry) => trashAll([entry]),
     restore: (entry) => restoreAll([entry]),
+    favorite: (entry, on) => run(() => api.setFavorite(entry, on), { message: on ? 'Zu Favoriten hinzugefügt' : 'Aus Favoriten entfernt' }),
   }
 
   /** Speichern mit `if_match`: hat jemand die Datei inzwischen geändert, kommt 412 statt Überschreiben. */

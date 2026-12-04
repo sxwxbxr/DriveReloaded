@@ -86,6 +86,23 @@ export class MockDriveApi implements DriveApi {
     return this.respond(() => sortForDisplay([...this.entries.values()].filter((e) => /^~[^/]+\/[^/]+$/.test(e.path))))
   }
 
+  /** Ids in Reihenfolge des Hinzufügens; Gelöschtes fehlt in der Liste, bleibt aber gemerkt. */
+  private readonly favorites = new Set<EntryId>()
+
+  listFavorites() {
+    return this.respond(() => [...this.favorites].reverse().flatMap((id) => this.entries.get(id) ?? []))
+  }
+
+  setFavorite(entry: DriveEntry, on: boolean) {
+    return this.respond(() => {
+      if (!on) return void this.favorites.delete(entry.id)
+      // Wirft not_found wie der Server; erneutes Hinzufügen rückt nach vorn.
+      const id = this.current(entry).id
+      this.favorites.delete(id)
+      this.favorites.add(id)
+    })
+  }
+
   listVault() {
     return this.respond((): DriveEntry[] => [])
   }
