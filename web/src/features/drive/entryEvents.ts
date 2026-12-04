@@ -7,6 +7,7 @@ import type { SelectMode } from './selection'
 export interface EntryHandlers {
   onSelect: (entry: DriveEntry, mode: SelectMode) => void
   onSelectAll: () => void
+  onSelectNone: () => void
   onOpen: (entry: DriveEntry) => void
   onMenu: (entry: DriveEntry, at: Point) => void
   onDelete: (entry: DriveEntry) => void
@@ -52,6 +53,7 @@ export function entryKeyDown(event: KeyboardEvent, entry: DriveEntry, handlers: 
     handlers.onSelect(entry, selectMode(event))
   } else if (event.key === 'a' && (event.ctrlKey || event.metaKey)) {
     event.preventDefault()
-    handlers.onSelectAll()
+    handlers.onSelectAll()  } else if (event.key === 'Escape') {
+    handlers.onSelectNone()
   }
 }
