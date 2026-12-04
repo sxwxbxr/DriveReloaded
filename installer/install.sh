@@ -167,8 +167,10 @@ konten_sichern() {
 
 # Die Unit aus dem Repo, nur Datenpfad und Einhängepunkt angepasst
 dienst_einrichten() {
-  local einh=$1 daten=$2 origin=$3
-  sed -e "s#/mnt/media/drive#$daten#g" -e "s#^RequiresMountsFor=.*#RequiresMountsFor=$einh#" \
+  local einh=$1 daten=$2 origin=$3 backup=$4 ohne_backup=()
+  # Ohne Sicherung kein DR_BACKUP_JSON: dann meldet die Verwaltung „nicht eingerichtet“
+  [ -n "$backup" ] || ohne_backup=(-e '/^Environment=DR_BACKUP_JSON/d')
+  sed -e "s#/mnt/media/drive#$daten#g" -e "s#^RequiresMountsFor=.*#RequiresMountsFor=$einh#" "${ohne_backup[@]}" \
     "$OPT/deploy/drivereloaded.service" >/etc/systemd/system/drivereloaded.service
   grep -q "^DR_ORIGIN=" /etc/drivereloaded.env 2>/dev/null || echo "DR_ORIGIN=$origin" >/etc/drivereloaded.env
   systemctl daemon-reload
@@ -400,7 +402,7 @@ backup_einrichten() {
   if [ -f "$env" ]; then pw=$(. "$env" && echo "${RESTIC_PASSWORD:-}"); fi
   pw=${pw:-$(head -c 24 /dev/urandom | base64)}
   install -d -m 755 /etc/drivereloaded
-  (umask 077 && printf 'RESTIC_REPOSITORY=%q\nRESTIC_PASSWORD=%q\nRESTIC_HOST=%q\nDR_DATA_DIR=%q\n' "$repo" "$pw" "$host" "$daten" >"$env")
+  (umask 077 && printf 'RESTIC_REPOSITORY=%q\nRESTIC_PASSWORD=%q\nRESTIC_HOST=%q\nDR_DATA_DIR=%q\nDR_BACKUP_HOST=%q\n' "$repo" "$pw" "$host" "$daten" "$(hostname -s)" >"$env")
   install -m 755 "$OPT/deploy/drivereloaded-backup.sh" /usr/local/sbin/drivereloaded-backup
   install -m 644 "$OPT/deploy/drivereloaded-backup.service" "$OPT/deploy/drivereloaded-backup.timer" /etc/systemd/system/
   # shellcheck source=/dev/null
@@ -477,12 +479,13 @@ main() {
   # Für späteres --entfernen; nicht beim Lauf aus /opt selbst oder per Pipe
   if [ -f "$0" ] && ! [ "$0" -ef "$OPT/install.sh" ]; then install -m 755 "$0" "$OPT/install.sh"; fi
   caddy_einrichten "$host" "$mcp"
-  dienst_einrichten "$einh" "$daten" "$origin"
+  dienst_einrichten "$einh" "$daten" "$origin" "$backup"
   mcp_einrichten "$mcp"
   smart_einrichten "$smart"
   schluessel=$(backup_einrichten "$daten" "$backup" "$neu")
   install -d -m 755 /etc/drivereloaded
-  printf 'einh=%q\ndaten=%q\nhost=%q\norigin=%q\nmcp=%q\nsmart=%q\nbackup=%q\n' "$einh" "$daten" "$host" "$origin" "$mcp" "$smart" "$backup" >"$CONF"
+  # Nur root: backup kann die rest-server-Adresse mit Passwort enthalten
+  (umask 077 && printf 'einh=%q\ndaten=%q\nhost=%q\norigin=%q\nmcp=%q\nsmart=%q\nbackup=%q\n' "$einh" "$daten" "$host" "$origin" "$mcp" "$smart" "$backup" >"$CONF") && chmod 600 "$CONF"
   warte_auf_dienst "$host" || zurueck_zur_alten_version "$host"
   rm -rf "$OPT.vorher"
 

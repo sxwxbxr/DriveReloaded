@@ -23,8 +23,8 @@ pruefe() { echo "• $1"; docker exec $C bash -c "$2" || { echo "FEHLGESCHLAGEN:
 pruefe "Erstinstallation auf der Systemplatte zeigt den Admin-Link und den Schlüssel der Sicherung" \
   'mkdir -p /mnt/sich && mount -t tmpfs tmpfs /mnt/sich && cd /root && DR_ORDNER=/ DR_BACKUP=/mnt/sich bash install.sh --paket paket.tar.gz | tee /tmp/aus &&
    grep -q "/einladung/" /tmp/aus && grep -q "Schlüssel der Sicherung" /tmp/aus'
-pruefe "Datenordner gehört nur dem Dienst" \
-  '[ "$(stat -c %U:%a /srv/drivereloaded)" = drivereloaded:700 ]'
+pruefe "Datenordner gehört nur dem Dienst, Einstellungen nur root" \
+  '[ "$(stat -c %U:%a /srv/drivereloaded)" = drivereloaded:700 ] && [ "$(stat -c %U:%a /etc/drivereloaded/install.conf)" = root:600 ]'
 pruefe "Unit zeigt auf den gewählten Ordner" \
   'grep -qx "Environment=DR_DATA_DIR=/srv/drivereloaded" /etc/systemd/system/drivereloaded.service && grep -qx "RequiresMountsFor=/" /etc/systemd/system/drivereloaded.service'
 pruefe "Zertifikat per http, Oberfläche und API per https" \
@@ -40,11 +40,19 @@ pruefe "Fremdes Programm auf dem MCP-Port bricht die Einrichtung ab" \
    source /root/install.sh && ! (mcp_einrichten 1) 2>/dev/null; r=$?; kill $p; wait $p || true; systemctl start drivereloaded-mcp; exit $r'
 pruefe "Sicherung läuft und legt einen Stand an" \
   '[ "$(stat -c %a /etc/drivereloaded/restic.env)" = 600 ] && systemctl is-active -q drivereloaded-backup.timer &&
-   systemctl start drivereloaded-backup && (set -a; . /etc/drivereloaded/restic.env; restic snapshots --json | grep -q "\"id\"")'
+   systemctl start drivereloaded-backup && (set -a; . /etc/drivereloaded/restic.env; restic snapshots --json | grep -q "\"id\"") &&
+   grep -qE "\"result\":\"ok\",\"last_run_at\":[0-9]+,\"last_ok_at\":[0-9]+" /var/lib/drivereloaded/backup.json && [ "$(stat -c %a /var/lib/drivereloaded/backup.json)" = 644 ]'
+pruefe "rest-server: aus heisst skipped, Zertifikatsfehler heisst failed, last_ok_at bleibt" \
+  'E=/etc/drivereloaded/restic.env; cp $E /tmp/env && B=/var/lib/drivereloaded/backup.json &&
+   printf "RESTIC_REPOSITORY=rest:http://127.0.0.1:9/x\nRESTIC_PASSWORD=x\nRESTIC_HOST=127.0.0.1:9\n" >$E && /usr/local/sbin/drivereloaded-backup >/dev/null &&
+   grep -qE "\"result\":\"skipped\".*\"last_ok_at\":[0-9]+" $B &&
+   printf "RESTIC_REPOSITORY=rest:https://127.0.0.1:443/x\nRESTIC_PASSWORD=x\nRESTIC_HOST=127.0.0.1:443\n" >$E && ! /usr/local/sbin/drivereloaded-backup 2>/dev/null &&
+   grep -q "\"result\":\"failed\".*Zertifikat" $B; r=$?; cp /tmp/env $E; exit $r'
 pruefe "Sicherung auf derselben Platte wie die Daten wird abgelehnt" \
   'source /root/install.sh && ! (DR_ORDNER=/ DR_BACKUP=/var backup_waehlen /srv/drivereloaded) 2>/dev/null'
 pruefe "Fehlt die Sicherungsplatte, legt die Sicherung nichts auf der Systemplatte an" \
-  'umount /mnt/sich && ! systemctl start drivereloaded-backup 2>/dev/null && [ -z "$(ls -A /mnt/sich)" ]'
+  'umount /mnt/sich && ! systemctl start drivereloaded-backup 2>/dev/null && [ -z "$(ls -A /mnt/sich)" ] &&
+   grep -qE "\"result\":\"failed\".*\"last_ok_at\":[0-9]+.*eingebunden" /var/lib/drivereloaded/backup.json'
 pruefe "Beschädigtes Paket aus dem Download wird abgelehnt" \
   'mkdir -p /root/dl && cp /root/paket.tar.gz /root/dl/drivereloaded-$(uname -m).tar.gz && echo "0000  drivereloaded-$(uname -m).tar.gz" >/root/dl/drivereloaded-$(uname -m).tar.gz.sha256 &&
    cd /root && ! DR_QUELLE=file:///root/dl bash install.sh >/tmp/aus4 2>&1 && grep -q "Prüfsumme falsch" /tmp/aus4'
