@@ -164,7 +164,8 @@ export class HttpDriveApi implements DriveApi {
   }
 
   thumbnailUrl(entry: DriveEntry, size: 256 | 1024): string | null {
-    if (entry.isDir || !THUMBNAIL_TYPES.has(entry.mime ?? '')) return null
+    // Tresor-Inhalte sind verschlüsselt, der Server kann sie nicht verkleinern.
+    if (entry.isDir || entry.vault || !THUMBNAIL_TYPES.has(entry.mime ?? '')) return null
     return apiUrl('/files/thumbnail', { path: entry.path, size, rev: entry.rev })
   }
 

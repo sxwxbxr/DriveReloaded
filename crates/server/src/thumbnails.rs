@@ -111,11 +111,21 @@ pub fn prune(data_dir: &Path, before: std::time::SystemTime) -> io::Result<usize
         Err(e) => return Err(e),
     };
     let mut removed = 0;
-    for entry in entries {
-        let entry = entry?;
-        if entry.metadata()?.modified()? < before {
-            std::fs::remove_file(entry.path())?;
-            removed += 1;
+    for entry in entries.flatten() {
+        // Je Datei weitermachen: eine `.tmp` kann gerade umbenannt werden.
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| t < before);
+        if !old {
+            continue;
+        }
+        match std::fs::remove_file(entry.path()) {
+            Ok(()) => removed += 1,
+            Err(e) => tracing::warn!(
+                "Vorschaubild {} nicht gelöscht: {e}",
+                entry.path().display()
+            ),
         }
     }
     Ok(removed)
