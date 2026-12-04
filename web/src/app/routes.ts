@@ -18,6 +18,7 @@ export const ACCESS_ROUTE = '/zugaenge'
 export const MY_SHARES_ROUTE = '/freigaben'
 export const PROFILE_ROUTE = '/profil'
 export const ACTIVITY_ROUTE = '/aktivitaet'
+export const SYNC_APP_ROUTE = '/hilfe/computer'
 /** Muss zur Einladungs-URL des Servers passen: `/einladung/{token}`. */
 export const INVITE_ROUTE = '/einladung/:token'
 /** Wohin nach dem Anmelden, als `?weiter=`; nur Pfade dieser Seite. */

@@ -1,4 +1,6 @@
+import { Link } from 'react-router'
 import type { TokenKind } from '../../api/types'
+import { SYNC_APP_ROUTE } from '../../app/routes'
 import styles from './AccessPage.module.css'
 import { isPrivateHost } from './privateHost'
 
@@ -9,7 +11,10 @@ export function TokenHelp() {
       <summary>Was wähle ich?</summary>
       <dl>
         <dt>Gerät (Sync)</dt>
-        <dd>Für die DriveReloaded-App auf Windows oder Mac. Sie hält einen Ordner auf dem Computer mit deiner Ablage gleich.</dd>
+        <dd>
+          Für die DriveReloaded-App auf Windows oder Mac. Sie hält einen Ordner auf dem Computer mit deiner Ablage gleich.{' '}
+          <Link to={SYNC_APP_ROUTE}>Download und Anleitung</Link>
+        </dd>
         <dt>KI (MCP)</dt>
         <dd>
           Für KI-Programme wie Claude Code, die deine Dateien lesen oder ablegen sollen. Den Tresor sehen sie nie. Für Claude oder ChatGPT als

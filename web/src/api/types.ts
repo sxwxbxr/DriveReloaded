@@ -114,6 +114,16 @@ export interface UploadProgress {
   totalBytes: number
 }
 
+/** Plattformen, für die es den Sync-Client gibt (GET /client/latest). */
+export type ClientPlatform = 'windows-x86_64' | 'macos-aarch64' | 'macos-x86_64'
+
+export interface ClientRelease {
+  version: string
+  size: number
+  /** Relativ, gleiche Anmeldung; taugt direkt als Download-Link. */
+  url: string
+}
+
 export type ApiErrorCode = components['schemas']['ErrorCode']
 
 export class ApiError extends Error {
