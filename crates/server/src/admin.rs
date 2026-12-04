@@ -774,9 +774,7 @@ mod tests {
             (status, body["maintenance"].as_bool()),
             (StatusCode::OK, Some(true))
         );
-        assert!(
-            body["disk"]["smart_ok"].is_boolean() && body["system"]["ram_total_bytes"].is_u64()
-        );
+        assert!(body["disk"]["smart_ok"].is_null() && body["system"]["ram_total_bytes"].is_u64());
 
         let req = Request::post("/api/admin/actions/gibtsnicht")
             .header(header::COOKIE, &admin)
