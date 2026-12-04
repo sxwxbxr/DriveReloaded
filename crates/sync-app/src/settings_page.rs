@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use crate::config::Config;
 
 const PAGE: &str = include_str!("einstellungen.html");
+/// Vorschlag bei der ersten Einrichtung; eigene Server trägt man selbst ein.
+const DEFAULT_SERVER: &str = "https://drive.sweber.dev";
 
 /// Was das Formular beim Öffnen zeigt.
 #[derive(Serialize)]
@@ -25,7 +27,7 @@ pub struct StartValues {
 impl StartValues {
     pub fn new(config: Option<&Config>, default_device_name: String, autostart: bool) -> Self {
         Self {
-            server_url: config.map(|c| c.server_url.clone()).unwrap_or_default(),
+            server_url: config.map_or_else(|| DEFAULT_SERVER.into(), |c| c.server_url.clone()),
             device_name: config.map_or(default_device_name, |c| c.device_name.clone()),
             sync_root: config
                 .map(|c| c.sync_root.to_string_lossy().into_owned())
@@ -79,6 +81,13 @@ pub fn script_literal(value: &(impl Serialize + ?Sized)) -> serde_json::Result<S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_setup_suggests_the_own_server() {
+        let start = StartValues::new(None, "PC".into(), false);
+        assert_eq!(start.server_url, DEFAULT_SERVER);
+        assert!(crate::config::is_secure_url(&start.server_url));
+    }
 
     #[test]
     fn start_values_cannot_break_out_of_the_script() {
