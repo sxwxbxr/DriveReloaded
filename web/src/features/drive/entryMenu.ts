@@ -19,7 +19,7 @@ export function entryMenu(section: Section, entry: DriveEntry, commands: EntryCo
 
   const items: MenuItem[] = []
   if (entry.isDir && browse) items.push({ label: 'Öffnen', icon: 'folder', onSelect: () => commands.open(entry) })
-  if (!entry.isDir) items.push({ label: 'Herunterladen', icon: 'download', onSelect: () => commands.download(entry) })
+  items.push({ label: 'Herunterladen', icon: 'download', onSelect: () => commands.download(entry) })
   if (edit && isOwn(entry)) items.push({ label: 'Teilen', icon: 'shared', onSelect: () => commands.share(entry) })
   if (edit) {
     items.push({ label: 'Umbenennen', icon: 'edit', onSelect: () => commands.rename(entry) })
