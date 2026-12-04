@@ -92,13 +92,17 @@ pub fn random_salt() -> Result<[u8; SALT_LEN]> {
 /// Vorher NFC: dasselbe „ä“ kommt je nach Gerät als ein oder zwei Zeichen und gäbe sonst einen
 /// anderen Schlüssel.
 pub fn kek_from_passphrase(passphrase: &str, salt: &[u8; SALT_LEN]) -> Result<Key> {
+    argon2id(passphrase, salt, ARGON2_MIB * 1024, ARGON2_PASSES)
+}
+
+fn argon2id(passphrase: &str, salt: &[u8], kib: u32, passes: u32) -> Result<Key> {
     let mut normalized: String = passphrase.nfc().collect();
-    let key = argon2id(&normalized, salt, ARGON2_MIB * 1024, ARGON2_PASSES);
+    let key = argon2id_raw(&normalized, salt, kib, passes);
     normalized.zeroize();
     key
 }
 
-fn argon2id(passphrase: &str, salt: &[u8], kib: u32, passes: u32) -> Result<Key> {
+fn argon2id_raw(passphrase: &str, salt: &[u8], kib: u32, passes: u32) -> Result<Key> {
     let params =
         argon2::Params::new(kib, passes, 1, Some(KEY_LEN)).map_err(|_| Error::InvalidInput)?;
     let argon = argon2::Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params);
@@ -318,6 +322,9 @@ pub fn decrypt_file(vault: &Key, sealed: &[u8]) -> Result<Vec<u8>> {
     }
     Ok(out)
 }
+
+mod wrapping;
+pub use wrapping::{PRF_SALT_LEN, Wrapping};
 
 #[cfg(test)]
 mod tests;
