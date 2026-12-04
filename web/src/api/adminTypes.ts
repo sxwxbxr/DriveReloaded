@@ -85,12 +85,16 @@ export interface Invite {
   quotaBytes: number | null
   /** Lädt zu einem Admin-Konto ein; ohne Namen meist die automatische vom ersten Start. */
   isAdmin: boolean
+  /** Passkey für das bestehende Konto `name`. */
+  existingAccount: boolean
   createdAt: number
   expiresAt: number
 }
 
 export interface NewInvite {
   name: string | null
+  /** Bestehendes Konto: der Link fügt ihm einen Passkey hinzu, `name` und Kontingent zählen dann nicht. */
+  user: string | null
   quotaBytes: number | null
   /** 1 bis 720 */
   validHours: number

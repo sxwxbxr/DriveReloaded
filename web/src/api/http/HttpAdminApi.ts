@@ -37,8 +37,8 @@ export class HttpAdminApi implements AdminApi {
     return (await requestJson<Wire['Invite'][]>('GET', apiUrl('/admin/invites'))).map(toInvite)
   }
 
-  async createInvite({ name, quotaBytes, validHours }: NewInvite) {
-    const body = { name, quota_bytes: quotaBytes, valid_hours: validHours }
+  async createInvite({ name, user, quotaBytes, validHours }: NewInvite) {
+    const body = { name, user, quota_bytes: quotaBytes, valid_hours: validHours }
     const created = await requestJson<Wire['Invite'] & { url: string }>('POST', apiUrl('/admin/invites'), body)
     return { ...toInvite(created), url: created.url }
   }
@@ -140,6 +140,7 @@ function toInvite(wire: Wire['Invite']): Invite {
     name: wire.name ?? null,
     quotaBytes: wire.quota_bytes ?? null,
     isAdmin: wire.is_admin,
+    existingAccount: wire.existing_account ?? false,
     createdAt: wire.created_at,
     expiresAt: wire.expires_at,
   }

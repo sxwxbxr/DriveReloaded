@@ -27,6 +27,22 @@ describe('HttpAuthApi', () => {
     expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({ credential: { id: 'c1', type: 'public-key' } })
   })
 
+  it('adds a passkey to an existing account without sending a name', async () => {
+    vi.stubGlobal('PublicKeyCredential', FakeCredential)
+    vi.stubGlobal('navigator', { credentials: { create: vi.fn().mockResolvedValue(new FakeCredential()) } })
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(json({ name: 'Seya', expires_at: 9, existing_account: true }))
+      .mockResolvedValueOnce(json({ options: { challenge: 'abc' } }))
+      .mockResolvedValueOnce(json({ id: 'u1', name: 'Seya', is_admin: true, used_bytes: 1, quota_bytes: null }))
+    vi.stubGlobal('fetch', fetchMock)
+    const api = new HttpAuthApi()
+    expect(await api.invite('t')).toEqual({ name: 'Seya', expiresAt: 9, existingAccount: true })
+    await api.acceptInvite('t', null)
+    expect(fetchMock.mock.calls[1]![0]).toBe('/api/invites/t/register/start')
+    expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({})
+  })
+
   it('treats a cancelled passkey prompt as unauthorized', async () => {
     vi.stubGlobal('PublicKeyCredential', FakeCredential)
     vi.stubGlobal('navigator', { credentials: { get: vi.fn().mockRejectedValue(new DOMException('abgebrochen', 'NotAllowedError')) } })

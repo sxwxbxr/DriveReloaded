@@ -4,6 +4,8 @@ import type { MockDriveApi } from './MockDriveApi'
 
 /** Gültige Einladung im Mock: /einladung/demo. */
 export const MOCK_INVITE_TOKEN = 'demo'
+/** Passkey-Einladung für das bestehende Konto „Seya“. */
+export const MOCK_PASSKEY_INVITE_TOKEN = 'umzug'
 
 /** Ohne Passkey-Abfrage: der Mock meldet sofort an und ab, indem er die Sitzung der Mock-Ablage umschaltet. */
 export class MockAuthApi implements AuthApi {
@@ -38,12 +40,19 @@ export class MockAuthApi implements AuthApi {
 
   async invite(token: string) {
     if (token === 'abgelaufen') throw new ApiError('gone', 'Einladung abgelaufen')
+    const expiresAt = Math.floor(Date.now() / 1000) + 86_400
+    if (token === MOCK_PASSKEY_INVITE_TOKEN) return { name: 'Seya', expiresAt, existingAccount: true }
     if (token !== MOCK_INVITE_TOKEN) throw new ApiError('not_found', 'Einladung unbekannt')
-    return { name: 'Mia', expiresAt: Math.floor(Date.now() / 1000) + 86_400 }
+    return { name: 'Mia', expiresAt, existingAccount: false }
   }
 
-  async acceptInvite(token: string, name: string) {
-    await this.invite(token)
+  async acceptInvite(token: string, name: string | null) {
+    const invite = await this.invite(token)
+    if (invite.existingAccount) {
+      this.drive.signedIn = true
+      return this.drive.me()
+    }
+    if (name === null) throw new ApiError('invalid_input', 'Name fehlt')
     // Wie der Vertrag: 1 bis 32 Zeichen aus Buchstaben, Ziffern, `.`, `_`, `-`, nicht mit `.` am Anfang.
     if (!/^(?!\.)[\p{L}\p{N}._-]{1,32}$/u.test(name.trim())) throw new ApiError('invalid_input', 'Name ungültig')
     this.drive.signedIn = true

@@ -36,11 +36,12 @@ export class MockAdminApi implements AdminApi {
     return [...this.inviteList]
   }
 
-  async createInvite({ name, quotaBytes, validHours }: NewInvite) {
+  async createInvite({ name, user, quotaBytes, validHours }: NewInvite) {
+    if (user !== null && !USERS_FIXTURE.some((u) => u.name === user)) throw new ApiError('not_found', 'Nutzer fehlt')
     if (!Number.isInteger(validHours) || validHours < 1 || validHours > 720) throw new ApiError('invalid_input', 'Gültigkeit 1 bis 720 h')
     if (quotaBytes !== null && quotaBytes <= 0) throw new ApiError('invalid_input', 'Kontingent muss positiv sein')
     const now = this.now()
-    const invite: Invite = { id: `i${this.nextInvite++}`, name, quotaBytes, isAdmin: false, createdAt: now, expiresAt: now + validHours * 3600 }
+    const invite: Invite = { id: `i${this.nextInvite++}`, name: user ?? name, quotaBytes: user ? null : quotaBytes, isAdmin: false, existingAccount: user !== null, createdAt: now, expiresAt: now + validHours * 3600 }
     this.inviteList = [...this.inviteList, invite]
     return { ...invite, url: `https://drive.sweber.dev/einladung/${invite.id}` }
   }

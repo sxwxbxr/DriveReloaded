@@ -19,13 +19,14 @@ describe('MockAdminApi', () => {
 
   it('creates and revokes invites and checks the validity', async () => {
     const api = new MockAdminApi(() => 1000)
-    const created = await api.createInvite({ name: 'Mia', quotaBytes: null, validHours: 24 })
+    const created = await api.createInvite({ name: 'Mia', user: null, quotaBytes: null, validHours: 24 })
     expect(created).toMatchObject({ name: 'Mia', expiresAt: 1000 + 86_400 })
     expect(created.url).toContain(created.id)
     expect(await api.invites()).toHaveLength(1)
     await api.revokeInvite(created.id)
     expect(await api.invites()).toEqual([])
-    await expect(api.createInvite({ name: null, quotaBytes: null, validHours: 721 })).rejects.toMatchObject({ code: 'invalid_input' })
+    await expect(api.createInvite({ name: null, user: 'Niemand', quotaBytes: null, validHours: 24 })).rejects.toMatchObject({ code: 'not_found' })
+    await expect(api.createInvite({ name: null, user: null, quotaBytes: null, validHours: 721 })).rejects.toMatchObject({ code: 'invalid_input' })
   })
 
   it('returns errors for the requested window', async () => {

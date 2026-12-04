@@ -6,9 +6,11 @@ import type { Account, ApiToken, NewToken, Passkey } from './types'
 export type ConsentRequest = Omit<paths['/oauth/consent']['post']['requestBody']['content']['application/json'], 'approve'>
 
 export interface InviteInfo {
-  /** Vorschlag für den Nutzernamen */
+  /** Vorschlag für den Nutzernamen; bei `existingAccount` der feste Kontoname */
   name: string | null
   expiresAt: number
+  /** Link fügt einem bestehenden Konto einen Passkey hinzu (z. B. nach Umzug auf eine neue Adresse). */
+  existingAccount: boolean
 }
 
 /**
@@ -22,8 +24,8 @@ export interface AuthApi {
   logout(): Promise<void>
   /** GET /invites/{token} */
   invite(token: string): Promise<InviteInfo>
-  /** POST /invites/{token}/register/start + finish, legt Konto und Sitzung an */
-  acceptInvite(token: string, name: string): Promise<Account>
+  /** POST /invites/{token}/register/start + finish, legt Konto (bei `existingAccount` nur den Passkey) und Sitzung an; `name: null` bei `existingAccount` */
+  acceptInvite(token: string, name: string | null): Promise<Account>
   /** POST /oauth/consent; liefert die Adresse, zu der der Browser zurück zum Client geht */
   consent(request: ConsentRequest, approve: boolean): Promise<string>
   /** GET /tokens, nur die eigenen */

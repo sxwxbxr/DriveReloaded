@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import type { NewInvite } from '../../api/adminTypes'
+import { useAdminApi } from '../../app/AdminApiContext'
+import { useLoad } from '../../shared/lib/useLoad'
 import { Button } from '../../shared/ui/Button'
 import { Dialog, DialogActions } from '../../shared/ui/Dialog'
 import formStyles from '../../shared/ui/NameDialog.module.css'
@@ -17,8 +19,11 @@ interface InviteDialogProps {
   onClose: () => void
 }
 
-/** Neue Einladung: Name und Kontingent sind freiwillig. */
+/** Neue Einladung: Name und Kontingent sind freiwillig. Für ein bestehendes Konto nur ein weiterer Passkey. */
 export function InviteDialog({ error, onSubmit, onClose }: InviteDialogProps) {
+  const api = useAdminApi()
+  const [users] = useLoad(() => api.users(), 'users')
+  const [user, setUser] = useState('')
   const [name, setName] = useState('')
   const [quotaGb, setQuotaGb] = useState('')
   const [validHours, setValidHours] = useState<number>(168)
@@ -28,22 +33,35 @@ export function InviteDialog({ error, onSubmit, onClose }: InviteDialogProps) {
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (!quotaValid) return
-    onSubmit({ name: name.trim() || null, quotaBytes: quota === null ? null : Math.round(quota * GB), validHours })
+    onSubmit({ name: name.trim() || null, user: user || null, quotaBytes: quota === null ? null : Math.round(quota * GB), validHours })
   }
 
   return (
     <Dialog title="Nutzer einladen" onClose={onClose}>
       <form className={formStyles.form} onSubmit={submit}>
-        <input aria-label="Name" placeholder="Name" className={formStyles.input} value={name} onChange={(e) => setName(e.target.value)} />
-        <input
-          aria-label="Kontingent in GB"
-          placeholder="Kontingent in GB"
-          inputMode="decimal"
-          className={formStyles.input}
-          value={quotaGb}
-          aria-invalid={quotaValid ? undefined : true}
-          onChange={(e) => setQuotaGb(e.target.value)}
-        />
+        <select aria-label="Für" className={formStyles.input} value={user} onChange={(e) => setUser(e.target.value)}>
+          <option value="">Neues Konto</option>
+          {users.status === 'ready' &&
+            users.data.map((u) => (
+              <option key={u.id} value={u.name}>
+                Passkey für {u.name}
+              </option>
+            ))}
+        </select>
+        {!user && (
+          <>
+            <input aria-label="Name" placeholder="Name" className={formStyles.input} value={name} onChange={(e) => setName(e.target.value)} />
+            <input
+              aria-label="Kontingent in GB"
+              placeholder="Kontingent in GB"
+              inputMode="decimal"
+              className={formStyles.input}
+              value={quotaGb}
+              aria-invalid={quotaValid ? undefined : true}
+              onChange={(e) => setQuotaGb(e.target.value)}
+            />
+          </>
+        )}
         <select aria-label="Gültig" className={formStyles.input} value={validHours} onChange={(e) => setValidHours(Number(e.target.value))}>
           {VALIDITY.map((v) => (
             <option key={v.hours} value={v.hours}>
