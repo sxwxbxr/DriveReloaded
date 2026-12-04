@@ -208,6 +208,18 @@ describe('Nutzerseite', () => {
     localStorage.clear()
   })
 
+  it('shows thumbnails on photo tiles and falls back to the icon when one fails', async () => {
+    renderApp('/ablage/Fotos')
+    await userEvent.click(await screen.findByRole('button', { name: 'Raster' }))
+    const tile = (await screen.findByRole('button', { name: 'Schnee.jpg' })).closest('li')!
+    const image = tile.querySelector('img')!
+    expect(image).toHaveAttribute('src', expect.stringMatching(/^data:image\/svg\+xml/))
+    fireEvent.error(image)
+    expect(tile.querySelector('img')).toBeNull()
+    expect(tile.querySelector('svg')).not.toBeNull()
+    localStorage.clear()
+  })
+
   it('opens a library and leads back to the libraries in the path', async () => {
     const { router } = renderApp('/bibliotheken')
     await userEvent.dblClick(await screen.findByRole('button', { name: 'Documents' }))

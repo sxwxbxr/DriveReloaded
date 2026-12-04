@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import type { DriveEntry, EntryId } from '../../api/types'
+import { useApi } from '../../app/ApiContext'
 import { IconButton } from '../../shared/ui/IconButton'
 import { EntryIcon } from './EntryIcon'
 import { belowElement, contextMenuPoint, entryClick, entryKeyDown, type EntryHandlers } from './entryEvents'
@@ -28,7 +30,7 @@ export function FileGrid({ entries, selectedIds, hasActions, ...handlers }: File
             }}
           >
             <span className={styles.thumb}>
-              <EntryIcon entry={entry} size={48} />
+              <Thumbnail entry={entry} />
             </span>
             <span className={styles.name}>{entry.name}</span>
           </button>
@@ -44,4 +46,13 @@ export function FileGrid({ entries, selectedIds, hasActions, ...handlers }: File
       ))}
     </ul>
   )
+}
+
+/** Vorschaubild, sonst (kein Bild, Fehler, 404) das Symbol. */
+function Thumbnail({ entry }: { entry: DriveEntry }) {
+  const url = useApi().thumbnailUrl(entry, 256)
+  // Je Adresse merken: nach einer Änderung (neue rev) wird es erneut versucht.
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+  if (!url || url === failedUrl) return <EntryIcon entry={entry} size={48} />
+  return <img className={styles.image} src={url} alt="" loading="lazy" decoding="async" onError={() => setFailedUrl(url)} />
 }
