@@ -36,7 +36,11 @@ ssh "$PI" 'set -e
   sudo install -m 644 /tmp/drivereloaded.service /tmp/drivereloaded-mcp.service /tmp/drivereloaded-smart.service \
     /tmp/drivereloaded-smart.timer /tmp/drivereloaded-smart-test.service /tmp/drivereloaded-smart-test.path /etc/systemd/system/
   HOST=$(tailscale status --json | python3 -c "import json,sys; print(json.load(sys.stdin)[\"Self\"][\"DNSName\"].rstrip(\".\"))")
-  echo "DR_ORIGIN=https://$HOST" | sudo tee /etc/drivereloaded.env >/dev/null
+  # Einmal gesetzte Adresse (z. B. https://drive.sweber.dev) bleibt: Passkeys hängen an ihr. Nur beim ersten Deploy die Tailscale-Adresse.
+  if ! grep -q "^DR_ORIGIN=" /etc/drivereloaded.env 2>/dev/null; then
+    echo "DR_ORIGIN=https://$HOST" | sudo tee /etc/drivereloaded.env >/dev/null
+  fi
+  echo "Adresse: $(grep "^DR_ORIGIN=" /etc/drivereloaded.env)"
   sudo systemctl daemon-reload
   sudo systemctl enable drivereloaded drivereloaded-mcp
   # SMART als root, getrennt vom Dienst: Werte stündlich, Kurztest auf Anforderung der Admin-Seite
