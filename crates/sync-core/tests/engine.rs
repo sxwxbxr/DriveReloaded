@@ -569,3 +569,23 @@ fn names_differing_only_in_case_are_left_on_the_server() {
     assert_eq!(remote.contents().len(), 4, "auf dem Server bleibt alles");
     assert!(report.deleted_remote.is_empty() && report.moved.is_empty());
 }
+
+#[test]
+fn case_only_rename_on_the_computer_is_moved_on_the_server() {
+    let (remote, mut laptop, _) = setup();
+    laptop.write("bericht.txt", b"Inhalt");
+    laptop.sync().unwrap();
+
+    std::fs::rename(
+        laptop.root.join("bericht.txt"),
+        laptop.root.join("Bericht.txt"),
+    )
+    .unwrap();
+    let report = laptop.sync().unwrap();
+
+    assert_eq!(report.moved, vec![path("Bericht.txt")]);
+    assert_eq!(
+        remote.contents().keys().collect::<Vec<_>>(),
+        vec![&path("Bericht.txt")]
+    );
+}
