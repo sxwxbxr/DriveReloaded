@@ -10,6 +10,7 @@ mod passkey;
 mod sharing;
 mod stats;
 mod sysinfo;
+mod thumbnails;
 mod uploads;
 
 use std::collections::HashMap;
@@ -266,6 +267,7 @@ fn router(state: Arc<AppState>) -> Router {
         .merge(archive::routes())
         .merge(uploads::routes())
         .merge(history::routes())
+        .merge(thumbnails::routes())
         // Alles oberhalb braucht eine Anmeldung, alles darunter nicht.
         // Innen zählt `stats` (sieht schon die Anmeldung), aussen prüft `auth::require`.
         .route_layer(middleware::from_fn_with_state(state.clone(), stats::record))
