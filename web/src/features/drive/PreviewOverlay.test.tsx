@@ -122,5 +122,6 @@ describe('PreviewOverlay', () => {
     const frame = await screen.findByTitle('Brief.docx')
     expect(frame).toHaveAttribute('sandbox', '')
     expect(frame.getAttribute('srcdoc')).toContain('<p>Hallo</p>')
+    expect(frame.getAttribute('srcdoc')).toContain("default-src 'none'")
   })
 })
