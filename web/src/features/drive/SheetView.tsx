@@ -1,18 +1,14 @@
 import { useState } from 'react'
 import type { Sheet, SheetCell } from './preview'
-import { columnName } from './sheet'
+import { columnName, visiblePart } from './sheet'
 import styles from './SheetView.module.css'
-
-/** Mehr Zeilen bremsen das Zeichnen; den Rest zeigt der Download. */
-const MAX_ROWS = 1000
 
 /** Tabelle mit Blatt-Reitern, Spaltenbuchstaben und Zeilennummern wie in Excel. */
 export function SheetView({ sheets, label }: { sheets: Sheet[]; label: string }) {
   const [index, setIndex] = useState(0)
   const sheet = sheets[index]
   if (!sheet) return null
-  const columns = Math.max(0, ...sheet.rows.map((row) => row.length))
-  const rows = sheet.rows.slice(0, MAX_ROWS)
+  const { rows, columns, note } = visiblePart(sheet.rows)
 
   return (
     <div className={styles.sheet}>
@@ -41,7 +37,7 @@ export function SheetView({ sheets, label }: { sheets: Sheet[]; label: string })
             ))}
           </tbody>
         </table>
-        {sheet.rows.length > MAX_ROWS && <p className={styles.more}>Erste {MAX_ROWS} von {sheet.rows.length} Zeilen</p>}
+        {note && <p className={styles.more}>{note}</p>}
       </div>
       {sheets.length > 1 && (
         <div role="tablist" aria-label="Blätter" className={styles.tabs}>

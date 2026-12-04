@@ -38,7 +38,8 @@ export async function renderWord(src: string): Promise<string> {
   const body = document.createElement('div')
   const styles = document.createElement('div')
   await renderAsync(blob, body, styles, { useBase64URL: true, ignoreLastRenderedPageBreak: true })
-  return `<!doctype html><meta charset="utf-8">${styles.innerHTML}${body.innerHTML}`
+  // Die CSP verbietet jedes Nachladen von aussen, etwa Tracking-Bilder aus einer präparierten Datei.
+  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'">${styles.innerHTML}${body.innerHTML}`
 }
 
 export type SheetCell = string | number | boolean | Date | null
