@@ -30,6 +30,8 @@ Name: "{userprograms}\DriveReloaded"; Filename: "{app}\DriveReloaded.exe"
 
 [Run]
 Filename: "{app}\DriveReloaded.exe"; Description: "DriveReloaded starten"; Flags: nowait postinstall skipifsilent
+; Nach einem automatischen Update (still) die App wieder starten.
+Filename: "{app}\DriveReloaded.exe"; Flags: nowait runasoriginaluser; Check: WizardSilent
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM DriveReloaded.exe /F"; Flags: runhidden; RunOnceId: "AppBeenden"

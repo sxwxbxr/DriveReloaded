@@ -1156,6 +1156,7 @@ name = "drivereloaded-sync-app"
 version = "0.1.0"
 dependencies = [
  "auto-launch",
+ "base64 0.23.1",
  "drivereloaded-sync-agent",
  "drivereloaded-sync-cfapi",
  "drivereloaded-sync-core",
@@ -1163,6 +1164,7 @@ dependencies = [
  "keyring",
  "open",
  "rfd",
+ "ring",
  "serde",
  "serde_json",
  "tao",
