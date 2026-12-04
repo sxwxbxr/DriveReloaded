@@ -231,3 +231,105 @@ fn default_device_name() -> String {
         .find_map(|key| std::env::var(key).ok().filter(|name| !name.is_empty()))
         .unwrap_or_else(|| "Gerät".to_owned())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::mpsc::{self, Receiver};
+    use std::time::Duration;
+
+    use drivereloaded_sync_core::testing::FakeRemote;
+    use tempfile::TempDir;
+
+    use super::*;
+
+    struct Agent {
+        handle: AgentHandle,
+        remote: Arc<FakeRemote>,
+        statuses: Receiver<Status>,
+        _dir: TempDir,
+    }
+
+    /// Ein Abgleich, der nur auf Push hin etwas tut.
+    fn agent() -> Agent {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Drive");
+        std::fs::create_dir_all(&root).unwrap();
+        let remote = Arc::new(FakeRemote::new());
+        let engine = SyncEngine::new(
+            root.clone(),
+            dir.path().join("trash"),
+            StateDb::open(&dir.path().join("state.db")).unwrap(),
+            Arc::clone(&remote),
+            SyncOptions::new("Test"),
+        );
+        let options = AgentOptions {
+            debounce: Duration::from_millis(50),
+            poll_interval: Duration::from_secs(3600),
+            ..AgentOptions::default()
+        };
+        let (sender, statuses) = mpsc::channel();
+        let handle = drivereloaded_sync_agent::start(engine, &root, options, move |status| {
+            let _ = sender.send(status);
+        })
+        .unwrap();
+        let agent = Agent {
+            handle,
+            remote,
+            statuses,
+            _dir: dir,
+        };
+        agent.next_up_to_date();
+        agent
+    }
+
+    impl Agent {
+        fn next_up_to_date(&self) -> Status {
+            loop {
+                let status = self.statuses.recv_timeout(Duration::from_secs(10)).unwrap();
+                if matches!(status, Status::UpToDate(_)) {
+                    return status;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn vault_push_wakes_only_the_matching_vault() {
+        let main = agent();
+        let vault = agent();
+        vault.remote.put("geheim.txt", b"x");
+        let target = Some(("v1".to_owned(), vault.handle.push_notifier()));
+        let push = main.handle.push_notifier();
+
+        assert!(route_push(Push::Vault("v2".into()), &push, target.as_ref()));
+        let quiet = vault.statuses.recv_timeout(Duration::from_millis(500));
+        assert!(quiet.is_err(), "fremder Tresor weckt: {quiet:?}");
+
+        assert!(route_push(Push::Vault("v1".into()), &push, target.as_ref()));
+        assert!(matches!(vault.next_up_to_date(), Status::UpToDate(r) if !r.downloaded.is_empty()));
+        assert!(
+            main.statuses.try_recv().is_err(),
+            "normaler Abgleich geweckt"
+        );
+    }
+
+    #[test]
+    fn push_stops_with_the_normal_sync_not_with_the_vault() {
+        let main = agent();
+        let vault = agent();
+        let target = Some(("v1".to_owned(), vault.handle.push_notifier()));
+        let push = main.handle.push_notifier();
+        drop(vault);
+        assert!(route_push(Push::Idle, &push, target.as_ref()));
+        assert!(route_push(Push::Connected, &push, target.as_ref()));
+
+        drop(main);
+        assert!(!route_push(Push::Idle, &push, target.as_ref()));
+        assert!(!route_push(
+            Push::Vault("v1".into()),
+            &push,
+            target.as_ref()
+        ));
+    }
+}
