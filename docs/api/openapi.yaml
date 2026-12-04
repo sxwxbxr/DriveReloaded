@@ -434,6 +434,40 @@ paths:
         default: { $ref: "#/components/responses/Error" }
 
   # ---------- Sync ----------
+  /client/latest:
+    get:
+      x-status: implemented
+      summary: Neueste Version des Sync-Clients für eine Plattform
+      description: |
+        Jedes gültige Token (auch `device`) und jede Sitzung. Der Server reicht nur
+        `client-releases/<platform>/latest.json` im Datenordner weiter
+        (`{version, size, sha256, signature, file}`, die Datei `file` daneben).
+        `signature` ist Ed25519 über die Datei (base64); prüfen muss der Client, ebenso `sha256` (hex).
+      parameters:
+        - name: platform
+          in: query
+          required: true
+          schema: { type: string, enum: [windows-x86_64, macos-aarch64, macos-x86_64] }
+      responses:
+        "200":
+          description: Release
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/ClientRelease" } }
+        "404": { description: "not_found: für diese Plattform liegt kein Release" }
+        default: { $ref: "#/components/responses/Error" }
+  /client/download/{file}:
+    get:
+      x-status: implemented
+      summary: Installer herunterladen (url aus /client/latest), mit Range
+      parameters: [{ name: file, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: Datei
+          content:
+            application/octet-stream: { schema: { type: string, format: binary } }
+        "206": { description: Teilinhalt (Range) }
+        default: { $ref: "#/components/responses/Error" }
+
   /sync/changes:
     get:
       x-status: implemented
@@ -1339,6 +1373,15 @@ components:
         path: { type: string }
         is_dir: { type: boolean }
         deleted_at: { type: integer }
+    ClientRelease:
+      type: object
+      required: [version, size, sha256, signature, url]
+      properties:
+        version: { type: string }
+        size: { type: integer }
+        sha256: { type: string, description: hex }
+        signature: { type: string, description: "Ed25519 über die Datei, base64" }
+        url: { type: string, description: "Relativ, z. B. /api/client/download/DriveReloaded-1.2.0.msi; gleiche Anmeldung" }
     Version:
       type: object
       required: [id, size, created_at, label, keep]
