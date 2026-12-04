@@ -31,8 +31,6 @@ export interface DriveApi {
   listFavorites(): Promise<DriveEntry[]>
   /** PUT bzw. DELETE /favorites; beides ist auch doppelt kein Fehler */
   setFavorite(entry: DriveEntry, on: boolean): Promise<void>
-  /** GET /vaults, je Tresor ein Ordner */
-  listVault(): Promise<DriveEntry[]>
 
   /** POST /folders */
   createFolder(parentPath: string, name: string): Promise<DriveEntry>

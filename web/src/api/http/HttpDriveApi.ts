@@ -9,7 +9,7 @@ type WireEntry = components['schemas']['Entry']
 type WireTrashEntry = components['schemas']['TrashEntry']
 type WireContentHit = components['schemas']['ContentHit']
 type WireSharedEntry = components['schemas']['SharedEntry']
-/** Bibliothek und Tresor haben dieselbe Form: ein benannter Bereich mit eigenem Pfad. */
+/** Bibliothek: ein benannter Bereich mit eigenem Pfad. */
 type WireArea = Pick<components['schemas']['Library'], 'id' | 'name' | 'path'>
 type WirePhoto = components['schemas']['Photo']
 type WireMe = components['schemas']['Me']
@@ -78,10 +78,6 @@ export class HttpDriveApi implements DriveApi {
 
   async setFavorite(entry: DriveEntry, on: boolean) {
     await requestJson(on ? 'PUT' : 'DELETE', apiUrl('/favorites', { path: entry.path }))
-  }
-
-  async listVault() {
-    return (await requestJson<WireArea[]>('GET', apiUrl('/vaults'))).map(toArea)
   }
 
   async share(entry: DriveEntry, user: string, permission: TokenScope) {

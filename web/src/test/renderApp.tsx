@@ -1,3 +1,4 @@
+import { MockVaultApi } from '../api/mock/MockVaultApi'
 import { render } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { MockAdminApi } from '../api/mock/MockAdminApi'
@@ -12,7 +13,7 @@ export function renderApp(path = '/ablage') {
   const admin = new MockAdminApi(undefined, api)
   const router = createMemoryRouter(appRoutes(), { initialEntries: [path] })
   render(
-    <ApiProvider apis={{ drive: api, admin, auth: new MockAuthApi(api) }}>
+    <ApiProvider apis={{ drive: api, admin, auth: new MockAuthApi(api), vault: new MockVaultApi() }}>
       <RouterProvider router={router} />
     </ApiProvider>,
   )
