@@ -20,6 +20,7 @@ import { FileList } from './FileList'
 import { SEARCH_PARAM } from './Header'
 import { LAYOUTS, type Layout } from './layout'
 import { LayoutToggle } from './LayoutToggle'
+import { MoveDialog } from './MoveDialog'
 import { PageHeading } from './PageHeading'
 import { PreviewOverlay } from './PreviewOverlay'
 import { SEARCH_SECTION, sectionById } from './sections'
@@ -49,6 +50,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
   const [menu, setMenu] = useState<{ entry: DriveEntry; at: Point } | null>(null)
   const [renaming, setRenaming] = useState<{ entry: DriveEntry; error?: string } | null>(null)
   const [sharing, setSharing] = useState<DriveEntry | null>(null)
+  const [moving, setMoving] = useState<DriveEntry[] | null>(null)
   const [preview, setPreview] = useState<{ entry: DriveEntry; src: string } | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
 
@@ -71,6 +73,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
     },
     download: (entry) => startDownload(api.contentUrl(entry), entry.name),
     rename: (entry) => setRenaming({ entry }),
+    move: (entry) => setMoving(targetsOf(entry)),
     share: (entry) => setSharing(entry),
     trash: (entry) => trashAll([entry]),
     restore: (entry) => restoreAll([entry]),
@@ -87,6 +90,16 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
           ? 'In den Papierkorb verschoben'
           : 'Gelöscht'
       setNotice({ message, undo: back.length ? () => run(() => settle(back, (id) => api.restore(id))) : undefined })
+      setSelection(EMPTY_SELECTION)
+    })
+
+  /** „Rückgängig“ schiebt jeden verschobenen Eintrag an seinen alten Ort zurück. */
+  const moveAll = (targets: DriveEntry[], folder: string) =>
+    run(async () => {
+      setMoving(null)
+      const moved = await settle(targets, async (entry) => ({ from: parentOf(entry.path), entry: await api.move(entry, joinPath(folder, entry.name)) }))
+      const undo = () => run(() => settle(moved.done, ({ from, entry }) => api.move(entry, joinPath(from, entry.name))))
+      setNotice({ message: moved.errors.length ? failure(moved.errors, targets.length, 'nicht verschoben') : 'Verschoben', undo: moved.done.length ? undo : undefined })
       setSelection(EMPTY_SELECTION)
     })
 
@@ -115,7 +128,10 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
     if (restore) return [{ label: `${targets.length} wiederherstellen`, icon: 'recent', onSelect: () => restoreAll(targets) }]
     const items: MenuItem[] = []
     if (targets.some((e) => !e.isDir)) items.push({ label: 'Herunterladen', icon: 'download', onSelect: () => downloadAll(targets) })
-    if (edit) items.push({ label: `${targets.length} in den Papierkorb`, icon: 'trash', onSelect: () => trashAll(targets) })
+    if (edit) {
+      items.push({ label: 'Verschieben', icon: 'folder', onSelect: () => setMoving(targets) })
+      items.push({ label: `${targets.length} in den Papierkorb`, icon: 'trash', onSelect: () => trashAll(targets) })
+    }
     return items
   }
 
@@ -180,6 +196,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
           onClose={() => setRenaming(null)}
         />
       )}
+      {moving && <MoveDialog targets={moving} onMove={(folder) => moveAll(moving, folder)} onClose={() => setMoving(null)} />}
       {sharing && (
         <ShareDialog
           entry={sharing}

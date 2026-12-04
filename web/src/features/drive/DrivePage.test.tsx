@@ -33,6 +33,7 @@ describe('Nutzerseite', () => {
       'Herunterladen',
       'Teilen',
       'Umbenennen',
+      'Verschieben',
       'In den Papierkorb',
     ])
   })
@@ -96,6 +97,29 @@ describe('Nutzerseite', () => {
     expect(screen.getByRole('toolbar', { name: 'Auswahl' })).toHaveTextContent('3 ausgewählt')
     await userEvent.click(screen.getByRole('button', { name: 'Auswahl aufheben' }))
     expect(screen.queryByRole('toolbar', { name: 'Auswahl' })).not.toBeInTheDocument()
+  })
+
+  it('moves an entry into another folder and back with undo', async () => {
+    const { api } = renderApp()
+    fireEvent.contextMenu(await rowOf('Notizen.txt'), { clientX: 10, clientY: 10 })
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Verschieben' }))
+    const dialog = screen.getByRole('dialog', { name: '„Notizen.txt“ verschieben' })
+    expect(within(dialog).getByRole('button', { name: 'Hierher verschieben' })).toBeDisabled()
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Belege' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Hierher verschieben' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Verschoben')
+    expect((await api.listFolder('Belege')).map((e) => e.name)).toContain('Notizen.txt')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Rückgängig' }))
+    expect(await screen.findByRole('button', { name: 'Notizen.txt' })).toBeInTheDocument()
+  })
+
+  it('does not move a folder into itself', async () => {
+    renderApp()
+    fireEvent.contextMenu(await rowOf('Belege'), { clientX: 10, clientY: 10 })
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Verschieben' }))
+    const dialog = screen.getByRole('dialog', { name: '„Belege“ verschieben' })
+    expect(await within(dialog).findByRole('button', { name: 'Belege' })).toBeDisabled()
   })
 
   it('renames through the dialog and reports a taken name', async () => {
