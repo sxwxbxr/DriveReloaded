@@ -115,6 +115,7 @@ export function toStatus(wire: Wire['AdminStatus']): AdminStatus {
     backup: {
       result: backup?.result ?? 'never',
       lastRunAt: backup?.last_run_at ?? null,
+      lastOkAt: backup?.last_ok_at ?? null,
       durationSecs: backup?.duration_secs ?? null,
       target: backup?.target ?? null,
       message: backup?.message ?? null,
@@ -122,7 +123,7 @@ export function toStatus(wire: Wire['AdminStatus']): AdminStatus {
     disk: {
       totalBytes: wire.disk.total_bytes,
       usedBytes: wire.disk.used_bytes,
-      smartOk: wire.disk.smart_ok,
+      smartOk: wire.disk.smart_ok ?? null,
       temperatureC: wire.disk.temperature_c ?? null,
       powerOnHours: wire.disk.power_on_hours ?? null,
       reallocatedSectors: wire.disk.reallocated_sectors ?? null,

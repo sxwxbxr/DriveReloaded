@@ -1,17 +1,21 @@
 import type { AdminApi } from './AdminApi'
 import type { AuthApi } from './AuthApi'
 import type { DriveApi } from './DriveApi'
+import type { VaultApi } from './VaultApi'
 import { HttpAdminApi } from './http/HttpAdminApi'
 import { HttpAuthApi } from './http/HttpAuthApi'
 import { HttpDriveApi } from './http/HttpDriveApi'
+import { HttpVaultApi } from './http/HttpVaultApi'
 import { MockAdminApi } from './mock/MockAdminApi'
 import { MockAuthApi } from './mock/MockAuthApi'
 import { MockDriveApi } from './mock/MockDriveApi'
+import { MockVaultApi } from './mock/MockVaultApi'
 
 export interface Apis {
   drive: DriveApi
   admin: AdminApi
   auth: AuthApi
+  vault: VaultApi
 }
 
 /**
@@ -20,7 +24,7 @@ export interface Apis {
  */
 export function createApis(): Apis {
   const http = import.meta.env.MODE !== 'mock'
-  if (http) return { drive: new HttpDriveApi(), admin: new HttpAdminApi(), auth: new HttpAuthApi() }
+  if (http) return { drive: new HttpDriveApi(), admin: new HttpAdminApi(), auth: new HttpAuthApi(), vault: new HttpVaultApi() }
   const drive = new MockDriveApi({ latencyMs: 120 })
-  return { drive, admin: new MockAdminApi(undefined, drive), auth: new MockAuthApi(drive) }
+  return { drive, admin: new MockAdminApi(undefined, drive), auth: new MockAuthApi(drive), vault: new MockVaultApi({ latencyMs: 120 }) }
 }

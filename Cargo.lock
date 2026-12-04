@@ -1391,6 +1391,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "drivereloaded-vault-wasm"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "drivereloaded-vault-crypto",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "dtoa"
 version = "1.0.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"

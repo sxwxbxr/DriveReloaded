@@ -80,11 +80,17 @@ mod tests {
 
 /// Nachricht von `GET /api/sync/events` (WebSocket, Server → Client). Weckt den Client nur auf;
 /// die Änderungen selbst kommen über `/api/sync/changes`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum SyncEvent {
     /// direkt nach dem Verbinden, aktueller Journal-Cursor
     Hello { cursor: i64 },
     /// neue sichtbare Journal-Einträge bis `cursor`
     Changed { cursor: i64 },
+    /// S11: neuer Verzeichnisstand eines Tresors; `None`, wenn es keins (mehr) gibt.
+    /// Auch einmal je Tresor direkt nach `Hello`.
+    Vault {
+        id: String,
+        directory_rev: Option<String>,
+    },
 }

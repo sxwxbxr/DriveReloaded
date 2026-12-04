@@ -48,7 +48,8 @@ export const SECTIONS: readonly Section[] = [
   },
   {
     id: 'vault', title: 'Tresor', icon: 'vault', route: ROUTES.vault,
-    load: (api) => api.listVault(), capabilities: OPEN_ONLY,
+    // Eigene Seite (VaultPage): Inhalt ist Ende-zu-Ende verschlüsselt und liegt nicht unter /files.
+    load: () => Promise.reject(new Error('Der Tresor hat eine eigene Seite')), capabilities: OPEN_ONLY,
   },
   {
     id: 'trash', title: 'Papierkorb', icon: 'trash', route: ROUTES.trash,

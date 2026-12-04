@@ -143,10 +143,6 @@ export class MockDriveApi implements DriveApi {
     })
   }
 
-  listVault() {
-    return this.respond((): DriveEntry[] => [])
-  }
-
   /** Freigaben im Mock; „Mia“ und „Jonas“ gibt es, alle anderen Namen nicht. */
   readonly shares: OutgoingShare[] = []
 

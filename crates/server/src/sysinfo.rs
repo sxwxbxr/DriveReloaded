@@ -137,9 +137,13 @@ mod tests {
 }
 
 /// SMART-Werte aus der Datei `DR_SMART_JSON`, die ein root-Timer mit `smartctl -H -A -j` schreibt
-/// (der Dienst selbst darf die Platte nicht roh lesen). Fehlt sie oder ist sie älter als zwei Tage,
+/// (der Dienst selbst darf die Platte nicht roh lesen). Ohne `DR_SMART_JSON` ist SMART nicht
+/// eingerichtet: `smart_ok: null`. Fehlt die Datei oder ist sie älter als zwei Tage,
 /// heisst das `smart_ok: false`: lieber ein falscher Alarm als ein falsches „ok“.
 pub fn smart(file: Option<&Path>) -> Value {
+    if file.is_none() {
+        return json!({ "smart_ok": null });
+    }
     const MAX_AGE: Duration = Duration::from_secs(2 * 24 * 3600);
     let fresh = file
         .and_then(|f| std::fs::metadata(f).ok()?.modified().ok()?.elapsed().ok())
@@ -169,6 +173,59 @@ fn parse_smart(v: Option<&Value>) -> Value {
         "reallocated_sectors": attr(5),
         "pending_sectors": attr(197),
         "last_test": last_test(v),
+    })
+}
+
+/// Stand der Sicherung aus der Datei `DR_BACKUP_JSON`, die deploy/drivereloaded-backup.sh (root) nach
+/// jedem Lauf schreibt. Ohne `DR_BACKUP_JSON` ist keine Sicherung eingerichtet (`not_configured`),
+/// ohne Datei lief noch keine (`never`). Unlesbares zählt als `failed`: lieber ein falscher Alarm.
+/// Ebenso `failed`, wenn die letzte erfolgreiche Sicherung über zwei Tage her ist (oder es keine gibt
+/// und der letzte Lauf nicht ok war): so fällt auch ein stehengebliebener Timer auf.
+pub fn backup(file: Option<&Path>) -> Value {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    backup_at(file, now)
+}
+
+fn backup_at(file: Option<&Path>, now: i64) -> Value {
+    const MAX_AGE: i64 = 2 * 24 * 3600;
+    let Some(file) = file else {
+        return backup_status("not_configured", &Value::Null);
+    };
+    match std::fs::read(file) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => backup_status("never", &Value::Null),
+        Err(_) => backup_failed("Statusdatei der Sicherung nicht lesbar"),
+        Ok(b) => match serde_json::from_slice::<Value>(&b) {
+            Ok(mut v) if matches!(v["result"].as_str(), Some("ok" | "failed" | "skipped")) => {
+                let stale = match v["last_ok_at"].as_i64() {
+                    Some(t) => now - t > MAX_AGE,
+                    None => v["result"] != "ok",
+                };
+                if stale && v["result"] != "failed" {
+                    v["result"] = "failed".into();
+                    v["message"] = "Seit über 2 Tagen keine erfolgreiche Sicherung".into();
+                }
+                backup_status(v["result"].as_str().unwrap_or_default(), &v)
+            }
+            _ => backup_failed("Statusdatei der Sicherung unlesbar"),
+        },
+    }
+}
+
+fn backup_failed(message: &str) -> Value {
+    backup_status("failed", &json!({ "message": message }))
+}
+
+/// Nur bekannte Felder mit passendem Typ weitergeben; die Datei schreibt ein Skript.
+fn backup_status(result: &str, v: &Value) -> Value {
+    json!({
+        "result": result,
+        "last_run_at": v["last_run_at"].as_i64(),
+        "last_ok_at": v["last_ok_at"].as_i64(),
+        "duration_secs": v["duration_secs"].as_i64(),
+        "target": v["target"].as_str(),
+        "message": v["message"].as_str(),
     })
 }
 
@@ -223,7 +280,9 @@ mod smart_tests {
             "Kurztest fehlgeschlagen, bei 11990 h"
         );
         assert_eq!(parse_smart(None)["smart_ok"], false);
-        assert_eq!(smart(None)["smart_ok"], false);
+        assert_eq!(smart(None)["smart_ok"], Value::Null, "nicht eingerichtet");
+        let missing = std::env::temp_dir().join("dr-smart-fehlt.json");
+        assert_eq!(smart(Some(&missing))["smart_ok"], false);
         let f = std::env::temp_dir().join(format!("dr-smart-{}.json", std::process::id()));
         std::fs::write(&f, v.to_string()).unwrap();
         assert_eq!(smart(Some(&f))["smart_ok"], true);
@@ -231,5 +290,31 @@ mod smart_tests {
             parse_smart(Some(&json!({"smartctl": {"exit_status": 2}})))["smart_ok"],
             false
         );
+    }
+
+    #[test]
+    fn backup_status_from_file() {
+        // Sicherung: nicht eingerichtet, noch nie, ok, kaputt
+        assert_eq!(backup(None)["result"], "not_configured");
+        let b = std::env::temp_dir().join(format!("dr-backup-{}.json", std::process::id()));
+        let _ = std::fs::remove_file(&b);
+        assert_eq!(backup(Some(&b))["result"], "never");
+        std::fs::write(&b, r#"{"result":"skipped","last_run_at":20,"last_ok_at":10,"target":"pc","message":"aus","x":1}"#).unwrap();
+        assert_eq!(
+            backup_at(Some(&b), 20),
+            json!({"result":"skipped","last_run_at":20,"last_ok_at":10,"duration_secs":null,"target":"pc","message":"aus"})
+        );
+        // veraltet: über 2 Tage ohne Erfolg wird zum Alarm, auch ohne je einen Erfolg
+        let late = backup_at(Some(&b), 10 + 2 * 24 * 3600 + 1);
+        assert_eq!(
+            (late["result"].as_str(), late["target"].as_str()),
+            (Some("failed"), Some("pc"))
+        );
+        std::fs::write(&b, r#"{"result":"skipped","last_ok_at":null}"#).unwrap();
+        assert_eq!(backup_at(Some(&b), 0)["result"], "failed");
+        std::fs::write(&b, r#"{"result":"ok","last_ok_at":100}"#).unwrap();
+        assert_eq!(backup_at(Some(&b), 200)["result"], "ok");
+        std::fs::write(&b, r#"{"result":"weiss nicht"}"#).unwrap();
+        assert_eq!(backup(Some(&b))["result"], "failed");
     }
 }

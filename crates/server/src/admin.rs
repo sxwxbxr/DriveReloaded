@@ -259,15 +259,21 @@ async fn revoke_invite(State(s): Shared, Path(id): Path<String>) -> ApiResult<St
 async fn status(State(s): Shared) -> Json<Value> {
     let disk_dir = s.data_dir.clone();
     let smart_file = std::env::var_os("DR_SMART_JSON").map(std::path::PathBuf::from);
+    let backup_file = std::env::var_os("DR_BACKUP_JSON").map(std::path::PathBuf::from);
     // df blockiert kurz; nicht auf dem Async-Thread.
-    let (usage, smart) = tokio::task::spawn_blocking(move || {
+    let (usage, smart, backup) = tokio::task::spawn_blocking(move || {
         (
             sysinfo::disk_usage(&disk_dir),
             sysinfo::smart(smart_file.as_deref()),
+            sysinfo::backup(backup_file.as_deref()),
         )
     })
     .await
-    .unwrap_or((None, json!({ "smart_ok": false })));
+    .unwrap_or((
+        None,
+        json!({ "smart_ok": false }),
+        json!({ "result": "failed" }),
+    ));
     let (total, used) = usage.unwrap_or((0, 0));
     let mut disk = smart;
     disk["total_bytes"] = total.into();
@@ -275,8 +281,7 @@ async fn status(State(s): Shared) -> Json<Value> {
     Json(json!({
         "uptime_secs": s.started.elapsed().as_secs(),
         "maintenance": s.maintenance.load(Ordering::Relaxed),
-        // shortcut: Backup und Erreichbarkeitsverlauf gibt es noch nicht; kommt mit dem Backup-Dienst und Health-Proben
-        "backup": { "result": "never", "last_run_at": null, "duration_secs": null, "target": null, "message": null },
+        "backup": backup,
         "disk": disk,
         "system": sysinfo::system().await,
     }))
@@ -769,9 +774,7 @@ mod tests {
             (status, body["maintenance"].as_bool()),
             (StatusCode::OK, Some(true))
         );
-        assert!(
-            body["disk"]["smart_ok"].is_boolean() && body["system"]["ram_total_bytes"].is_u64()
-        );
+        assert!(body["disk"]["smart_ok"].is_null() && body["system"]["ram_total_bytes"].is_u64());
 
         let req = Request::post("/api/admin/actions/gibtsnicht")
             .header(header::COOKIE, &admin)

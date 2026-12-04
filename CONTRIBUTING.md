@@ -12,6 +12,7 @@ Mehrere Entwickler (Menschen und Claude-Threads) arbeiten parallel. Diese Regeln
 | `crates/mcp` | MCP-Server, dünner Adapter über die REST-API | MCP-Thread |
 | `crates/sync-*` | Sync-Client (Windows, dann Mac) | Sync-Thread |
 | `web/` | Weboberfläche (React, Vite, TypeScript) | Web-Thread |
+| `installer/` | Server-Installer für andere Rechner (Shell) | Installer-Thread |
 | `docs/api/openapi.yaml` | **Der Vertrag** zwischen Server und allen Clients | Server-Kern |
 
 Abhängigkeiten zeigen nur nach innen: `server`, `mcp`, `sync-*` → `protocol`; nur `server` → `core`. Clients sprechen mit dem Server ausschliesslich über die API, nie direkt mit `core` oder der Datenbank.

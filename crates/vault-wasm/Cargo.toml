@@ -1,0 +1,16 @@
+[package]
+name = "drivereloaded-vault-wasm"
+version = "0.1.0"
+edition = "2024"
+description = "Browser-Anbindung von vault-crypto (wasm-bindgen). Wird mit `npm run wasm` in web/ gebaut."
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+blake3 = "1.8"
+drivereloaded-vault-crypto = { path = "../vault-crypto" }
+# Version muss zur wasm-bindgen-CLI passen, die `npm run wasm` aufruft.
+wasm-bindgen = "=0.2.130"
+serde_json = "1"

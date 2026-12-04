@@ -59,6 +59,9 @@ struct Record {
     /// Pfad wie der Client ihn sendet; beim Abschluss neu aufgelöst, Rechte können sich ändern.
     path: String,
     if_match: Option<String>,
+    /// S11: (Tresor, Blob) statt `path`; dann gilt PUT /vaults/{id}/blobs/{blob}
+    #[serde(default)]
+    vault: Option<(String, String)>,
     length: u64,
     /// Unix-Sekunden
     expires: u64,
@@ -225,6 +228,9 @@ async fn create(
     check_version(&headers)?;
     let length = number(&headers, "upload-length")?;
     let meta = metadata(&headers)?;
+    if let (Some(vault), Some(blob)) = (meta.get("vault"), meta.get("blob")) {
+        return create_vault_blob(s, auth, length, vault.clone(), blob.clone()).await;
+    }
     let path = meta
         .get("path")
         .ok_or_else(|| {
@@ -243,33 +249,83 @@ async fn create(
     let s2 = s.clone();
     let (id, expires) = tokio::task::spawn_blocking(move || {
         t.store.check_write_at(&t.rel, if_match.as_deref())?;
-        if let Some(room) = room(&auth, &t)
+        if let Some(room) = room(&s2, &auth, &t)
             && length > room
         {
             return Err(no_room(room));
         }
-        sweep(&s2);
-        std::fs::create_dir_all(dir(&s2))?;
-        let id = accounts::random_id()?;
-        std::fs::File::create(dir(&s2).join(&id))?;
         let rec = Record {
             user: auth.user.id.clone(),
             path,
             if_match,
+            vault: None,
             length,
             expires: now() + KEEP.as_secs(),
         };
-        save(&s2, &id, &rec)?;
-        Ok::<_, io::Error>((id, rec.expires))
+        start(&s2, &rec)
     })
     .await
     .map_err(io::Error::other)??;
+    Ok(created(&id, expires))
+}
+
+/// Leere Datei und Stand anlegen; gibt (id, Verfall) zurück.
+fn start(s: &AppState, rec: &Record) -> io::Result<(String, u64)> {
+    sweep(s);
+    std::fs::create_dir_all(dir(s))?;
+    let id = accounts::random_id()?;
+    std::fs::File::create(dir(s).join(&id))?;
+    save(s, &id, rec)?;
+    Ok((id, rec.expires))
+}
+
+/// S11: Tresor-Blob über tus. Prüft wie PUT …/blobs/{blob}: Zugang, ID frei, Grösse, Platz.
+async fn create_vault_blob(
+    s: Arc<AppState>,
+    auth: Auth,
+    length: u64,
+    vault: String,
+    blob: String,
+) -> ApiResult<Response> {
+    crate::vaults::allowed(&auth)?;
+    if length > s.max_upload {
+        return Err(too_large(s.max_upload).into());
+    }
+    let (id, expires) = tokio::task::spawn_blocking(move || {
+        let user = &auth.user.id;
+        if s.vaults.blob_path(user, &vault, &blob)?.exists() {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "Blob gibt es schon",
+            ));
+        }
+        if let Some(room) = crate::vaults::room(&s, &auth)?
+            && length > room
+        {
+            return Err(no_room(room));
+        }
+        let rec = Record {
+            user: user.clone(),
+            path: String::new(),
+            if_match: None,
+            vault: Some((vault, blob)),
+            length,
+            expires: now() + KEEP.as_secs(),
+        };
+        start(&s, &rec)
+    })
+    .await
+    .map_err(io::Error::other)??;
+    Ok(created(&id, expires))
+}
+
+fn created(id: &str, expires: u64) -> Response {
     let mut h = HeaderMap::new();
     if let Ok(v) = HeaderValue::from_str(&format!("/api/uploads/{id}")) {
         h.insert(header::LOCATION, v);
     }
     h.insert("upload-expires", http_date(expires));
-    Ok(tus(StatusCode::CREATED, h))
+    tus(StatusCode::CREATED, h)
 }
 
 async fn offset(
@@ -325,11 +381,20 @@ async fn append(
         ));
     }
     // Platz und Kontingent je Stück; parallele Uploads fängt die Nachprüfung in append_to ab
-    let t = drive.at(&rec.path)?.writable()?;
-    let a = auth.clone();
-    let (room, files) = tokio::task::spawn_blocking(move || (room(&a, &t), t.store.files.clone()))
+    let (a, st) = (auth.clone(), s.clone());
+    let (room, files) = match &rec.vault {
+        Some(_) => tokio::task::spawn_blocking(move || {
+            Ok::<_, io::Error>((crate::vaults::room(&st, &a)?, st.data_dir.clone()))
+        })
         .await
-        .map_err(io::Error::other)?;
+        .map_err(io::Error::other)??,
+        None => {
+            let t = drive.at(&rec.path)?.writable()?;
+            tokio::task::spawn_blocking(move || (room(&st, &a, &t), t.store.files.clone()))
+                .await
+                .map_err(io::Error::other)?
+        }
+    };
     let stream = req
         .into_body()
         .into_data_stream()
@@ -375,6 +440,9 @@ async fn append(
         h.insert("upload-expires", http_date(rec.expires));
         return Ok(tus(StatusCode::NO_CONTENT, h));
     }
+    if let Some((vault, blob)) = rec.vault.clone() {
+        return finish_vault_blob(s, auth, id, hasher, data, offset, vault, blob).await;
+    }
     // Letztes Stück: wie PUT /files einsetzen; Rechte und if_match gelten zum Zeitpunkt des Abschlusses
     let hash = match hasher.take() {
         Some((n, h)) if n == offset => h.finalize().to_hex().to_string(),
@@ -391,9 +459,10 @@ async fn append(
     };
     let t = drive.at(&rec.path)?.writable()?;
     let a = auth.clone();
+    let st = s.clone();
     let entry = tokio::task::spawn_blocking(move || {
         // Kontingent erneut: andere Uploads können inzwischen fertig geworden sein
-        if let Some(left) = quota_left(&a, &t)
+        if let Some(left) = quota_left(&st, &a, &t)
             && offset > left
         {
             return Err(no_room(left));
@@ -409,6 +478,40 @@ async fn append(
     remove(&s, &id);
     crate::record(&s, &auth, "upload", &entry.path, None);
     let mut res = Json(entry).into_response();
+    let h = res.headers_mut();
+    h.insert("tus-resumable", HeaderValue::from_static(TUS_VERSION));
+    h.insert("upload-offset", offset.into());
+    Ok(res)
+}
+
+/// Letztes Stück eines Tresor-Blobs: Kontingent erneut prüfen, ohne Überschreiben einsetzen.
+/// Chiffrat bekommt keine Prüfsumme, die verrät ohnehin nichts.
+#[allow(clippy::too_many_arguments)]
+async fn finish_vault_blob(
+    s: Arc<AppState>,
+    auth: Auth,
+    id: String,
+    hasher: tokio::sync::MutexGuard<'_, Option<(u64, blake3::Hasher)>>,
+    data: PathBuf,
+    offset: u64,
+    vault: String,
+    blob: String,
+) -> ApiResult<Response> {
+    let st = s.clone();
+    let b = tokio::task::spawn_blocking(move || {
+        // die Daten liegen schon auf der Platte, es zählt nur noch das Kontingent
+        if let Some(left) = crate::vaults::quota_left(&st, &auth)?
+            && offset > left
+        {
+            return Err(no_room(left));
+        }
+        st.vaults.adopt_blob(&auth.user.id, &vault, &blob, &data)
+    })
+    .await
+    .map_err(io::Error::other)??;
+    drop(hasher);
+    remove(&s, &id);
+    let mut res = Json(b).into_response();
     let h = res.headers_mut();
     h.insert("tus-resumable", HeaderValue::from_static(TUS_VERSION));
     h.insert("upload-offset", offset.into());
@@ -663,5 +766,56 @@ mod tests {
             .parse()
             .unwrap();
         assert!(at <= 4, "{at}");
+    }
+
+    #[tokio::test]
+    async fn vault_blob_comes_in_pieces_and_never_overwrites() {
+        let s = state("tus-tresor");
+        let (cookie, _) = login(&s, "seya");
+        let user = s.accounts.users().unwrap().remove(0).0;
+        let w = drivereloaded_core::vault::NewWrapping {
+            kind: "recovery",
+            label: None,
+            data: "eA==",
+        };
+        let vault = s.vaults.create(&user, "T", &[w]).unwrap().id;
+        let send = |req: axum::http::request::Builder, body: Vec<u8>| {
+            let req = req
+                .header(header::COOKIE, &cookie)
+                .header(header::ORIGIN, "http://localhost:8080")
+                .header("tus-resumable", "1.0.0")
+                .body(Body::from(body))
+                .unwrap();
+            crate::router(s.clone()).oneshot(req)
+        };
+        let blob = "abcdefghijklmnop";
+        let create = || {
+            send(
+                Request::post("/api/uploads")
+                    .header("upload-length", 6)
+                    .header(
+                        "upload-metadata",
+                        format!("vault {},blob {}", b64(&vault), b64(blob)),
+                    ),
+                Vec::new(),
+            )
+        };
+        let res = create().await.unwrap();
+        assert_eq!(res.status(), StatusCode::CREATED);
+        let url = res.headers()[header::LOCATION].to_str().unwrap().to_owned();
+        for (at, piece) in [(0u64, b"abc"), (3, b"def")] {
+            let res = send(
+                Request::patch(&url)
+                    .header(header::CONTENT_TYPE, "application/offset+octet-stream")
+                    .header("upload-offset", at),
+                piece.to_vec(),
+            )
+            .await
+            .unwrap();
+            assert!(res.status().is_success(), "{}", res.status());
+        }
+        assert_eq!(s.vaults.blobs(&user, &vault).unwrap()[0].size, 6);
+        // gleiche ID noch einmal: schon beim Anlegen 409
+        assert_eq!(create().await.unwrap().status(), StatusCode::CONFLICT);
     }
 }
