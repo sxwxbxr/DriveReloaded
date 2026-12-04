@@ -38,8 +38,14 @@ pruefe "Ungültige Caddy-Konfiguration: Abbruch, alte Datei bleibt" \
    ! bash install.sh --paket paket.tar.gz >/dev/null 2>&1 && cmp -s /etc/caddy/Caddyfile /tmp/vorher'
 pruefe "Fremder, gefüllter Ordner bricht ab und bleibt unverändert" \
   'mkdir -p /tmp/f && touch /tmp/f/x && source /root/install.sh && ! (datenordner_anlegen /tmp/f) 2>/dev/null && [ "$(stat -c %U /tmp/f)" = root ] && [ -f /tmp/f/x ]'
-pruefe "Platte mit Dateisystem gilt nie als leer" \
-  'truncate -s 64M /tmp/d.img && L=$(losetup -f --show /tmp/d.img) && mkfs.ext4 -q $L && source /root/install.sh && ! leere_platten | grep -q "^$L"; r=$?; losetup -d $L; exit $r'
+# ist_leer direkt an Loop-Geräten (leere_platten selbst listet nur echte Platten)
+leer() { docker exec $C bash -c "source /root/install.sh; truncate -s 64M /tmp/t.img; $1; L=\$(losetup -f --show /tmp/t.img); ist_leer \$L; r=\$?; losetup -d \$L; rm /tmp/t.img; exit \$r"; }
+echo "• Genullte Platte gilt als leer"; leer "true" || { echo "FEHLGESCHLAGEN" >&2; exit 1; }
+for fall in "mkfs.ext4 -q /tmp/t.img" "mkfs.ext4 -q -E offset=1048576 /tmp/t.img 60M" \
+  "printf x | dd of=/tmp/t.img bs=1 seek=8388608 conv=notrunc status=none" \
+  "printf x | dd of=/tmp/t.img bs=1 seek=67000000 conv=notrunc status=none"; do
+  echo "• Nicht leer: $fall"; ! leer "$fall" || { echo "FEHLGESCHLAGEN: gilt als leer" >&2; exit 1; }
+done
 pruefe "Falsche Bestätigung formatiert nicht" \
   'truncate -s 64M /tmp/e.img && L=$(losetup -f --show /tmp/e.img) && source /root/install.sh &&
    leere_platten() { printf "%s\t64M\n" "$L"; } && eingabe() { echo nein; } &&

@@ -55,45 +55,60 @@ eingebundene_platten() {
   done
 }
 
-# Ganze Platten ohne Partitionen und ohne jede Signatur: nur die dürfen formatiert werden.
-# Im Zweifel nicht leer: jeder Fehler beim Prüfen schliesst die Platte aus.
+# Hat ein Gerät keinerlei Spuren von Daten? Im Zweifel nein: jeder Fehler beim Prüfen gilt als „nicht leer“.
+ist_leer() {
+  local dev=$1 bytes rc=0 ausgabe
+  bytes=$(blockdev --getsize64 "$dev") && [ "$bytes" -gt $((16 << 20)) ] || return 1
+  ausgabe=$(wipefs -n "$dev" 2>/dev/null) && [ -z "$ausgabe" ] || return 1
+  # Fehlt nur die Partitionstabelle (diskpart clean, kaputte GPT), steht das Dateisystem meist ab 1 MiB.
+  # blkid: 2 heisst „nichts gefunden“, alles andere (auch Fehler) schliesst aus
+  blkid -p -O 1048576 "$dev" >/dev/null 2>&1 || rc=$?
+  [ "$rc" = 2 ] || return 1
+  # Neue Platten sind genullt; Daten am Anfang oder Ende (Backup-GPT, Verschlüsselung) schliessen aus
+  cmp -s -n $((16 << 20)) /dev/zero "$dev" || return 1
+  dd if="$dev" iflag=skip_bytes skip=$((bytes - (1 << 20))) bs=1M count=1 status=none | cmp -s -n $((1 << 20)) /dev/zero -
+}
+
+# Ganze Platten ohne Partitionen, nicht in Benutzung und ohne Spuren von Daten: nur die dürfen formatiert werden.
 leere_platten() {
-  local root_disk ausgabe
+  local root_disk
   root_disk=$(lsblk -npo PKNAME "$(findmnt -nvo SOURCE /)" 2>/dev/null || true)
-  lsblk -dnpbo NAME,TYPE,RO,SIZE | while read -r name typ ro bytes; do
-    [ "$typ" = disk ] && [ "$ro" = 0 ] && [ "$bytes" -gt 0 ] && [ "$name" != "$root_disk" ] || continue
+  lsblk -dnpo NAME,TYPE,RO | while read -r name typ ro; do
+    [ "$typ" = disk ] && [ "$ro" = 0 ] && [ "$name" != "$root_disk" ] || continue
     case "$name" in /dev/zram* | /dev/ram*) continue ;; esac
     [ "$(lsblk -npo NAME "$name" | wc -l)" = 1 ] || continue
     [ -z "$(lsblk -dno FSTYPE,PTTYPE "$name" | tr -d ' ')" ] || continue
     [ -z "$(ls -A "/sys/block/${name#/dev/}/holders" 2>/dev/null)" ] || continue
     ! grep -q "^$name " /proc/swaps || continue
-    ausgabe=$(wipefs -n "$name" 2>/dev/null) || continue
-    [ -z "$ausgabe" ] || continue
+    ist_leer "$name" || continue
     printf '%s\t%s %s\n' "$name" "$(lsblk -dno SIZE "$name" | tr -d ' ')" "$(lsblk -dno MODEL "$name" | sed 's/ *$//')"
   done
 }
 
-# Formatiert eine leere Platte als ext4 und bindet sie per UUID unter /srv/drivereloaded-platte ein.
+# Formatiert eine leere Platte als ext4 und bindet sie per UUID unter /srv/drivereloaded-platte[-n] ein.
 formatieren() {
-  local disk=$1 ziel=/srv/drivereloaded-platte part uuid
+  local disk=$1 ziel=/srv/drivereloaded-platte part uuid n=2
+  # Ein früherer, abgebrochener Lauf kann den Namen schon in fstab belegt haben: nie überschreiben
+  while findmnt -rns --fstab "$ziel" >/dev/null || mountpoint -q "$ziel"; do ziel=/srv/drivereloaded-platte-$n; n=$((n + 1)); done
   # Nochmal prüfen, die Liste kann veraltet sein
   leere_platten | cut -f1 | grep -qx "$disk" || fehler "$disk ist nicht mehr leer, Abbruch"
   [ "$(eingabe "ALLE Daten auf $disk gehen verloren. Zur Bestätigung den Namen $disk abtippen:")" = "$disk" ] ||
     fehler "Bestätigung falsch, nichts formatiert"
   info "Formatiere $disk"
-  echo 'type=linux' | sfdisk -q --label gpt "$disk"
+  # Läuft in $(…): stdout trägt nur den Einhängepunkt, alle Werkzeugmeldungen nach stderr
+  echo 'type=linux' | sfdisk -q --label gpt "$disk" >&2
   # udev legt den Partitionsknoten an; ohne udev (Container) macht sfdisk das selbst
-  if command -v udevadm >/dev/null; then udevadm settle; fi
+  if command -v udevadm >/dev/null; then udevadm settle >&2; fi
   # Kernel-Namensregel: sdb → sdb1, nvme0n1/mmcblk0/loop0 → …p1
   case "$disk" in *[0-9]) part=${disk}p1 ;; *) part=${disk}1 ;; esac
   [ -b "$part" ] || fehler "Partition auf $disk nicht gefunden, nichts weiter geändert"
-  mkfs.ext4 -q -L drivereloaded "$part"
+  mkfs.ext4 -q -L drivereloaded "$part" >&2
   uuid=$(blkid -s UUID -o value "$part")
   mkdir -p "$ziel"
   # nofail: ein fehlender Datenträger hält den Bootvorgang nicht auf; der Dienst startet dann nicht (RequiresMountsFor)
   echo "UUID=$uuid $ziel ext4 defaults,nofail 0 2" >>/etc/fstab
-  systemctl daemon-reload
-  mount "$ziel"
+  systemctl daemon-reload >&2
+  mount "$ziel" >&2
   echo "$ziel"
 }
 
@@ -217,6 +232,8 @@ main() {
   # shortcut: Download des Pakets folgt, sobald die Downloadquelle feststeht; bis dahin nur --paket
   [ -f "$paket" ] || fehler "Paket fehlt: --paket <datei.tar.gz>"
   pruefe_rechner
+  # Vor apt prüfen, damit bei belegtem Port nichts installiert wird; ss fehlt nur auf Minimalsystemen
+  if command -v ss >/dev/null; then pruefe_ports; fi
   pakete_installieren
   pruefe_ports
 
@@ -230,6 +247,8 @@ main() {
     einh=$(speicher_waehlen)
     # Auf der Systemplatte unter /srv, sonst direkt auf der gewählten Platte
     if [ "$einh" = / ]; then daten=/srv/drivereloaded; else daten=$einh/drivereloaded; fi
+    # Landet per sed in der Unit und in der Caddy-Konfiguration
+    [[ "$daten" =~ ^/[A-Za-z0-9/_.-]+$ ]] || fehler "Pfad $daten enthält Sonderzeichen, bitte eine Platte mit einfachem Einhängepunkt wählen"
     host=$(hostname -s | tr '[:upper:]' '[:lower:]').local
     origin=https://$host
   fi
