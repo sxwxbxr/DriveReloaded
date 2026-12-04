@@ -4,6 +4,7 @@ mod auth;
 mod client_updates;
 mod drive;
 mod favorites;
+mod fulltext;
 mod history;
 mod oauth;
 mod passkey;
@@ -61,6 +62,8 @@ struct AppState {
     /// Laufende Prüfsummen der Uploads in Stücken
     uploads: uploads::Hashers,
     activity: activity::Log,
+    /// Weckt den Volltext-Indexer nach einer Änderung über die API
+    index_wake: tokio::sync::Notify,
 }
 
 /// 50 GB: deckt Videos ab, der Upload geht gestreamt auf die Platte, nie in den Speicher.
@@ -84,6 +87,7 @@ impl AppState {
         Ok(Self {
             accounts: Accounts::open(&data_dir)?,
             favorites: drivereloaded_core::favorites::Favorites::open(&data_dir)?,
+            index_wake: tokio::sync::Notify::new(),
             activity: activity::Log::open(&data_dir)?,
             data_dir,
             stores: Mutex::default(),
@@ -186,6 +190,7 @@ async fn main() -> io::Result<()> {
     if let Some(url) = passkey::bootstrap_admin(&state)? {
         tracing::warn!("Noch kein Konto. Admin-Einladung, 24 h gültig: {url}");
     }
+    tokio::spawn(fulltext::run(state.clone()));
     let web_dir = PathBuf::from(std::env::var("DR_WEB_DIR").unwrap_or_else(|_| "web/dist".into()));
     let app = with_web(router(state), &web_dir);
 
@@ -252,6 +257,7 @@ fn router(state: Arc<AppState>) -> Router {
         .merge(client_updates::routes())
         .merge(favorites::routes())
         .merge(archive::routes())
+        .merge(fulltext::routes())
         .merge(uploads::routes())
         .merge(history::routes())
         // Alles oberhalb braucht eine Anmeldung, alles darunter nicht.
@@ -363,6 +369,7 @@ fn record(s: &AppState, auth: &Auth, action: &str, path: &str, to: Option<&str>)
     if let Err(e) = s.activity.record(&entry) {
         tracing::warn!("Aktivität nicht protokolliert: {e}");
     }
+    s.index_wake.notify_one();
 }
 
 /// Freier Platz für ein Schreiben nach `t`: Platte abzüglich Reserve, in der eigenen Ablage auch das Kontingent.

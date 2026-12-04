@@ -219,6 +219,24 @@ paths:
             application/json: { schema: { $ref: "#/components/schemas/Entry" } }
         default: { $ref: "#/components/responses/Error" }
 
+  /files/text:
+    get:
+      x-status: implemented
+      summary: Text einer Datei (PDF, Office, OpenDocument, Textdateien), live gelesen
+      description: Für KI-Werkzeuge und Vorschau. Nicht unterstützter Typ, Ordner oder Datei über 64 MB → 400.
+      parameters: [{ $ref: "#/components/parameters/Path" }]
+      responses:
+        "200":
+          description: Text
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [text, truncated]
+                properties:
+                  text: { type: string }
+                  truncated: { type: boolean, description: "Bei 2 MB abgeschnitten" }
+        default: { $ref: "#/components/responses/Error" }
   /files/zip:
     get:
       x-status: implemented
@@ -292,6 +310,27 @@ paths:
           content:
             application/json:
               schema: { type: array, items: { $ref: "#/components/schemas/Entry" } }
+        default: { $ref: "#/components/responses/Error" }
+
+  /search/content:
+    get:
+      x-status: implemented
+      summary: Im Inhalt der eigenen Dateien suchen (Volltext)
+      description: |
+        Durchsucht Text aus PDF, Word, Excel, PowerPoint, OpenDocument und Textdateien (bis 64 MB,
+        je Datei höchstens 2 MB Text). Jedes Wort muss vorkommen, das letzte auch als Wortanfang;
+        Gross/Klein und Akzente zählen nicht. Der Index läuft im Hintergrund: Änderungen über die API
+        sind nach wenigen Sekunden auffindbar, solche über Samba spätestens nach 10 Minuten.
+        Nur die eigene Ablage, wie /search. Leerer Suchbegriff → 400.
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 1 } }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+      responses:
+        "200":
+          description: Treffer, beste zuerst
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/ContentHit" } }
         default: { $ref: "#/components/responses/Error" }
 
   /recent:
@@ -1373,6 +1412,12 @@ components:
         path: { type: string }
         is_dir: { type: boolean }
         deleted_at: { type: integer }
+    ContentHit:
+      type: object
+      required: [entry, snippet]
+      properties:
+        entry: { $ref: "#/components/schemas/Entry" }
+        snippet: { type: string, description: "Ausschnitt um die Fundstellen, Treffer in « », gekürzt mit …" }
     ClientRelease:
       type: object
       required: [version, size, sha256, signature, url]

@@ -6,3 +6,4 @@ pub mod activity;
 pub mod favorites;
 pub mod fs;
 pub mod store;
+pub mod text;
