@@ -893,32 +893,48 @@ impl Store {
     }
 
     /// Fotos mit Aufnahmetag aus `photo_dates`, neueste zuerst (Tag, dann Änderungszeit aus dem Katalog).
-    /// Den Stand hält der Indexer-Lauf (`reindex_text`); was seither verschwand, fällt heraus.
+    /// Den Stand hält der Indexer-Lauf (`reindex_text`). Was seither verschwand, wird hier gleich ausgetragen
+    /// und die Seite neu gelesen: eine zu kurze Seite hielte der Client für das Ende.
     pub fn photos(&self, offset: usize, limit: usize) -> io::Result<Vec<(fs::Entry, String)>> {
-        let rows: Vec<(i64, String)> = {
-            let db = self.lock()?;
-            let mut stmt = db
-                .prepare(
-                    "SELECT p.id, p.taken_on FROM photo_dates p LEFT JOIN catalog c ON c.id = p.id
-                     ORDER BY p.taken_on DESC, c.modified DESC, p.id DESC LIMIT ?1 OFFSET ?2",
-                )
-                .map_err(db_err)?;
-            stmt.query_map(params![limit as i64, offset as i64], |r| {
-                Ok((r.get(0)?, r.get(1)?))
-            })
-            .map_err(db_err)?
-            .collect::<Result<_, _>>()
-            .map_err(db_err)?
-        };
-        let mut out = Vec::new();
-        for (id, day) in rows {
-            if let Some(path) = self.path_of(&id.to_string())?
-                && let Ok(e) = self.entry(&path)
-            {
-                out.push((e, day));
+        loop {
+            let rows: Vec<(i64, String)> = {
+                let db = self.lock()?;
+                let mut stmt = db
+                    .prepare(
+                        "SELECT p.id, p.taken_on FROM photo_dates p LEFT JOIN catalog c ON c.id = p.id
+                         ORDER BY p.taken_on DESC, c.modified DESC, p.id DESC LIMIT ?1 OFFSET ?2",
+                    )
+                    .map_err(db_err)?;
+                stmt.query_map(params![limit as i64, offset as i64], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+                .map_err(db_err)?
+                .collect::<Result<_, _>>()
+                .map_err(db_err)?
+            };
+            let mut out = Vec::new();
+            let mut gone = Vec::new();
+            for (id, day) in rows {
+                match self
+                    .path_of(&id.to_string())?
+                    .and_then(|p| self.entry(&p).ok())
+                {
+                    Some(e) => out.push((e, day)),
+                    None => gone.push(id),
+                }
             }
+            if gone.is_empty() {
+                return Ok(out);
+            }
+            // endet: jede Runde trägt mindestens eine Zeile aus
+            let mut db = self.lock()?;
+            let tx = db.transaction().map_err(db_err)?;
+            for id in gone {
+                tx.execute("DELETE FROM photo_dates WHERE id = ?1", [id])
+                    .map_err(db_err)?;
+            }
+            tx.commit().map_err(db_err)?;
         }
-        Ok(out)
     }
 
     /// Aufnahmetage je id und rev merken; EXIF wird nur bei neuen oder geänderten Fotos gelesen, ohne Sperre.
@@ -1704,6 +1720,16 @@ mod tests {
         assert_eq!(list(&s)[1], ("meer.jpg".into(), "2019-07-14".into()));
         s.trash("heute.png", None).unwrap();
         assert_eq!(list(&s), [("meer.jpg".into(), "2019-07-14".into())]);
+
+        // an der API vorbei gelöscht, noch vor dem nächsten Lauf: die Seite bleibt trotzdem voll
+        for n in ["a.png", "b.png", "c.png"] {
+            s.write(n, b"x", None).unwrap();
+        }
+        s.reindex_text().unwrap();
+        // c.png ist das neueste und stünde vorne auf der ersten Seite
+        std::fs::remove_file(s.files.join("c.png")).unwrap();
+        assert_eq!(s.photos(0, 2).unwrap().len(), 2);
+        assert_eq!(s.photos(0, 10).unwrap().len(), 3);
     }
 
     #[test]
