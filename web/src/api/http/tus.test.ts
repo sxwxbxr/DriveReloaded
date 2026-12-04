@@ -96,4 +96,15 @@ describe('tusUpload', () => {
     controller.abort()
     expect(server.deleted).toBe(true)
   })
+
+  it('starts over when the target or if_match changed since the first attempt', async () => {
+    const server = fakeServer()
+    const f = file()
+    server.failNextPatch = true
+    await expect(tusUpload('gross.bin', f, undefined, 'r1', undefined, 4)).rejects.toBeInstanceOf(NetworkError)
+    expect(await tusUpload('gross.bin', f, undefined, 'r2', undefined, 4)).toMatchObject({ id: 'e1' })
+    expect(server.deleted).toBe(true)
+    expect(server.posts).toBe(2)
+    expect(server.metadata).toContain(`if_match ${btoa('r2')}`)
+  })
 })

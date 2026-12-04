@@ -15,7 +15,8 @@ type Sent = { offset: number } | { entry: WireEntry }
 
 // Angefangene Uploads je Datei: der nächste Versuch (siehe retrying) setzt dort fort.
 // shortcut: nur im Speicher, nach Neuladen beginnt die Datei von vorn; ausbauen, wenn grosse Uploads oft über Neuladen hinweg nötig sind.
-const started = new WeakMap<File, string>()
+// Ziel und if_match gehören dazu: der Server hat sie beim Anlegen festgehalten.
+const started = new WeakMap<File, { location: string; path: string; ifMatch?: string }>()
 
 let support: Promise<boolean> | undefined
 
@@ -40,11 +41,14 @@ export async function tusUpload(
   chunkBytes = TUS_CHUNK_BYTES,
 ): Promise<WireEntry> {
   signal?.addEventListener('abort', () => discard(file), { once: true })
-  let location = started.get(file)
+  const earlier = started.get(file)
+  // Anderes Ziel oder anderes if_match (z. B. „Ersetzen“ nach einem 412): der alte Upload passt nicht mehr.
+  if (earlier && (earlier.path !== path || earlier.ifMatch !== ifMatch)) discard(file)
+  let location = started.get(file)?.location
   let offset = location ? await currentOffset(location, signal) : undefined
   if (location === undefined || offset === undefined) {
     location = await create(path, file.size, ifMatch, signal)
-    started.set(file, location)
+    started.set(file, { location, path, ifMatch })
     offset = 0
   }
   for (;;) {
@@ -124,7 +128,7 @@ function appendChunk(
 
 /** Abgebrochen: angefangene Daten auf dem Server gleich freigeben statt 24 h liegen lassen. */
 function discard(file: File) {
-  const location = started.get(file)
+  const location = started.get(file)?.location
   started.delete(file)
   if (location) void fetch(location, { method: 'DELETE', headers: TUS, credentials: 'same-origin' }).catch(() => undefined)
 }
