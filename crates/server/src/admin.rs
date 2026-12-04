@@ -302,6 +302,17 @@ async fn action(State(s): Shared, Path(action): Path<String>) -> ApiResult<Statu
                 .await
                 .map_err(std::io::Error::other)??;
             tracing::warn!("Papierkorb geleert: {removed} Einträge älter als 30 Tage");
+            let keep = std::time::Duration::from_secs(TRASH_KEEP_SECS as u64);
+            let data_dir = s.data_dir.clone();
+            match tokio::task::spawn_blocking(move || {
+                crate::thumbnails::prune(&data_dir, std::time::SystemTime::now() - keep)
+            })
+            .await
+            {
+                Ok(Ok(n)) => tracing::info!("{n} alte Vorschaubilder gelöscht"),
+                Ok(Err(e)) => tracing::warn!("Vorschaubilder nicht aufgeräumt: {e}"),
+                Err(e) => tracing::warn!("Vorschaubilder nicht aufgeräumt: {e}"),
+            }
             Ok(StatusCode::ACCEPTED)
         }
         "backup_start" => Err(std::io::Error::new(

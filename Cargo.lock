@@ -1143,6 +1143,7 @@ dependencies = [
  "blake3",
  "drivereloaded-core",
  "drivereloaded-protocol",
+ "flate2",
  "futures-util",
  "httpdate",
  "image",
