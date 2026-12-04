@@ -3,5 +3,6 @@
 
 pub mod accounts;
 pub mod activity;
+pub mod favorites;
 pub mod fs;
 pub mod store;

@@ -1,0 +1,31 @@
+.deck {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: min(1000px, 100%);
+  height: 100%;
+  overflow: auto;
+}
+
+/* Folien sind wie Papier immer hell; Farben aus der Datei werden nicht übernommen. */
+.slide {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  border-radius: var(--radius-m);
+  background: #fff;
+  color: #1f1f1f;
+  container-type: inline-size;
+}
+
+.item {
+  position: absolute;
+  overflow: hidden;
+  object-fit: contain;
+}
+
+.item p {
+  margin: 0;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}

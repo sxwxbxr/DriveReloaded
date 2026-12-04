@@ -22,7 +22,7 @@ pub const COOKIE: &str = "dr_session";
 
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
-        .route("/api/me", get(me))
+        .route("/api/me", get(me).patch(update_me))
         .route("/api/auth/logout", post(logout))
         .route("/api/sessions", get(sessions))
         .route("/api/sessions/{id}", delete(delete_session))
@@ -130,6 +130,7 @@ pub fn me_body(user: &User, max_upload: u64) -> Value {
     json!({
         "id": user.id,
         "name": user.name,
+        "display_name": user.display_name,
         "is_admin": user.is_admin,
         // Die echte Belegung rechnet nur GET /me aus (läuft die Ablage ab); nach dem Anmelden holt das Web ohnehin /me
         "used_bytes": 0,
@@ -162,6 +163,22 @@ async fn me(
     }
     .into();
     Ok(Json(body))
+}
+
+#[derive(Deserialize)]
+struct MePatch {
+    display_name: String,
+}
+
+async fn update_me(
+    State(s): State<Arc<AppState>>,
+    Extension(mut auth): Extension<Auth>,
+    Json(b): Json<MePatch>,
+) -> ApiResult<Json<Value>> {
+    auth.user.display_name = s
+        .accounts
+        .set_display_name(&auth.user.id, &b.display_name)?;
+    me(State(s), Extension(auth)).await
 }
 
 async fn logout(State(s): Shared, Extension(auth): Extension<Auth>) -> ApiResult<Response> {

@@ -17,7 +17,8 @@ use crate::status_view::{Badge, ICON_SIZE, RecentChanges, icon_rgba, status_line
 use crate::{AppResult, Running, default_device_name, report, start_agent, token, update};
 
 pub enum UserEvent {
-    Status(Status),
+    /// In einer Box: Der Bericht darin ist gross, die anderen Ereignisse klein.
+    Status(Box<Status>),
     Menu(MenuEvent),
     /// Nachricht der Seite im Einstellungsfenster (JSON).
     Settings(String),
@@ -125,7 +126,7 @@ pub fn run(dir: AppDir) -> AppResult<()> {
                     false => app.open_settings(target),
                 }
             }
-            Event::UserEvent(UserEvent::Status(status)) => app.show(status),
+            Event::UserEvent(UserEvent::Status(status)) => app.show(*status),
             Event::UserEvent(UserEvent::Menu(event)) => {
                 if app.handle_menu(&event, target) == Flow::Quit {
                     app.quit(control_flow);
@@ -181,7 +182,7 @@ impl App {
         let Some(config) = &self.config else { return };
         let proxy = self.proxy.clone();
         match start_agent(&self.dir, config, move |status| {
-            let _ = proxy.send_event(UserEvent::Status(status));
+            let _ = proxy.send_event(UserEvent::Status(Box::new(status)));
         }) {
             Ok(agent) => self.agent = Some(agent),
             Err(error) => self.show(Status::Failed(error.to_string())),

@@ -51,15 +51,19 @@ impl HttpRemote {
         let raw = path.as_str();
         let parents = raw.match_indices('/').map(|(end, _)| &raw[..end]);
         for folder in parents {
-            let builder = self
-                .request(Method::POST, "/folders")
-                .json(&serde_json::json!({ "path": folder }));
-            match self.send(builder) {
-                Ok(_) | Err(RemoteError::Conflict) => {}
+            match self.post_folder(folder) {
+                Ok(()) | Err(RemoteError::Conflict) => {}
                 Err(error) => return Err(error),
             }
         }
         Ok(())
+    }
+
+    fn post_folder(&self, path: &str) -> Result<(), RemoteError> {
+        let builder = self
+            .request(Method::POST, "/folders")
+            .json(&serde_json::json!({ "path": path }));
+        self.send(builder).map(drop)
     }
 
     fn send(&self, builder: RequestBuilder) -> Result<Response, RemoteError> {
@@ -97,11 +101,20 @@ impl HttpRemote {
         let endpoint = release
             .url
             .strip_prefix("/api")
-            .filter(|rest| rest.starts_with(DOWNLOAD_PREFIX) && !rest.contains(".."))
+            .and_then(|rest| rest.strip_prefix(DOWNLOAD_PREFIX))
+            // Nur ein schlichter Dateiname, auch kein kodiertes `%2e%2e`.
+            .filter(|file| {
+                !file.is_empty()
+                    && !file.contains("..")
+                    && file
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+            })
+            .map(|file| format!("{DOWNLOAD_PREFIX}{file}"))
             .ok_or_else(|| {
                 RemoteError::Rejected("Update-Adresse nicht vom eigenen Server".into())
             })?;
-        let mut response = self.send(self.request(Method::GET, endpoint))?;
+        let mut response = self.send(self.request(Method::GET, &endpoint))?;
         response.copy_to(out).map_err(unavailable)
     }
 
@@ -209,6 +222,48 @@ impl Remote for HttpRemote {
         );
         self.send(builder).map(drop)
     }
+
+    fn move_file(
+        &self,
+        from: &SyncPath,
+        to: &SyncPath,
+        expected: &Revision,
+    ) -> Result<RemoteFile, RemoteError> {
+        let request = || {
+            self.request(Method::POST, "/files/move")
+                .json(&serde_json::json!({
+                    "from": from.as_str(),
+                    "to": to.as_str(),
+                    "if_match": expected.0,
+                }))
+        };
+        // Wie beim Hochladen: Zielordner erst bei 404 anlegen.
+        let response = match self.send(request()) {
+            Err(RemoteError::NotFound) if to.as_str().contains('/') => {
+                self.create_parents(to)?;
+                self.send(request())?
+            }
+            result => result?,
+        };
+        let moved: Written = response.json().map_err(unavailable)?;
+        Ok(RemoteFile {
+            path: to.clone(),
+            rev: Revision(moved.rev),
+            size: moved.size,
+            hash: moved.blake3.as_deref().and_then(ContentHash::from_hex),
+        })
+    }
+
+    fn create_folder(&self, path: &SyncPath) -> Result<(), RemoteError> {
+        self.post_folder(path.as_str())
+    }
+
+    fn delete_folder(&self, path: &SyncPath) -> Result<(), RemoteError> {
+        let builder = self
+            .request(Method::DELETE, "/files")
+            .query(&[("path", path.as_str())]);
+        self.send(builder).map(drop)
+    }
 }
 
 const DOWNLOAD_PREFIX: &str = "/client/download/";
@@ -218,16 +273,20 @@ const DOWNLOAD_PREFIX: &str = "/client/download/";
 pub struct ClientRelease {
     pub version: String,
     pub size: u64,
-    /// Ed25519 über die Datei, Base64.
+    /// Ed25519 über `<version>\n` gefolgt von der Datei, Base64.
     pub signature: String,
     /// `/api/client/download/<Datei>`
     pub url: String,
 }
 
-/// Das Nötige aus `Entry` in der Antwort auf PUT /files.
+/// Das Nötige aus `Entry` in der Antwort auf PUT /files und POST /files/move.
 #[derive(Deserialize)]
 struct Written {
     rev: String,
+    #[serde(default)]
+    size: u64,
+    #[serde(default)]
+    blake3: Option<String>,
 }
 
 fn with_if_match(builder: RequestBuilder, expected: Option<&Revision>) -> RequestBuilder {
@@ -278,8 +337,7 @@ fn to_remote_change(change: Change) -> Option<RemoteChange> {
     };
     match change.kind {
         ChangeKind::Delete => Some(RemoteChange::Delete(path)),
-        // Ordner entstehen lokal mit ihren Dateien und werden nicht eigens abgeglichen.
-        ChangeKind::Upsert if change.is_dir => None,
+        ChangeKind::Upsert if change.is_dir => Some(RemoteChange::Folder(path)),
         ChangeKind::Upsert => Some(RemoteChange::Upsert(RemoteFile {
             path,
             rev: Revision(change.rev),
@@ -375,12 +433,14 @@ mod tests {
     }
 
     #[test]
-    fn skips_folders_and_invalid_paths() {
+    fn maps_folders_and_skips_invalid_paths() {
         let folder = Change {
             is_dir: true,
             ..change("Ordner", ChangeKind::Upsert, None)
         };
-        assert!(to_remote_change(folder).is_none());
+        assert!(
+            matches!(to_remote_change(folder), Some(RemoteChange::Folder(p)) if p.as_str() == "Ordner")
+        );
         assert!(to_remote_change(change("../x", ChangeKind::Delete, None)).is_none());
     }
 }

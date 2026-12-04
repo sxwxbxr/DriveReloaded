@@ -109,3 +109,39 @@ fn unknown_placeholder_at_target_is_never_overwritten() {
     assert_eq!(meta.len(), 5, "fremder Platzhalter unverändert");
     assert_ne!(meta.file_attributes() & RECALL_ON_DATA_ACCESS, 0);
 }
+
+#[test]
+fn placeholder_renamed_on_the_server_stays_readable() {
+    let _one = ONE_ROOT_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let base = std::env::var_os("DR_TEST_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
+    let temp = tempfile::tempdir_in(base).unwrap();
+    let root = temp.path().join("Drive");
+    fs::create_dir(&root).unwrap();
+    let remote = Arc::new(FakeRemote::new());
+    remote.put("alt.txt", b"Inhalt vom Server");
+
+    let _unregister = Unregister(register(&root, "Test3").unwrap());
+    let _connection = connect(&root, remote.clone(), temp.path().join("abruf")).unwrap();
+    let mut engine = SyncEngine::new(
+        root.clone(),
+        temp.path().join("Papierkorb"),
+        StateDb::open_in_memory().unwrap(),
+        remote.clone(),
+        SyncOptions::new("PC"),
+    );
+    engine.use_placeholders(Box::new(CloudPlaceholders));
+    engine.sync().unwrap();
+
+    remote.rename("alt.txt", "Neu/Neu.txt");
+    let report = engine.sync().unwrap();
+
+    assert_eq!(report.moved.len(), 1, "{report:?}");
+    assert!(!root.join("alt.txt").exists());
+    let moved = root.join("Neu").join("Neu.txt");
+    assert_ne!(
+        fs::metadata(&moved).unwrap().file_attributes() & RECALL_ON_DATA_ACCESS,
+        0,
+        "weiter nur online"
+    );
+    assert_eq!(fs::read(&moved).unwrap(), b"Inhalt vom Server");
+}

@@ -61,12 +61,12 @@ export function Header({ account, onLogout }: { account: Account | null; onLogou
           <button
             type="button"
             className={styles.avatar}
-            title={account.name}
-            aria-label={`Konto ${account.name}`}
+            title={account.displayName ?? account.name}
+            aria-label={`Konto ${account.displayName ?? account.name}`}
             aria-haspopup="menu"
             onClick={(event) => setAccountMenu(belowElement(event.currentTarget))}
           >
-            {account.name.slice(0, 1).toUpperCase()}
+            {(account.displayName ?? account.name).slice(0, 1).toUpperCase()}
           </button>
         )}
         {accountMenu && (

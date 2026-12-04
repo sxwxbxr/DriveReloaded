@@ -59,6 +59,26 @@ fn join(root: &str, rest: &str) -> String {
 }
 
 impl Drive {
+    /// Favoriten des Nutzers mit verschieben (Pfade wie der Client sie sieht).
+    pub fn favorite_moved(&self, from: &str, to: &str) -> io::Result<()> {
+        self.state
+            .favorites
+            .moved(&self.auth.user.id, from.trim_matches('/'), to)
+    }
+
+    pub fn favorites(&self) -> io::Result<Vec<String>> {
+        self.state.favorites.list(&self.auth.user.id)
+    }
+
+    pub fn set_favorite(&self, path: &str, on: bool) -> io::Result<()> {
+        let f = &self.state.favorites;
+        if on {
+            f.add(&self.auth.user.id, path)
+        } else {
+            f.remove(&self.auth.user.id, path)
+        }
+    }
+
     /// Ins Aktivitätsprotokoll, mit dem Pfad, wie der Client ihn kennt.
     pub fn record(&self, action: &str, path: &str, to: Option<&str>) {
         crate::record(&self.state, &self.auth, action, path, to);

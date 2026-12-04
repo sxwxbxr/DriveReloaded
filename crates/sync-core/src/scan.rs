@@ -1,6 +1,6 @@
 //! Liest den lokalen Sync-Ordner ein.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::Metadata;
 use std::io;
 use std::path::Path;
@@ -43,17 +43,21 @@ impl FileStat {
     }
 }
 
-/// Alle abzugleichenden Dateien unter `root`.
+/// Inhalt des Sync-Ordners.
+#[derive(Debug, Default)]
+pub struct LocalTree {
+    pub files: BTreeMap<SyncPath, LocalFile>,
+    pub dirs: BTreeSet<SyncPath>,
+}
+
+/// Alle abzugleichenden Dateien und Ordner unter `root`.
 ///
 /// Die Prüfsumme wird aus `known` übernommen, wenn Größe und Änderungszeit
 /// unverändert sind. Symlinks und ignorierte Dateien werden übersprungen,
 /// ebenso Namen, die kein gültiges Unicode sind.
-pub fn scan(
-    root: &Path,
-    known: &BTreeMap<SyncPath, SyncedFile>,
-) -> SyncResult<BTreeMap<SyncPath, LocalFile>> {
+pub fn scan(root: &Path, known: &BTreeMap<SyncPath, SyncedFile>) -> SyncResult<LocalTree> {
     let racy_after = to_nanos(SystemTime::now() - RACY_WINDOW);
-    let mut files = BTreeMap::new();
+    let mut tree = LocalTree::default();
     let mut pending_dirs = vec![root.to_path_buf()];
     while let Some(dir) = pending_dirs.pop() {
         for entry in std::fs::read_dir(&dir)? {
@@ -68,6 +72,7 @@ pub fn scan(
             }
             let file_type = entry.file_type()?;
             if file_type.is_dir() {
+                tree.dirs.insert(SyncPath::from_local(root, &entry.path())?);
                 pending_dirs.push(entry.path());
             } else if file_type.is_file() {
                 let path = SyncPath::from_local(root, &entry.path())?;
@@ -89,7 +94,7 @@ pub fn scan(
                         }
                     },
                 };
-                files.insert(
+                tree.files.insert(
                     path,
                     LocalFile {
                         size: stat.size,
@@ -100,7 +105,7 @@ pub fn scan(
             }
         }
     }
-    Ok(files)
+    Ok(tree)
 }
 
 enum HashSource {
@@ -180,8 +185,13 @@ mod tests {
         std::fs::write(dir.path().join("Ordner/Unter/b.txt"), "bb").unwrap();
         std::fs::write(dir.path().join("Ordner/~$b.docx"), "lock").unwrap();
 
-        let files = scan(dir.path(), &BTreeMap::new()).unwrap();
+        let tree = scan(dir.path(), &BTreeMap::new()).unwrap();
+        let files = tree.files;
 
+        assert_eq!(
+            tree.dirs,
+            BTreeSet::from([path("Ordner"), path("Ordner/Unter")])
+        );
         assert_eq!(
             files.keys().cloned().collect::<Vec<_>>(),
             vec![path("Ordner/Unter/b.txt"), path("a.txt")]
@@ -218,7 +228,7 @@ mod tests {
             },
         )]);
 
-        let files = scan(dir.path(), &known).unwrap();
+        let files = scan(dir.path(), &known).unwrap().files;
 
         assert_eq!(
             files[&path("a.txt")].hash,
@@ -244,7 +254,7 @@ mod tests {
             },
         )]);
 
-        let files = scan(dir.path(), &known).unwrap();
+        let files = scan(dir.path(), &known).unwrap().files;
 
         assert_eq!(files[&path("a.txt")].hash, ContentHash::of_bytes(b"neu"));
     }
