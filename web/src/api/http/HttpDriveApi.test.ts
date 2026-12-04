@@ -58,6 +58,19 @@ describe('HttpDriveApi', () => {
     expect((await api.search('pdf')).map((e) => e.path)).toEqual(['X/b.pdf'])
   })
 
+  it('loads every page of photos and keeps the day they were taken', async () => {
+    const wire = (i: number) => ({ entry: { name: `${i}.jpg`, path: `F/${i}.jpg`, is_dir: false, size: 1, modified: 1 }, taken_on: '2026-08-14' })
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(Array.from({ length: 1000 }, (_, i) => wire(i))))
+      .mockResolvedValueOnce(Response.json([wire(1000)]))
+    vi.stubGlobal('fetch', fetchMock)
+    const photos = await api.listPhotos()
+    expect(photos).toHaveLength(1001)
+    expect(photos[1000]).toMatchObject({ path: 'F/1000.jpg', takenOn: '2026-08-14' })
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['/api/photos?offset=0&limit=1000', '/api/photos?offset=1000&limit=1000'])
+  })
+
   it('keeps the snippet of content hits and drops hits without a path', async () => {
     const fetchMock = respond(200, [
       { entry: { name: 'a.pdf', is_dir: false, size: 1, modified: 1 }, snippet: 'x' },
@@ -65,6 +78,14 @@ describe('HttpDriveApi', () => {
     ])
     expect(await api.searchContent('velo')).toMatchObject([{ path: 'X/b.pdf', snippet: 'mit «Velo»' }])
     expect(fetchMock.mock.calls[0]![0]).toBe('/api/search/content?q=velo')
+  })
+
+  it('reports a missing client release as null and other errors as errors', async () => {
+    const fetchMock = respond(404, { error: { code: 'not_found', message: 'kein Release' } })
+    expect(await api.latestClient('macos-aarch64')).toBeNull()
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/client/latest?platform=macos-aarch64')
+    respond(500, { error: { code: 'internal', message: 'kaputt' } })
+    await expect(api.latestClient('windows-x86_64')).rejects.toMatchObject({ code: 'internal' })
   })
 
   it('shows libraries as folders without a modification time', async () => {
@@ -93,6 +114,7 @@ describe('HttpDriveApi', () => {
     const photo = { id: 'p', name: 'a b.jpg', path: 'Fotos/a b.jpg', isDir: false, size: 1, modified: 1, rev: 'r7', mime: 'image/jpeg' }
     expect(api.thumbnailUrl(photo, 256)).toBe('/api/files/thumbnail?path=Fotos%2Fa+b.jpg&size=256&rev=r7')
     expect(api.thumbnailUrl({ ...photo, mime: 'image/heic' }, 256)).toBeNull()
+    expect(api.thumbnailUrl({ ...photo, vault: true }, 256)).toBeNull()
     expect(api.thumbnailUrl({ ...photo, mime: 'application/pdf' }, 1024)).toBeNull()
   })
 

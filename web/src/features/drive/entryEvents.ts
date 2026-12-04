@@ -11,6 +11,12 @@ export interface EntryHandlers {
   onOpen: (entry: DriveEntry) => void
   onMenu: (entry: DriveEntry, at: Point) => void
   onDelete: (entry: DriveEntry) => void
+  /** Auf Touch-Geräten: es ist schon etwas ausgewählt, Tippen wählt dann weiter statt zu öffnen. */
+  selecting: boolean
+}
+
+export function isTouchScreen(): boolean {
+  return window.matchMedia?.('(pointer: coarse)').matches ?? false
 }
 
 /**
@@ -28,11 +34,12 @@ export function belowElement(element: HTMLElement): Point {
   return { x: rect.right - 220, y: rect.bottom + 4 }
 }
 
-/** Auf Touch-Geräten gibt es keinen Doppelklick, dort öffnet ein Tippen wie in Google Drive. */
+/** Auf Touch-Geräten gibt es keinen Doppelklick, dort öffnet ein Tippen wie in Google Drive; während einer Auswahl schaltet es um. */
 export function entryClick(event: MouseEvent, entry: DriveEntry, handlers: EntryHandlers): void {
   const mode = selectMode(event)
-  if (mode === 'single' && window.matchMedia?.('(pointer: coarse)').matches) handlers.onOpen(entry)
-  else handlers.onSelect(entry, mode)
+  if (mode !== 'single' || !isTouchScreen()) handlers.onSelect(entry, mode)
+  else if (handlers.selecting) handlers.onSelect(entry, 'toggle')
+  else handlers.onOpen(entry)
 }
 
 function selectMode(event: MouseEvent | KeyboardEvent): SelectMode {
@@ -53,7 +60,8 @@ export function entryKeyDown(event: KeyboardEvent, entry: DriveEntry, handlers: 
     handlers.onSelect(entry, selectMode(event))
   } else if (event.key === 'a' && (event.ctrlKey || event.metaKey)) {
     event.preventDefault()
-    handlers.onSelectAll()  } else if (event.key === 'Escape') {
+    handlers.onSelectAll()
+  } else if (event.key === 'Escape') {
     handlers.onSelectNone()
   }
 }

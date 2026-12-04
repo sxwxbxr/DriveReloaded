@@ -49,7 +49,7 @@ fn index_all(s: &AppState) -> io::Result<()> {
         .map(|l| ("libraries", l.id));
     for (area, id) in users.chain(libraries) {
         let store = s.store_at(area, &id)?;
-        // in Portionen, damit die Datenbanksperre nie lange gehalten wird
+        // Volltext und Katalog für /recent in einem Durchlauf
         store.reindex_text()?;
     }
     Ok(())

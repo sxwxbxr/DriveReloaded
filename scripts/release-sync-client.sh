@@ -4,7 +4,7 @@
 #   scripts/release-sync-client.sh --schluessel  # einmalig: Signaturschlüssel anlegen
 #   scripts/release-sync-client.sh               # bauen und signieren (target/release/client-release)
 #   scripts/release-sync-client.sh --pi          # zusätzlich auf den Pi legen
-# Windows: in Git Bash, mit Inno Setup 6. macOS: mit den Xcode-Befehlszeilenwerkzeugen.
+# Windows: in Git Bash, mit Inno Setup 6 (Program Files oder winget --scope user). macOS: mit den Xcode-Befehlszeilenwerkzeugen.
 # Der private Schlüssel bleibt auf diesem Rechner und kommt nie ins Repo. Geht er
 # verloren, nehmen die installierten Clients keine Updates mehr an (dann neu installieren).
 set -euo pipefail
@@ -33,6 +33,8 @@ VERSION=$(cargo pkgid -p drivereloaded-sync-app | sed 's/.*[#@]//')
 
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
+    # winget install --scope user legt Inno Setup unter LOCALAPPDATA ab.
+    [ -x "$ISCC" ] || ISCC="$(cygpath -u "${LOCALAPPDATA:-C:}")/Programs/Inno Setup 6/ISCC.exe"
     [ -x "$ISCC" ] || { echo "Inno Setup 6 fehlt ($ISCC), siehe https://jrsoftware.org/isdl.php" >&2; exit 1; } ;;
 esac
 

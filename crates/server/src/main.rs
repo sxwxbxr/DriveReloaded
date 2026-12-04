@@ -10,6 +10,7 @@ mod oauth;
 mod passkey;
 mod sharing;
 mod stats;
+mod sync_events;
 mod sysinfo;
 mod thumbnails;
 mod uploads;
@@ -65,6 +66,10 @@ struct AppState {
     activity: activity::Log,
     /// Weckt den Volltext-Indexer nach einer Änderung über die API
     index_wake: tokio::sync::Notify,
+    /// Offene Push-Verbindungen (/sync/events), für die Obergrenze
+    push_conns: std::sync::atomic::AtomicUsize,
+    /// Weckt die Push-Verbindungen nach einer Änderung über die API
+    push_wake: tokio::sync::watch::Sender<()>,
 }
 
 /// 50 GB: deckt Videos ab, der Upload geht gestreamt auf die Platte, nie in den Speicher.
@@ -89,6 +94,8 @@ impl AppState {
             accounts: Accounts::open(&data_dir)?,
             favorites: drivereloaded_core::favorites::Favorites::open(&data_dir)?,
             index_wake: tokio::sync::Notify::new(),
+            push_conns: Default::default(),
+            push_wake: tokio::sync::watch::Sender::new(()),
             activity: activity::Log::open(&data_dir)?,
             data_dir,
             stores: Mutex::default(),
@@ -262,6 +269,7 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/api/search", get(search))
         .route("/api/sync/changes", get(sync_changes))
         .route("/api/recent", get(recent))
+        .route("/api/photos", get(photos))
         .merge(auth::routes())
         .merge(passkey::me_routes())
         .merge(admin::routes())
@@ -271,6 +279,7 @@ fn router(state: Arc<AppState>) -> Router {
         .merge(favorites::routes())
         .merge(archive::routes())
         .merge(fulltext::routes())
+        .merge(sync_events::routes())
         .merge(uploads::routes())
         .merge(history::routes())
         .merge(thumbnails::routes())
@@ -384,6 +393,7 @@ fn record(s: &AppState, auth: &Auth, action: &str, path: &str, to: Option<&str>)
         tracing::warn!("Aktivität nicht protokolliert: {e}");
     }
     s.index_wake.notify_one();
+    s.push_wake.send_replace(());
 }
 
 /// Freier Platz für ein Schreiben nach `t`: Platte abzüglich Reserve, in der eigenen Ablage auch das Kontingent.
@@ -599,6 +609,32 @@ async fn blocking<T: Send + 'static>(
     tokio::task::spawn_blocking(f)
         .await
         .map_err(io::Error::other)?
+}
+
+#[derive(Deserialize)]
+struct PhotoQuery {
+    offset: Option<usize>,
+    limit: Option<usize>,
+}
+
+#[derive(serde::Serialize)]
+struct Photo {
+    entry: fs::Entry,
+    taken_on: String,
+}
+
+async fn photos(
+    UserStore(store): UserStore,
+    Query(q): Query<PhotoQuery>,
+) -> ApiResult<Json<Vec<Photo>>> {
+    // Vertrag: Standard 200, höchstens 1000
+    let (offset, limit) = (q.offset.unwrap_or(0), q.limit.unwrap_or(200).clamp(1, 1000));
+    let list = blocking(move || store.photos(offset, limit)).await?;
+    Ok(Json(
+        list.into_iter()
+            .map(|(entry, taken_on)| Photo { entry, taken_on })
+            .collect(),
+    ))
 }
 
 async fn recent(
@@ -1118,6 +1154,24 @@ mod tests {
             app.oneshot(get("/api/health")).await.unwrap().status(),
             StatusCode::OK
         );
+    }
+
+    #[tokio::test]
+    async fn photos_lists_own_pictures_with_day_and_caps_limit() {
+        let s = state("fotos");
+        let (cookie, store) = login(&s, "seya");
+        store.write("a.png", b"x", None).unwrap();
+        store.write("b.pdf", b"x", None).unwrap();
+        let req = Request::get("/api/photos?limit=5000")
+            .header(header::COOKIE, &cookie)
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let (st, list) = call(&s, req).await;
+        assert_eq!(st, StatusCode::OK);
+        let list = list.as_array().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0]["entry"]["path"], "a.png");
+        assert_eq!(list[0]["taken_on"].as_str().unwrap().len(), 10);
     }
 
     #[tokio::test]

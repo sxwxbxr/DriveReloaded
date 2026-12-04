@@ -21,9 +21,9 @@ use std::error::Error;
 use std::process::ExitCode;
 
 use config::{AppDir, Config};
-use drivereloaded_sync_agent::{AgentHandle, AgentOptions, Status};
+use drivereloaded_sync_agent::{AgentHandle, AgentOptions, PushNotifier, Status};
 use drivereloaded_sync_core::{StateDb, SyncEngine, SyncOptions};
-use drivereloaded_sync_http::HttpRemote;
+use drivereloaded_sync_http::{HttpRemote, Push};
 
 type AppResult<T> = Result<T, Box<dyn Error>>;
 
@@ -103,17 +103,34 @@ fn start_agent(
     let (provider, note) = files_on_demand(app, config, &token, &mut engine)?;
     #[cfg(not(windows))]
     let note = None;
+    let agent = drivereloaded_sync_agent::start(
+        engine,
+        &config.sync_root,
+        AgentOptions::default(),
+        on_status,
+    )?;
+    listen_for_push(
+        HttpRemote::new(&config.server_url, token)?,
+        agent.push_notifier(),
+    );
     Ok(Running {
-        agent: drivereloaded_sync_agent::start(
-            engine,
-            &config.sync_root,
-            AgentOptions::default(),
-            on_status,
-        )?,
+        agent,
         note,
         #[cfg(windows)]
         _provider: provider,
     })
+}
+
+/// Hört im Hintergrund auf den Push des Servers, solange der Abgleich läuft.
+fn listen_for_push(remote: HttpRemote, push: PushNotifier) {
+    std::thread::spawn(move || {
+        remote.listen_for_changes(|event| match event {
+            Push::Connected => push.connected(true),
+            Push::Changed(cursor) => push.remote_changed(cursor),
+            Push::Disconnected => push.connected(false),
+            Push::Idle => push.is_alive(),
+        })
+    });
 }
 
 /// Verbindet den Anbieter für Platzhalter. Auch ausgeschaltet, solange der

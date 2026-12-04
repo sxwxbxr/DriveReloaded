@@ -65,7 +65,10 @@ function fakeServer() {
 const file = () => new File(['0123456789'], 'gross.bin')
 
 describe('tusUpload', () => {
-  beforeEach(() => vi.unstubAllGlobals())
+  beforeEach(() => {
+    vi.unstubAllGlobals()
+    localStorage.clear()
+  })
   afterEach(() => vi.unstubAllGlobals())
 
   it('sends the file in chunks and reports overall progress', async () => {
@@ -86,6 +89,20 @@ describe('tusUpload', () => {
     expect(server.offset).toBe(4)
     expect(await tusUpload('gross.bin', f, undefined, undefined, undefined, 4)).toMatchObject({ id: 'e1' })
     expect(server.posts).toBe(1)
+  })
+
+  it('continues after a page reload when the same file is picked again', async () => {
+    const server = fakeServer()
+    server.lostAnswer = true
+    const picked = () => new File(['0123456789'], 'gross.bin', { lastModified: 1_700_000_000_000 })
+    await expect(tusUpload('gross.bin', picked(), undefined, undefined, undefined, 4)).rejects.toBeInstanceOf(NetworkError)
+    // Nach Neuladen ist es ein neues File-Objekt mit gleichem Inhalt, Namen und Änderungszeit.
+    const again = picked()
+    const progress = vi.fn()
+    expect(await tusUpload('gross.bin', again, progress, undefined, undefined, 4)).toMatchObject({ id: 'e1' })
+    expect(server.posts).toBe(1)
+    expect(progress.mock.calls[0]![0].loadedBytes).toBe(8)
+    expect(localStorage.getItem('drivereloaded.uploads')).toBe('{}')
   })
 
   it('discards the upload on the server when cancelled', async () => {

@@ -1,7 +1,7 @@
 import { joinPath, parentOf } from '../../shared/lib/paths'
 import type { DriveApi } from '../DriveApi'
 import type { components } from '../schema.gen'
-import { ACTIVITY_PAGE_SIZE, ApiError, NetworkError, type Account, type Activity, type DriveEntry, type EntryId, type FileVersion, type OutgoingShare, type TokenScope, type TrashedEntry, type UploadProgress } from '../types'
+import { ACTIVITY_PAGE_SIZE, ApiError, isApiError, NetworkError, type Account, type ClientPlatform, type ClientRelease, type Activity, type DriveEntry, type EntryId, type FileVersion, type OutgoingShare, type TokenScope, type TrashedEntry, type UploadProgress } from '../types'
 import { apiUrl, parseXhrError, requestJson } from './request'
 import { TUS_FROM_BYTES, tusSupported, tusUpload } from './tus'
 
@@ -11,12 +11,15 @@ type WireContentHit = components['schemas']['ContentHit']
 type WireSharedEntry = components['schemas']['SharedEntry']
 /** Bibliothek und Tresor haben dieselbe Form: ein benannter Bereich mit eigenem Pfad. */
 type WireArea = Pick<components['schemas']['Library'], 'id' | 'name' | 'path'>
+type WirePhoto = components['schemas']['Photo']
 type WireMe = components['schemas']['Me']
 type WireShare = components['schemas']['Share']
 type WireActivity = components['schemas']['Activity']
 type WireVersion = components['schemas']['Version']
 
 /** Typen, für die der Server Vorschaubilder erzeugt; bei anderen spart das den 404. */
+/** Höchstwert des Servers für `limit` bei /photos. */
+const PHOTO_PAGE_SIZE = 1000
 const THUMBNAIL_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp'])
 
 /** Spricht mit dem Rust-Server nach `docs/api/openapi.yaml`. */
@@ -32,6 +35,16 @@ export class HttpDriveApi implements DriveApi {
 
   async search(query: string) {
     return withPathOnly(await requestJson<WireEntry[]>('GET', apiUrl('/search', { q: query })))
+  }
+
+  async listPhotos() {
+    const photos: DriveEntry[] = []
+    // shortcut: lädt alle Seiten vor dem Anzeigen, bei vielen tausend Fotos spürbar; nachladen beim Scrollen, wenn es stört
+    for (let offset = 0; ; offset += PHOTO_PAGE_SIZE) {
+      const page = await requestJson<WirePhoto[]>('GET', apiUrl('/photos', { offset, limit: PHOTO_PAGE_SIZE }))
+      photos.push(...page.filter((p) => p.entry.path !== undefined).map((p) => ({ ...toEntry(p.entry), takenOn: p.taken_on })))
+      if (page.length < PHOTO_PAGE_SIZE) return photos
+    }
   }
 
   async searchContent(query: string) {
@@ -164,12 +177,23 @@ export class HttpDriveApi implements DriveApi {
   }
 
   thumbnailUrl(entry: DriveEntry, size: 256 | 1024): string | null {
-    if (entry.isDir || !THUMBNAIL_TYPES.has(entry.mime ?? '')) return null
+    // Tresor-Inhalte sind verschlüsselt, der Server kann sie nicht verkleinern.
+    if (entry.isDir || entry.vault || !THUMBNAIL_TYPES.has(entry.mime ?? '')) return null
     return apiUrl('/files/thumbnail', { path: entry.path, size, rev: entry.rev })
   }
 
   contentUrl(entry: DriveEntry): string {
     return apiUrl(entry.isDir ? '/files/zip' : '/files/content', { path: entry.path })
+  }
+
+  async latestClient(platform: ClientPlatform): Promise<ClientRelease | null> {
+    try {
+      const { version, size, url } = await requestJson<ClientRelease>('GET', apiUrl('/client/latest', { platform }))
+      return { version, size, url }
+    } catch (error) {
+      if (isApiError(error, 'not_found')) return null
+      throw error
+    }
   }
 }
 
