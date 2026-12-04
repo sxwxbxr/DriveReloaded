@@ -56,6 +56,8 @@ export interface DriveApi {
   labelVersion(id: number, label: string): Promise<FileVersion>
   /** POST /versions/{id}/restore; die jetzige Fassung wird selbst Version */
   restoreVersion(id: number): Promise<DriveEntry>
+  /** GET /files/thumbnail als Bildadresse; `null`, wenn der Server für diesen Typ keins erzeugt */
+  thumbnailUrl(entry: DriveEntry, size: 256 | 1024): string | null
   /** GET /files/content, bei Ordnern /files/zip; taugt direkt als Download-Link */
   contentUrl(entry: DriveEntry): string
 }

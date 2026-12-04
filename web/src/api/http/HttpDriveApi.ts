@@ -16,6 +16,9 @@ type WireShare = components['schemas']['Share']
 type WireActivity = components['schemas']['Activity']
 type WireVersion = components['schemas']['Version']
 
+/** Typen, für die der Server Vorschaubilder erzeugt; bei anderen spart das den 404. */
+const THUMBNAIL_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp'])
+
 /** Spricht mit dem Rust-Server nach `docs/api/openapi.yaml`. */
 export class HttpDriveApi implements DriveApi {
   async listFolder(path: string) {
@@ -158,6 +161,11 @@ export class HttpDriveApi implements DriveApi {
   async restoreVersion(id: number) {
     const wire = await requestJson<WireEntry>('POST', apiUrl(`/versions/${id}/restore`))
     return toEntry(wire)
+  }
+
+  thumbnailUrl(entry: DriveEntry, size: 256 | 1024): string | null {
+    if (entry.isDir || !THUMBNAIL_TYPES.has(entry.mime ?? '')) return null
+    return apiUrl('/files/thumbnail', { path: entry.path, size, rev: entry.rev })
   }
 
   contentUrl(entry: DriveEntry): string {

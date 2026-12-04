@@ -95,6 +95,17 @@ test('Einladung annehmen, Datei hochladen und ansehen, ab- und wieder anmelden',
     expect(bytes.includes('Notiz.txt')).toBe(true)
   })
 
+  await test.step('Foto zeigt in der Kachel ein Vorschaubild vom Server', async () => {
+    // 1×1-PNG, rot
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64')
+    await page.getByTestId('upload-files').setInputFiles({ name: 'Punkt.png', mimeType: 'image/png', buffer: png })
+    await page.getByRole('button', { name: 'Raster' }).click()
+    const image = page.getByRole('listitem').filter({ hasText: 'Punkt.png' }).locator('img')
+    // naturalWidth ist erst nach erfolgreichem Laden 1; ein 404 zeigte stattdessen das Symbol.
+    await expect(image).toHaveJSProperty('naturalWidth', 1)
+    await page.getByRole('button', { name: 'Liste' }).click()
+  })
+
   await test.step('Datei über ihren Inhalt finden', async () => {
     // Der Index läuft im Hintergrund; neu suchen, bis er die Datei kennt.
     await expect(async () => {
