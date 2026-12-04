@@ -13,10 +13,20 @@ const TUS = { 'Tus-Resumable': '1.0.0' }
 
 type Sent = { offset: number } | { entry: WireEntry }
 
-// Angefangene Uploads je Datei: der nächste Versuch (siehe retrying) setzt dort fort.
-// shortcut: nur im Speicher, nach Neuladen beginnt die Datei von vorn; ausbauen, wenn grosse Uploads oft über Neuladen hinweg nötig sind.
-// Ziel und if_match gehören dazu: der Server hat sie beim Anlegen festgehalten.
-const started = new WeakMap<File, { location: string; path: string; ifMatch?: string }>()
+/** Angefangene Uploads, damit sie auch nach Neuladen der Seite dort weiterlaufen, wo der Server steht. */
+const STORE_KEY = 'drivereloaded.uploads'
+/** So lange hält der Server einen angefangenen Upload (`Upload-Expires`). */
+const KEEP_MS = 24 * 3600 * 1000
+type Remembered = Record<string, { location: string; at: number }>
+
+// Ziel und if_match gehören zum Schlüssel: der Server hat sie beim Anlegen festgehalten.
+// Grösse und Änderungszeit erkennen dieselbe Datei wieder, wenn sie nach Neuladen erneut gewählt wird.
+function fingerprint(path: string, file: File, ifMatch?: string): string {
+  return JSON.stringify([path, file.size, file.lastModified, ifMatch ?? null])
+}
+
+// Je Datei im laufenden Fenster der zuletzt benutzte Schlüssel, um einen nicht mehr passenden Upload freizugeben.
+const lastKey = new WeakMap<File, string>()
 
 let support: Promise<boolean> | undefined
 
@@ -40,15 +50,17 @@ export async function tusUpload(
   signal?: AbortSignal,
   chunkBytes = TUS_CHUNK_BYTES,
 ): Promise<WireEntry> {
-  signal?.addEventListener('abort', () => discard(file), { once: true })
-  const earlier = started.get(file)
+  const key = fingerprint(path, file, ifMatch)
+  signal?.addEventListener('abort', () => discard(key), { once: true })
+  const earlier = lastKey.get(file)
   // Anderes Ziel oder anderes if_match (z. B. „Ersetzen“ nach einem 412): der alte Upload passt nicht mehr.
-  if (earlier && (earlier.path !== path || earlier.ifMatch !== ifMatch)) discard(file)
-  let location = started.get(file)?.location
+  if (earlier !== undefined && earlier !== key) discard(earlier)
+  lastKey.set(file, key)
+  let location = loadRemembered()[key]?.location
   let offset = location ? await currentOffset(location, signal) : undefined
   if (location === undefined || offset === undefined) {
     location = await create(path, file.size, ifMatch, signal)
-    started.set(file, { location, path, ifMatch })
+    remember(key, location)
     offset = 0
   }
   for (;;) {
@@ -64,7 +76,7 @@ export async function tusUpload(
       },
     )
     if ('entry' in sent) {
-      started.delete(file)
+      remember(key, null)
       return sent.entry
     }
     offset = sent.offset
@@ -127,9 +139,9 @@ function appendChunk(
 }
 
 /** Abgebrochen: angefangene Daten auf dem Server gleich freigeben statt 24 h liegen lassen. */
-function discard(file: File) {
-  const location = started.get(file)?.location
-  started.delete(file)
+function discard(key: string) {
+  const location = loadRemembered()[key]?.location
+  remember(key, null)
   if (location) void fetch(location, { method: 'DELETE', headers: TUS, credentials: 'same-origin' }).catch(() => undefined)
 }
 
@@ -143,4 +155,26 @@ async function send(url: string, init: RequestInit): Promise<Response> {
 
 function base64(text: string): string {
   return btoa(String.fromCharCode(...new TextEncoder().encode(text)))
+}
+
+/** Ohne Speicher (privates Fenster, gesperrt) geht nur das Fortsetzen nach Neuladen verloren. */
+function loadRemembered(): Remembered {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(STORE_KEY) ?? '{}')
+    return parsed && typeof parsed === 'object' ? (parsed as Remembered) : {}
+  } catch {
+    return {}
+  }
+}
+
+/** `null` vergisst den Eintrag; Verfallenes fliegt bei jedem Schreiben mit raus. */
+function remember(key: string, location: string | null) {
+  const now = Date.now()
+  const kept = Object.entries(loadRemembered()).filter(([k, v]) => k !== key && typeof v?.location === 'string' && now - v.at < KEEP_MS)
+  if (location) kept.push([key, { location, at: now }])
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(Object.fromEntries(kept)))
+  } catch {
+    // siehe loadRemembered
+  }
 }
