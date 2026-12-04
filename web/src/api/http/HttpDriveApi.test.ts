@@ -58,6 +58,19 @@ describe('HttpDriveApi', () => {
     expect((await api.search('pdf')).map((e) => e.path)).toEqual(['X/b.pdf'])
   })
 
+  it('loads every page of photos and keeps the day they were taken', async () => {
+    const wire = (i: number) => ({ entry: { name: `${i}.jpg`, path: `F/${i}.jpg`, is_dir: false, size: 1, modified: 1 }, taken_on: '2026-08-14' })
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(Array.from({ length: 1000 }, (_, i) => wire(i))))
+      .mockResolvedValueOnce(Response.json([wire(1000)]))
+    vi.stubGlobal('fetch', fetchMock)
+    const photos = await api.listPhotos()
+    expect(photos).toHaveLength(1001)
+    expect(photos[1000]).toMatchObject({ path: 'F/1000.jpg', takenOn: '2026-08-14' })
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['/api/photos?offset=0&limit=1000', '/api/photos?offset=1000&limit=1000'])
+  })
+
   it('shows libraries as folders without a modification time', async () => {
     const fetchMock = respond(200, [{ id: 'l1', name: 'Documents', path: '@Documents', permission: 'read' }])
     expect(await api.listLibraries()).toEqual([{ id: 'l1', name: 'Documents', path: '@Documents', isDir: true, size: 0, modified: 0 }])

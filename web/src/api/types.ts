@@ -22,6 +22,8 @@ export interface DriveEntry {
   rev?: string
   mime?: string
   vault?: boolean
+  /** Nur in der Fotoansicht: Aufnahmetag `YYYY-MM-DD` (EXIF, sonst Änderungstag). */
+  takenOn?: string
 }
 
 export interface TrashedEntry {

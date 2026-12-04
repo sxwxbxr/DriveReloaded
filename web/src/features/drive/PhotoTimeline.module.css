@@ -1,0 +1,9 @@
+.month + .month {
+  margin-top: 24px;
+}
+
+.heading {
+  margin: 0 0 12px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}

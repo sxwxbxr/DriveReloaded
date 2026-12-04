@@ -5,6 +5,7 @@ export const ROUTES = {
   shared: '/geteilt',
   recent: '/zuletzt',
   favorites: '/favoriten',
+  photos: '/fotos',
   vault: '/tresor',
   trash: '/papierkorb',
 } as const
