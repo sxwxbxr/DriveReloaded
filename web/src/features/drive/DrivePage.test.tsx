@@ -294,6 +294,29 @@ describe('Nutzerseite', () => {
     }
   })
 
+  it('selects by long press on touch screens and then taps to add more', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }))
+    try {
+      renderApp()
+      const row = await rowOf('Notizen.txt')
+      fireEvent.pointerDown(row, { pointerType: 'touch', clientX: 5, clientY: 5 })
+      const bar = await screen.findByRole('toolbar', { name: 'Auswahl' }, { timeout: 2000 })
+      expect(within(bar).getByText('1 ausgewählt')).toBeInTheDocument()
+      // Android meldet dazu noch ein contextmenu, das kein Menü öffnen darf; der folgende Klick öffnet nichts.
+      fireEvent.contextMenu(row)
+      fireEvent.pointerUp(row, { pointerType: 'touch' })
+      fireEvent.click(within(row).getByRole('button', { name: 'Notizen.txt' }))
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+      await userEvent.click(screen.getByRole('button', { name: 'Belege' }))
+      expect(within(bar).getByText('2 ausgewählt')).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Meine Ablage' })).toBeInTheDocument()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('offers the actions menu on grid tiles', async () => {
     renderApp()
     await userEvent.click(await screen.findByRole('button', { name: 'Raster' }))

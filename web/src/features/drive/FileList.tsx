@@ -4,6 +4,7 @@ import { IconButton } from '../../shared/ui/IconButton'
 import { EntryIcon } from './EntryIcon'
 import { belowElement, contextMenuPoint, entryClick, entryKeyDown, type EntryHandlers } from './entryEvents'
 import styles from './FileList.module.css'
+import { useLongPress } from './longPress'
 
 interface FileListProps extends EntryHandlers {
   entries: DriveEntry[]
@@ -12,6 +13,7 @@ interface FileListProps extends EntryHandlers {
 }
 
 export function FileList({ entries, selectedIds, hasActions, ...handlers }: FileListProps) {
+  const pressProps = useLongPress((entry) => handlers.onSelect(entry, 'toggle'))
   return (
     <div className={styles.scroller}>
       <table className={styles.table} aria-label="Dateien">
@@ -31,6 +33,7 @@ export function FileList({ entries, selectedIds, hasActions, ...handlers }: File
               key={entry.id}
               aria-selected={selectedIds.has(entry.id)}
               className={styles.row}
+              {...pressProps(entry)}
               onContextMenu={(event) => {
                 event.preventDefault()
                 handlers.onMenu(entry, contextMenuPoint(event))
