@@ -44,6 +44,57 @@ test('Einladung annehmen, Datei hochladen und ansehen, ab- und wieder anmelden',
     await preview.getByRole('button', { name: 'Schliessen' }).click()
   })
 
+  await test.step('Text bearbeiten, alte Fassung benennen und zurückholen', async () => {
+    await page.getByRole('button', { name: 'Notiz.txt', exact: true }).dblclick()
+    const preview = page.getByRole('dialog', { name: 'Notiz.txt' })
+    await preview.getByRole('button', { name: 'Bearbeiten' }).click()
+    await preview.getByRole('textbox', { name: 'Notiz.txt bearbeiten' }).fill('Zweite Fassung\n')
+    await preview.getByRole('button', { name: 'Speichern' }).click()
+    await expect(preview).toContainText('Zweite Fassung')
+    await preview.getByRole('button', { name: 'Schliessen' }).click()
+
+    const openVersions = async () => {
+      await page.getByRole('button', { name: 'Notiz.txt', exact: true }).click({ button: 'right' })
+      await page.getByRole('menuitem', { name: 'Versionen' }).click()
+      return page.getByRole('dialog', { name: 'Versionen von „Notiz.txt“' })
+    }
+    let versions = await openVersions()
+    const label = versions.getByRole('textbox', { name: /^Name der Version vom / })
+    await label.fill('Erste')
+    await label.press('Enter')
+    await versions.getByRole('button', { name: 'Schliessen' }).click()
+    versions = await openVersions()
+    await expect(versions.getByRole('textbox', { name: /^Name der Version vom / })).toHaveValue('Erste')
+    await versions.getByRole('button', { name: /^Version vom .* wiederherstellen$/ }).click()
+    await expect(page.getByText('Version wiederhergestellt')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Notiz.txt', exact: true }).dblclick()
+    await expect(page.getByRole('dialog', { name: 'Notiz.txt' })).toContainText('Hallo vom Pi')
+    await page.getByRole('dialog', { name: 'Notiz.txt' }).getByRole('button', { name: 'Schliessen' }).click()
+  })
+
+  await test.step('Als Favorit merken und in der Liste finden', async () => {
+    await page.getByRole('button', { name: 'Notiz.txt', exact: true }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Zu Favoriten' }).click()
+    await page.getByRole('link', { name: 'Favoriten' }).click()
+    await expect(page.getByRole('button', { name: 'Notiz.txt', exact: true })).toBeVisible()
+  })
+
+  await test.step('Ordner als ZIP herunterladen', async () => {
+    await page.getByRole('navigation', { name: 'Bereiche' }).getByRole('link', { name: 'Meine Ablage' }).click()
+    await page.getByRole('button', { name: 'Belege', exact: true }).click({ button: 'right' })
+    const download = page.waitForEvent('download')
+    await page.getByRole('menuitem', { name: 'Herunterladen' }).click()
+    const zip = await download
+    expect(zip.suggestedFilename()).toBe('Belege.zip')
+    const chunks: Buffer[] = []
+    for await (const chunk of await zip.createReadStream()) chunks.push(chunk as Buffer)
+    // ZIP-Dateien beginnen mit „PK“; der Eintrag Notiz.txt steht im Verzeichnis am Ende.
+    const bytes = Buffer.concat(chunks)
+    expect(bytes.subarray(0, 2).toString()).toBe('PK')
+    expect(bytes.includes('Notiz.txt')).toBe(true)
+  })
+
   await test.step('Abmelden und mit dem Passkey zurück in den Ordner', async () => {
     await page.getByRole('button', { name: 'Konto seya' }).click()
     await page.getByRole('menuitem', { name: 'Abmelden' }).click()
