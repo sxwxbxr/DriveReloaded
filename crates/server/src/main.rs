@@ -1,6 +1,7 @@
 mod admin;
 mod auth;
 mod drive;
+mod favorites;
 mod oauth;
 mod passkey;
 mod sharing;
@@ -51,6 +52,7 @@ struct AppState {
     started: Instant,
     /// Grösste Datei für PUT /files in Bytes (`DR_MAX_UPLOAD`); steht in GET /me, damit Clients vorab warnen.
     max_upload: u64,
+    favorites: drivereloaded_core::favorites::Favorites,
 }
 
 /// 50 GB: deckt Videos ab, der Upload geht gestreamt auf die Platte, nie in den Speicher.
@@ -73,6 +75,7 @@ impl AppState {
         }
         Ok(Self {
             accounts: Accounts::open(&data_dir)?,
+            favorites: drivereloaded_core::favorites::Favorites::open(&data_dir)?,
             data_dir,
             stores: Mutex::default(),
             webauthn: passkey::webauthn(&origin)?,
@@ -236,6 +239,7 @@ fn router(state: Arc<AppState>) -> Router {
         .merge(admin::routes())
         .merge(oauth::protected_routes())
         .merge(sharing::routes())
+        .merge(favorites::routes())
         // Alles oberhalb braucht eine Anmeldung, alles darunter nicht.
         // Innen zählt `stats` (sieht schon die Anmeldung), aussen prüft `auth::require`.
         .route_layer(middleware::from_fn_with_state(state.clone(), stats::record))
@@ -473,7 +477,10 @@ async fn move_entry(
     let e = from
         .store
         .rename(&from.rel, &to.rel, b.if_match.as_deref())?;
-    Ok(Json(to.entry(e)))
+    let e = to.entry(e);
+    // shortcut: nur die Favoriten dessen, der verschiebt; andere (Geteiltes, Samba) finden den alten Pfad nicht mehr
+    drive.favorite_moved(&b.from, &e.path)?;
+    Ok(Json(e))
 }
 
 #[derive(Deserialize)]

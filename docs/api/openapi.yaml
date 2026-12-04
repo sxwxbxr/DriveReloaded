@@ -292,6 +292,35 @@ paths:
               schema: { type: array, items: { $ref: "#/components/schemas/Entry" } }
         default: { $ref: "#/components/responses/Error" }
 
+  /favorites:
+    get:
+      x-status: implemented
+      summary: Eigene Favoriten, zuletzt hinzugefügte zuerst
+      description: |
+        Verschieben über die API nimmt Favoriten mit. Was nicht mehr auffindbar ist (Papierkorb,
+        Freigabe entzogen, über Samba verschoben), fehlt in der Liste, bleibt aber gemerkt.
+      responses:
+        "200":
+          description: Einträge
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Entry" } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      x-status: implemented
+      summary: Datei oder Ordner als Favorit merken (nur Bestehendes, sonst 404; doppelt ist kein Fehler)
+      parameters: [{ $ref: "#/components/parameters/Path" }]
+      responses:
+        "204": { description: Gemerkt }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      x-status: implemented
+      summary: Favorit entfernen (auch wenn es ihn nicht gibt)
+      parameters: [{ $ref: "#/components/parameters/Path" }]
+      responses:
+        "204": { description: Entfernt }
+        default: { $ref: "#/components/responses/Error" }
+
   # ---------- Papierkorb und Versionen ----------
   /trash:
     get:
