@@ -33,10 +33,12 @@ export interface SystemStatus {
 export interface BackupStatus {
   result: BackupResult
   lastRunAt: number | null
+  /** Letzte erfolgreiche Sicherung */
+  lastOkAt: number | null
   durationSecs: number | null
   /** Lesbar, z. B. „Offsite (restic)“ */
   target: string | null
-  /** Bei `failed` die Ursache */
+  /** Bei `failed` und `skipped` die Ursache */
   message: string | null
 }
 

@@ -78,24 +78,36 @@ function AvailabilityStrip({ days }: { days: DayAvailability[] }) {
   )
 }
 
-const BACKUP_BADGE: Record<BackupResult, { tone: 'ok' | 'warn'; label: string }> = {
+// null: neutral ohne Farbe
+const BACKUP_BADGE: Record<BackupResult, { tone: 'ok' | 'warn' | null; label: string }> = {
   ok: { tone: 'ok', label: 'Gut' },
   running: { tone: 'ok', label: 'Läuft' },
+  skipped: { tone: null, label: 'Ziel nicht erreichbar' },
   failed: { tone: 'warn', label: 'Fehlgeschlagen' },
   never: { tone: 'warn', label: 'Noch nie' },
+  not_configured: { tone: null, label: 'Nicht eingerichtet' },
 }
+
+const when = (at: number | null) => (at === null ? '–' : `${formatModified(at)} ${formatTime(at)}`)
 
 export function BackupCard({ backup }: { backup: AdminStatus['backup'] }) {
   const badge = BACKUP_BADGE[backup.result]
-  const lastRun = backup.lastRunAt === null ? '–' : `${formatModified(backup.lastRunAt)} ${formatTime(backup.lastRunAt)}`
+  if (backup.result === 'not_configured') {
+    return (
+      <Card title="Backup" aside={<span>{badge.label}</span>}>
+        <p>Einrichten lässt sich die Sicherung beim erneuten Ausführen des Installers.</p>
+      </Card>
+    )
+  }
   return (
-    <Card title="Backup" aside={<Badge tone={badge.tone}>{badge.label}</Badge>}>
+    <Card title="Backup" aside={badge.tone ? <Badge tone={badge.tone}>{badge.label}</Badge> : <span>{badge.label}</span>}>
       <Facts
         items={[
-          ['Letzter Lauf', lastRun],
+          ['Letzter Lauf', when(backup.lastRunAt)],
+          ['Zuletzt gesichert', when(backup.lastOkAt)],
           ['Dauer', backup.durationSecs === null ? '–' : formatDuration(backup.durationSecs)],
           ['Ziel', backup.target ?? '–'],
-          ...(backup.result === 'failed' ? [['Ursache', backup.message ?? '–'] as [string, string]] : []),
+          ...(backup.result === 'failed' || backup.result === 'skipped' ? [['Ursache', backup.message ?? '–'] as [string, string]] : []),
         ]}
       />
     </Card>
