@@ -44,6 +44,14 @@ export class HttpDriveApi implements DriveApi {
     return withPathOnly(await requestJson<WireSharedEntry[]>('GET', apiUrl('/shared')))
   }
 
+  async listFavorites() {
+    return withPathOnly(await requestJson<WireEntry[]>('GET', apiUrl('/favorites')))
+  }
+
+  async setFavorite(entry: DriveEntry, on: boolean) {
+    await requestJson(on ? 'PUT' : 'DELETE', apiUrl('/favorites', { path: entry.path }))
+  }
+
   async listVault() {
     return (await requestJson<WireArea[]>('GET', apiUrl('/vaults'))).map(toArea)
   }

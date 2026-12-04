@@ -31,11 +31,23 @@ describe('Nutzerseite', () => {
     expect(menu).toHaveStyle({ left: '300px', top: '200px' })
     expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
       'Herunterladen',
+      'Zu Favoriten',
       'Teilen',
       'Umbenennen',
       'Verschieben',
       'In den Papierkorb',
     ])
+  })
+
+  it('keeps favorites in their own list and removes them there', async () => {
+    renderApp()
+    fireEvent.contextMenu(await rowOf('Notizen.txt'), { clientX: 10, clientY: 10 })
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Zu Favoriten' }))
+    expect(await screen.findByText('Zu Favoriten hinzugefügt')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('link', { name: 'Favoriten' }))
+    fireEvent.contextMenu(await rowOf('Notizen.txt'), { clientX: 10, clientY: 10 })
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Aus Favoriten entfernen' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Notizen.txt' })).not.toBeInTheDocument())
   })
 
   it('shares an entry with another user by name', async () => {

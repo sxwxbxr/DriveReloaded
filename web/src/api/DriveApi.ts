@@ -21,6 +21,10 @@ export interface DriveApi {
   listLibraries(): Promise<DriveEntry[]>
   /** GET /shared, Pfade im Namensraum `~<Besitzer>/<Name>` */
   listShared(): Promise<DriveEntry[]>
+  /** GET /favorites, zuletzt hinzugefügte zuerst */
+  listFavorites(): Promise<DriveEntry[]>
+  /** PUT bzw. DELETE /favorites; beides ist auch doppelt kein Fehler */
+  setFavorite(entry: DriveEntry, on: boolean): Promise<void>
   /** GET /vaults, je Tresor ein Ordner */
   listVault(): Promise<DriveEntry[]>
 
