@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
-import type { DriveEntry, EntryId } from '../../api/types'
+import type { DriveEntry } from '../../api/types'
 import { useApi } from '../../app/ApiContext'
 import { folderFromPathname, folderHref, type SectionId } from '../../app/routes'
 import { startDownload } from '../../shared/lib/download'
 import { errorMessage } from '../../shared/lib/errorMessage'
 import { joinPath, parentOf } from '../../shared/lib/paths'
 import { readSetting, writeSetting } from '../../shared/lib/storage'
-import { Menu } from '../../shared/ui/Menu'
+import { Menu, type MenuItem } from '../../shared/ui/Menu'
 import type { Point } from '../../shared/ui/menuPosition'
 import { NameDialog } from '../../shared/ui/NameDialog'
 import { Toast } from '../../shared/ui/Toast'
@@ -24,6 +24,8 @@ import { PageHeading } from './PageHeading'
 import { PreviewOverlay } from './PreviewOverlay'
 import { SEARCH_SECTION, sectionById } from './sections'
 import { ShareDialog } from './ShareDialog'
+import { EMPTY_SELECTION, nextSelection, type SelectMode, type Selection } from './selection'
+import { SelectionBar } from './SelectionBar'
 import { useEntries } from './useEntries'
 
 const LAYOUT_KEY = 'drivereloaded.layout'
@@ -43,7 +45,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
   const loaded = useEntries(section, query || folder, revision)
 
   const [layout, setLayout] = useState<Layout>(() => readSetting(LAYOUT_KEY, LAYOUTS, 'list'))
-  const [selectedId, setSelectedId] = useState<EntryId | null>(null)
+  const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION)
   const [menu, setMenu] = useState<{ entry: DriveEntry; at: Point } | null>(null)
   const [renaming, setRenaming] = useState<{ entry: DriveEntry; error?: string } | null>(null)
   const [sharing, setSharing] = useState<DriveEntry | null>(null)
@@ -70,14 +72,30 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
     download: (entry) => startDownload(api.contentUrl(entry), entry.name),
     rename: (entry) => setRenaming({ entry }),
     share: (entry) => setSharing(entry),
-    trash: (entry) =>
-      run(async () => {
-        const trashed = await api.moveToTrash(entry)
-        if (!trashed) return setNotice({ message: 'Gelöscht' })
-        setNotice({ message: 'In den Papierkorb verschoben', undo: () => run(() => api.restore(trashed.id)) })
-      }),
-    restore: (entry) => run(() => api.restore(entry.id), { message: 'Wiederhergestellt' }),
+    trash: (entry) => trashAll([entry]),
+    restore: (entry) => restoreAll([entry]),
   }
+
+  /** Nacheinander, damit ein Fehler die übrigen nicht aufhält; „Rückgängig“ holt alle zurück. */
+  const trashAll = (targets: DriveEntry[]) =>
+    run(async () => {
+      const trashed = await settle(targets, (entry) => api.moveToTrash(entry))
+      const back = trashed.done.flatMap((t) => (t ? [t.id] : []))
+      const message = trashed.errors.length
+        ? failure(trashed.errors, targets.length, 'nicht verschoben')
+        : back.length
+          ? 'In den Papierkorb verschoben'
+          : 'Gelöscht'
+      setNotice({ message, undo: back.length ? () => run(() => settle(back, (id) => api.restore(id))) : undefined })
+      setSelection(EMPTY_SELECTION)
+    })
+
+  const restoreAll = (targets: DriveEntry[]) =>
+    run(async () => {
+      const restored = await settle(targets, (entry) => api.restore(entry.id))
+      setNotice({ message: restored.errors.length ? failure(restored.errors, targets.length, 'nicht wiederhergestellt') : 'Wiederhergestellt' })
+      setSelection(EMPTY_SELECTION)
+    })
 
   const rename = async (entry: DriveEntry, name: string) => {
     try {
@@ -89,22 +107,40 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
     }
   }
 
+  const downloadAll = (targets: DriveEntry[]) => targets.filter((e) => !e.isDir).forEach(commands.download)
+
+  /** Was mit mehreren Einträgen zugleich geht; Umbenennen und Teilen bleiben beim einzelnen. */
+  const selectionMenu = (targets: DriveEntry[]): MenuItem[] => {
+    const { edit, restore } = section.capabilities
+    if (restore) return [{ label: `${targets.length} wiederherstellen`, icon: 'recent', onSelect: () => restoreAll(targets) }]
+    const items: MenuItem[] = []
+    if (targets.some((e) => !e.isDir)) items.push({ label: 'Herunterladen', icon: 'download', onSelect: () => downloadAll(targets) })
+    if (edit) items.push({ label: `${targets.length} in den Papierkorb`, icon: 'trash', onSelect: () => trashAll(targets) })
+    return items
+  }
+
   const changeLayout = (next: Layout) => {
     setLayout(next)
     writeSetting(LAYOUT_KEY, next)
   }
 
   const entries = loaded.status === 'ready' ? loaded.entries : []
-  const menuItems = menu ? entryMenu(section, menu.entry, commands) : []
+  // Alte ids aus einem anderen Ordner fallen hier von selbst heraus.
+  const chosen = entries.filter((e) => selection.ids.has(e.id))
+  /** Wirkt auf die ganze Auswahl, wenn der Eintrag dazugehört, sonst nur auf ihn. */
+  const targetsOf = (entry: DriveEntry) => (selection.ids.has(entry.id) && chosen.length > 1 ? chosen : [entry])
+  const menuTargets = menu ? targetsOf(menu.entry) : []
+  const menuItems = !menu ? [] : menuTargets.length > 1 ? selectionMenu(menuTargets) : entryMenu(section, menu.entry, commands)
   const hasActions = section.capabilities.edit || section.capabilities.restore
   const handlers = {
-    onSelect: (entry: DriveEntry) => setSelectedId(entry.id),
+    onSelect: (entry: DriveEntry, mode: SelectMode) => setSelection((current) => nextSelection(entries, current, entry.id, mode)),
+    onSelectAll: () => setSelection({ ids: new Set(entries.map((e) => e.id)), anchor: null }),
     onOpen: commands.open,
     onMenu: (entry: DriveEntry, at: Point) => {
-      setSelectedId(entry.id)
+      if (!selection.ids.has(entry.id)) setSelection({ ids: new Set([entry.id]), anchor: entry.id })
       if (entryMenu(section, entry, commands).length > 0) setMenu({ entry, at })
     },
-    onDelete: (entry: DriveEntry) => section.capabilities.edit && commands.trash(entry),
+    onDelete: (entry: DriveEntry) => section.capabilities.edit && trashAll(targetsOf(entry)),
   }
 
   return (
@@ -123,15 +159,16 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
       {loaded.status === 'ready' && entries.length === 0 && (
         <EmptyState icon={section.id === 'drive' ? 'folder' : section.icon} label="Leer" />
       )}
+      {chosen.length > 1 && <SelectionBar count={chosen.length} items={selectionMenu(chosen)} onClear={() => setSelection(EMPTY_SELECTION)} />}
       {entries.length > 0 &&
         (layout === 'list' ? (
-          <FileList entries={entries} selectedId={selectedId} hasActions={hasActions} {...handlers} />
+          <FileList entries={entries} selectedIds={selection.ids} hasActions={hasActions} {...handlers} />
         ) : (
-          <FileGrid entries={entries} selectedId={selectedId} hasActions={hasActions} {...handlers} />
+          <FileGrid entries={entries} selectedIds={selection.ids} hasActions={hasActions} {...handlers} />
         ))}
 
       {menu && menuItems.length > 0 && (
-        <Menu anchor={menu.at} label={`Aktionen für ${menu.entry.name}`} items={menuItems} onClose={() => setMenu(null)} />
+        <Menu anchor={menu.at} label={menuTargets.length > 1 ? `Aktionen für ${menuTargets.length} Einträge` : `Aktionen für ${menu.entry.name}`} items={menuItems} onClose={() => setMenu(null)} />
       )}
       {renaming && (
         <NameDialog
@@ -171,4 +208,24 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
       )}
     </>
   )
+}
+
+/** Führt `action` für jeden Eintrag nacheinander aus und sammelt, was scheiterte. */
+async function settle<T, R>(items: T[], action: (item: T) => Promise<R>): Promise<{ done: R[]; errors: unknown[] }> {
+  const done: R[] = []
+  const errors: unknown[] = []
+  for (const item of items) {
+    try {
+      done.push(await action(item))
+    } catch (error) {
+      errors.push(error)
+    }
+  }
+  return { done, errors }
+}
+
+/** Ein Eintrag: der Grund. Mehrere: wie viele, mit dem ersten Grund. */
+function failure(errors: unknown[], total: number, what: string): string {
+  const reason = errorMessage(errors[0], 'Aktion fehlgeschlagen')
+  return total === 1 ? reason : `${errors.length} von ${total} ${what}: ${reason}`
 }
