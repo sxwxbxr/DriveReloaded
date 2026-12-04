@@ -76,6 +76,7 @@ async fn create_share(
         &b.user,
         &b.permission,
     )?;
+    crate::record(&s, &auth, "share", &entry.path, Some(&share.user));
     let mut v = serde_json::to_value(share).map_err(std::io::Error::other)?;
     v["path"] = entry.path.into();
     Ok((StatusCode::CREATED, Json(v)))
@@ -84,9 +85,20 @@ async fn create_share(
 async fn delete_share(
     State(s): Shared,
     Extension(auth): Extension<Auth>,
+    UserStore(store): UserStore,
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
+    // Für das Protokoll vorher nachsehen, was aufgehoben wird
+    let gone = s
+        .accounts
+        .shares(&auth.user.id, true)?
+        .into_iter()
+        .find(|sh| sh.id == id);
     s.accounts.delete_share(&auth.user.id, &id)?;
+    if let Some(share) = gone {
+        let path = store.path_of(&share.entry_id)?.unwrap_or_default();
+        crate::record(&s, &auth, "unshare", &path, Some(&share.user));
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

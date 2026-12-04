@@ -39,6 +39,8 @@ Heute laufende Endpunkte (alle, auch die geplanten: [openapi.yaml](docs/api/open
 | `POST /api/versions/{id}/restore` | Version wieder aktuell machen, die jetzige wird Version |
 | `GET /api/search?q=&limit=` | Dateien nach Name suchen |
 | `GET /api/recent?limit=` | zuletzt geänderte Dateien |
+| `GET /api/activity?before=&limit=` | eigene Änderungen (Aktivitätsprotokoll, 90 Tage) |
+| `GET /api/admin/activity?user=` | Änderungen aller Nutzer (Admin) |
 
 Alles ausser `/api/health` braucht eine Anmeldung. Öffentlich erst mit Passkey-Login.
 

@@ -629,6 +629,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Eigene Änderungen, neueste zuerst
+         * @description Protokolliert werden nur Änderungen über die API: `upload` (PUT /files und Abschluss von /uploads),
+         *     `create_folder`, `move`, `delete`, `restore` (Papierkorb), `restore_version`, `share`, `unshare`.
+         *     Was über Samba oder direkt auf dem Pi geschieht, fehlt. Einträge bleiben 90 Tage.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Nur Einträge mit kleinerer id (nächste Seite: id des letzten Eintrags) */
+                    before?: number;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Einträge */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Activity"][];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/trash": {
         parameters: {
             query?: never;
@@ -2179,6 +2225,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Änderungen aller Nutzer (nur Admin) */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Nur Einträge mit kleinerer id (nächste Seite: id des letzten Eintrags) */
+                    before?: number;
+                    limit?: number;
+                    /** @description Nur dieser Nutzername; unbekannt → 404 */
+                    user?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Einträge */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Activity"][];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/invites": {
         parameters: {
             query?: never;
@@ -2562,6 +2651,25 @@ export interface components {
             blake3?: string | null;
             /** @description Liegt im Tresor. (planned) */
             vault?: boolean;
+        };
+        Activity: {
+            id: number;
+            at: number;
+            /** @description Nutzername */
+            user: string;
+            /**
+             * @description Zugang: Web-Sitzung oder Token-Art
+             * @enum {string}
+             */
+            via: "session" | "mcp" | "device";
+            /** @description id der Sitzung bzw. des Tokens (Namen über /sessions, /tokens) */
+            client_id: string;
+            /** @enum {string} */
+            action: "upload" | "create_folder" | "move" | "delete" | "restore" | "restore_version" | "share" | "unshare";
+            /** @description Pfad wie der Handelnde ihn sah; bei move die Quelle */
+            path: string;
+            /** @description move: neuer Pfad; share/unshare: Nutzername des Empfängers */
+            to: string | null;
         };
         TrashEntry: {
             id: number;

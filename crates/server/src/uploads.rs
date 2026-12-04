@@ -390,9 +390,10 @@ async fn append(
         }
     };
     let t = drive.at(&rec.path)?.writable()?;
+    let a = auth.clone();
     let entry = tokio::task::spawn_blocking(move || {
         // Kontingent erneut: andere Uploads können inzwischen fertig geworden sein
-        if let Some(left) = quota_left(&auth, &t)
+        if let Some(left) = quota_left(&a, &t)
             && offset > left
         {
             return Err(no_room(left));
@@ -406,6 +407,7 @@ async fn append(
     .map_err(io::Error::other)??;
     drop(hasher);
     remove(&s, &id);
+    crate::record(&s, &auth, "upload", &entry.path, None);
     let mut res = Json(entry).into_response();
     let h = res.headers_mut();
     h.insert("tus-resumable", HeaderValue::from_static(TUS_VERSION));

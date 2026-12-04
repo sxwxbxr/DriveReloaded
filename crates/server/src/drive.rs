@@ -59,6 +59,11 @@ fn join(root: &str, rest: &str) -> String {
 }
 
 impl Drive {
+    /// Ins Aktivitätsprotokoll, mit dem Pfad, wie der Client ihn kennt.
+    pub fn record(&self, action: &str, path: &str, to: Option<&str>) {
+        crate::record(&self.state, &self.auth, action, path, to);
+    }
+
     pub fn own(&self) -> io::Result<Arc<Store>> {
         self.state.store_for(&self.auth.user.id)
     }
