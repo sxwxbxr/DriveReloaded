@@ -1,0 +1,10 @@
+[Unit]
+Description=DriveReloaded: Sicherung auf den Home-PC (restic)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/drivereloaded-backup
+Nice=10
+IOSchedulingClass=idle
