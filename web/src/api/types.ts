@@ -61,6 +61,14 @@ export interface OutgoingShare {
   createdAt: number
 }
 
+/** Frühere Fassung einer Datei. */
+export interface FileVersion {
+  id: number
+  size: number
+  createdAt: number
+  label: string | null
+}
+
 export interface Account {
   name: string
   isAdmin: boolean

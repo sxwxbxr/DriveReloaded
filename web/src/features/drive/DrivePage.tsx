@@ -21,6 +21,7 @@ import { SEARCH_PARAM } from './Header'
 import { LAYOUTS, type Layout } from './layout'
 import { LayoutToggle } from './LayoutToggle'
 import { MoveDialog } from './MoveDialog'
+import { VersionsDialog } from './VersionsDialog'
 import { PageHeading } from './PageHeading'
 import { PreviewOverlay } from './PreviewOverlay'
 import { SEARCH_SECTION, sectionById } from './sections'
@@ -51,6 +52,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
   const [renaming, setRenaming] = useState<{ entry: DriveEntry; error?: string } | null>(null)
   const [sharing, setSharing] = useState<DriveEntry | null>(null)
   const [moving, setMoving] = useState<DriveEntry[] | null>(null)
+  const [versionsOf, setVersionsOf] = useState<DriveEntry | null>(null)
   const [preview, setPreview] = useState<{ entry: DriveEntry; src: string } | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
 
@@ -77,6 +79,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
     share: (entry) => setSharing(entry),
     trash: (entry) => trashAll([entry]),
     restore: (entry) => restoreAll([entry]),
+    versions: (entry) => setVersionsOf(entry),
   }
 
   /** Speichern mit `if_match`: hat jemand die Datei inzwischen geändert, kommt 412 statt Überschreiben. */
@@ -210,6 +213,16 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
           error={renaming.error}
           onSubmit={(name) => rename(renaming.entry, name)}
           onClose={() => setRenaming(null)}
+        />
+      )}
+      {versionsOf && (
+        <VersionsDialog
+          entry={versionsOf}
+          onClose={() => setVersionsOf(null)}
+          onRestore={(version) => {
+            setVersionsOf(null)
+            void run(() => api.restoreVersion(version.id), { message: 'Version wiederhergestellt' })
+          }}
         />
       )}
       {moving && <MoveDialog targets={moving} onMove={(folder) => moveAll(moving, folder)} onClose={() => setMoving(null)} />}

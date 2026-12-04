@@ -10,6 +10,7 @@ export interface EntryCommands {
   share: (entry: DriveEntry) => void
   trash: (entry: DriveEntry) => void
   restore: (entry: DriveEntry) => void
+  versions: (entry: DriveEntry) => void
 }
 
 /** Menüeinträge für einen Eintrag, abhängig davon, was der Bereich erlaubt. */
@@ -24,6 +25,7 @@ export function entryMenu(section: Section, entry: DriveEntry, commands: EntryCo
   if (edit) {
     items.push({ label: 'Umbenennen', icon: 'edit', onSelect: () => commands.rename(entry) })
     items.push({ label: 'Verschieben', icon: 'folder', onSelect: () => commands.move(entry) })
+    if (!entry.isDir) items.push({ label: 'Versionen', icon: 'recent', onSelect: () => commands.versions(entry) })
     items.push('separator', { label: 'In den Papierkorb', icon: 'trash', onSelect: () => commands.trash(entry) })
   }
   return items
