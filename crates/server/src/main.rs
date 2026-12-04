@@ -1158,6 +1158,7 @@ mod tests {
         let (cookie, store) = login(&s, "seya");
         store.write("a.png", b"x", None).unwrap();
         store.write("b.pdf", b"x", None).unwrap();
+        store.reindex_text().unwrap();
         let req = Request::get("/api/photos?limit=5000")
             .header(header::COOKIE, &cookie)
             .body(axum::body::Body::empty())

@@ -836,6 +836,8 @@ export interface paths {
          * @description Nur die eigene Ablage, ohne Papierkorb. Endungen jpg/jpeg/png/gif/webp/heic/heif.
          *     `taken_on` stammt aus EXIF DateTimeOriginal, sonst aus dem Kalendertag von `modified` (UTC).
          *     Sortiert nach `taken_on`, dann `modified`, beide absteigend. Blättern mit offset/limit.
+         *     Neue Fotos erscheinen nach dem Lauf des Indexers: wenige Sekunden nach einer Änderung über die API,
+         *     an der API vorbei (Samba) nach höchstens 10 min.
          */
         get: {
             parameters: {

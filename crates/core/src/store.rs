@@ -783,6 +783,7 @@ impl Store {
     pub fn reindex_text(&self) -> io::Result<usize> {
         let all = self.entries(files_only(fs::walk(&self.files, false)?))?;
         self.sync_catalog(&all)?;
+        self.sync_photo_dates(&all)?;
         let current: Vec<fs::Entry> = all
             .into_iter()
             .filter(|e| text::supported(&e.name))
@@ -891,13 +892,37 @@ impl Store {
         Ok(out)
     }
 
-    /// Fotos mit Aufnahmetag, neueste zuerst (Tag, dann Änderungszeit). Der Tag wird je id und rev gemerkt,
-    /// EXIF also nur bei neuen oder geänderten Dateien gelesen.
-    // shortcut: durchläuft je Aufruf die ganze Ablage (wie recent); bei sehr vielen Dateien einen Index wie beim Volltext führen
+    /// Fotos mit Aufnahmetag aus `photo_dates`, neueste zuerst (Tag, dann Änderungszeit aus dem Katalog).
+    /// Den Stand hält der Indexer-Lauf (`reindex_text`); was seither verschwand, fällt heraus.
     pub fn photos(&self, offset: usize, limit: usize) -> io::Result<Vec<(fs::Entry, String)>> {
-        let all = self.entries(
-            files_only(fs::walk(&self.files, false)?).filter(|(_, name)| photo::is_photo(name)),
-        )?;
+        let rows: Vec<(i64, String)> = {
+            let db = self.lock()?;
+            let mut stmt = db
+                .prepare(
+                    "SELECT p.id, p.taken_on FROM photo_dates p LEFT JOIN catalog c ON c.id = p.id
+                     ORDER BY p.taken_on DESC, c.modified DESC, p.id DESC LIMIT ?1 OFFSET ?2",
+                )
+                .map_err(db_err)?;
+            stmt.query_map(params![limit as i64, offset as i64], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .map_err(db_err)?
+            .collect::<Result<_, _>>()
+            .map_err(db_err)?
+        };
+        let mut out = Vec::new();
+        for (id, day) in rows {
+            if let Some(path) = self.path_of(&id.to_string())?
+                && let Ok(e) = self.entry(&path)
+            {
+                out.push((e, day));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Aufnahmetage je id und rev merken; EXIF wird nur bei neuen oder geänderten Fotos gelesen, ohne Sperre.
+    fn sync_photo_dates(&self, all: &[fs::Entry]) -> io::Result<()> {
         let known: std::collections::HashMap<i64, (String, String)> = {
             let db = self.lock()?;
             let mut stmt = db
@@ -908,26 +933,19 @@ impl Store {
                 .collect::<Result<_, _>>()
                 .map_err(db_err)?
         };
-        let mut out = Vec::new();
+        let mut live = std::collections::HashSet::new();
         let mut fresh = Vec::new();
-        for e in all {
+        for e in all.iter().filter(|e| photo::is_photo(&e.name)) {
             let Ok(id) = e.id.parse::<i64>() else {
                 continue;
             };
-            let day = match known.get(&id) {
-                Some((rev, day)) if *rev == e.rev => day.clone(),
-                _ => {
-                    // ohne Sperre lesen, gemerkt wird unten in einem Zug
-                    let day = photo::taken_on(&self.files.join(&e.path))
-                        .unwrap_or_else(|| photo::day(e.modified));
-                    fresh.push((id, e.rev.clone(), day.clone()));
-                    day
-                }
-            };
-            out.push((e, day));
+            live.insert(id);
+            if !matches!(known.get(&id), Some((rev, _)) if *rev == e.rev) {
+                let day = photo::taken_on(&self.files.join(&e.path))
+                    .unwrap_or_else(|| photo::day(e.modified));
+                fresh.push((id, e.rev.clone(), day));
+            }
         }
-        let live: std::collections::HashSet<i64> =
-            out.iter().filter_map(|(e, _)| e.id.parse().ok()).collect();
         let gone: Vec<i64> = known
             .keys()
             .filter(|id| !live.contains(id))
@@ -949,15 +967,9 @@ impl Store {
             }
             tx.commit().map_err(db_err)?;
         }
-        out.sort_by(|a, b| {
-            b.1.cmp(&a.1)
-                .then(b.0.modified.cmp(&a.0.modified))
-                .then_with(|| a.0.path.cmp(&b.0.path))
-        });
-        Ok(out.into_iter().skip(offset).take(limit).collect())
+        Ok(())
     }
 
-    /// Zuletzt geänderte Dateien, ordnerübergreifend, neueste zuerst.
     /// Katalog (id → Änderungszeit) auf den Stand eines Durchlaufs bringen; schreibt nur Abweichungen.
     fn sync_catalog(&self, all: &[fs::Entry]) -> io::Result<()> {
         let mut db = self.lock()?;
@@ -1676,6 +1688,8 @@ mod tests {
                 .map(|(e, d)| (e.path, d))
                 .collect()
         };
+        assert!(list(&s).is_empty(), "erst nach dem Indexer-Lauf");
+        s.reindex_text().unwrap();
         let today = photo::day(s.entry("heute.png").unwrap().modified);
         assert_eq!(
             list(&s),
@@ -1688,6 +1702,8 @@ mod tests {
         // umbenannt: Tag bleibt gemerkt, Pfad folgt
         s.rename("strand.jpg", "meer.jpg", None).unwrap();
         assert_eq!(list(&s)[1], ("meer.jpg".into(), "2019-07-14".into()));
+        s.trash("heute.png", None).unwrap();
+        assert_eq!(list(&s), [("meer.jpg".into(), "2019-07-14".into())]);
     }
 
     #[test]
