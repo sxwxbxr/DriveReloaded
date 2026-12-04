@@ -1,7 +1,7 @@
 import { joinPath, parentOf } from '../../shared/lib/paths'
 import type { DriveApi } from '../DriveApi'
 import type { components } from '../schema.gen'
-import { ACTIVITY_PAGE_SIZE, ApiError, NetworkError, type Account, type Activity, type DriveEntry, type EntryId, type OutgoingShare, type TokenScope, type TrashedEntry, type UploadProgress } from '../types'
+import { ACTIVITY_PAGE_SIZE, ApiError, NetworkError, type Account, type Activity, type DriveEntry, type EntryId, type FileVersion, type OutgoingShare, type TokenScope, type TrashedEntry, type UploadProgress } from '../types'
 import { apiUrl, parseXhrError, requestJson } from './request'
 import { TUS_FROM_BYTES, tusSupported, tusUpload } from './tus'
 
@@ -13,6 +13,7 @@ type WireArea = Pick<components['schemas']['Library'], 'id' | 'name' | 'path'>
 type WireMe = components['schemas']['Me']
 type WireShare = components['schemas']['Share']
 type WireActivity = components['schemas']['Activity']
+type WireVersion = components['schemas']['Version']
 
 /** Spricht mit dem Rust-Server nach `docs/api/openapi.yaml`. */
 export class HttpDriveApi implements DriveApi {
@@ -140,6 +141,19 @@ export class HttpDriveApi implements DriveApi {
     return wire.map(({ id, at, via, action, path, to }) => ({ id, at, via, action, path, to }))
   }
 
+  async listVersions(entry: DriveEntry) {
+    return (await requestJson<WireVersion[]>('GET', apiUrl('/versions', { path: entry.path }))).map(toVersion)
+  }
+
+  async labelVersion(id: number, label: string) {
+    return toVersion(await requestJson<WireVersion>('PATCH', apiUrl(`/versions/${id}`), { label }))
+  }
+
+  async restoreVersion(id: number) {
+    const wire = await requestJson<WireEntry>('POST', apiUrl(`/versions/${id}/restore`))
+    return toEntry(wire)
+  }
+
   contentUrl(entry: DriveEntry): string {
     return apiUrl(entry.isDir ? '/files/zip' : '/files/content', { path: entry.path })
   }
@@ -176,6 +190,10 @@ export function toArea(wire: WireArea): DriveEntry {
  */
 function withPathOnly(entries: WireEntry[]): DriveEntry[] {
   return entries.filter((e) => e.path !== undefined).map((e) => toEntry(e))
+}
+
+function toVersion(wire: WireVersion): FileVersion {
+  return { id: wire.id, size: wire.size, createdAt: wire.created_at, label: wire.label }
 }
 
 export function toTrashed(wire: WireTrashEntry): TrashedEntry {

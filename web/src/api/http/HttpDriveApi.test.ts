@@ -70,6 +70,16 @@ describe('HttpDriveApi', () => {
     expect(fetchMock.mock.calls[0]![0]).toBe('/api/activity?before=10&limit=50')
   })
 
+  it('maps versions and labels them by id', async () => {
+    let fetchMock = respond(200, [{ id: 4, size: 9, created_at: 50, label: null, keep: false }])
+    expect(await api.listVersions({ id: 'e', name: 'a.txt', path: 'X/a.txt', isDir: false, size: 1, modified: 1 })).toEqual([{ id: 4, size: 9, createdAt: 50, label: null }])
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/versions?path=X%2Fa.txt')
+    fetchMock = respond(200, { id: 4, size: 9, created_at: 50, label: 'Entwurf', keep: false })
+    expect((await api.labelVersion(4, 'Entwurf')).label).toBe('Entwurf')
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/versions/4')
+    expect(fetchMock.mock.calls[0]![1]).toMatchObject({ method: 'PATCH', body: JSON.stringify({ label: 'Entwurf' }) })
+  })
+
   it('maps /me', async () => {
     respond(200, { id: 'u1', name: 'seya', display_name: 'Seya W.', is_admin: true, used_bytes: 5, quota_bytes: null })
     expect(await api.me()).toEqual({ name: 'seya', displayName: 'Seya W.', isAdmin: true, usedBytes: 5, quotaBytes: null })

@@ -1,4 +1,4 @@
-import type { Account, Activity, DriveEntry, EntryId, OutgoingShare, TokenScope, TrashedEntry, UploadProgress } from './types'
+import type { Account, Activity, DriveEntry, EntryId, FileVersion, OutgoingShare, TokenScope, TrashedEntry, UploadProgress } from './types'
 
 /**
  * Alles, was die Nutzerseite vom Server braucht. Die Oberfläche kennt nur diese
@@ -48,6 +48,12 @@ export interface DriveApi {
   endShare(id: string): Promise<void>
   /** GET /activity, neueste zuerst; `before` ist die id des letzten Eintrags der vorigen Seite */
   listActivity(before?: number): Promise<Activity[]>
+  /** GET /versions, neueste zuerst */
+  listVersions(entry: DriveEntry): Promise<FileVersion[]>
+  /** PATCH /versions/{id}; leer entfernt den Namen */
+  labelVersion(id: number, label: string): Promise<FileVersion>
+  /** POST /versions/{id}/restore; die jetzige Fassung wird selbst Version */
+  restoreVersion(id: number): Promise<DriveEntry>
   /** GET /files/content, bei Ordnern /files/zip; taugt direkt als Download-Link */
   contentUrl(entry: DriveEntry): string
 }

@@ -77,6 +77,15 @@ export interface Activity {
 /** Einträge je Seite von GET /activity. */
 export const ACTIVITY_PAGE_SIZE = 50
 
+
+/** Frühere Fassung einer Datei. */
+export interface FileVersion {
+  id: number
+  size: number
+  createdAt: number
+  label: string | null
+}
+
 export interface Account {
   /** Anmeldename, unveränderlich. */
   name: string

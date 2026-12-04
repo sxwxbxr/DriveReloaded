@@ -1,6 +1,7 @@
 mod admin;
 mod archive;
 mod auth;
+mod client_updates;
 mod drive;
 mod favorites;
 mod history;
@@ -248,6 +249,7 @@ fn router(state: Arc<AppState>) -> Router {
         .merge(admin::routes())
         .merge(oauth::protected_routes())
         .merge(sharing::routes())
+        .merge(client_updates::routes())
         .merge(favorites::routes())
         .merge(archive::routes())
         .merge(uploads::routes())

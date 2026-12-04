@@ -167,7 +167,8 @@ async function readPart(zip: JSZip, path: string): Promise<Part> {
   if (zip.file(relsPath)) {
     for (const rel of (await readXml(zip, relsPath)).getElementsByTagName('Relationship')) {
       if (rel.getAttribute('TargetMode') === 'External') continue
-      const target = new URL(rel.getAttribute('Target') ?? '', `file:///${path}`).pathname.slice(1)
+      // URL kodiert Leerzeichen und Umlaute; im ZIP stehen die Namen roh.
+      const target = decodeURIComponent(new URL(rel.getAttribute('Target') ?? '', `file:///${path}`).pathname.slice(1))
       rels.set(rel.getAttribute('Id') ?? '', target)
       rels.set(rel.getAttribute('Type')?.split('/').pop() ?? '', target)
     }
