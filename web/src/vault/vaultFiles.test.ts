@@ -74,11 +74,26 @@ describe('VaultFiles', () => {
     const [before] = await api.listDirectoryVersions(vault.id)
     await files.remove(['a.txt'])
 
-    const restored = await files.restoreVersion(before!.id)
+    const { directory: restored, missing } = await files.restoreVersion(before!.id)
+    expect(missing).toEqual([])
     expect(restored.files.map((f) => f.path)).toEqual(['a.txt'])
     expect(new TextDecoder().decode(await files.download(restored.files[0]!))).toBe('eins')
     expect(await api.listTrash(vault.id)).toEqual([])
     expect((await files.load()).directory.files.map((f) => f.path)).toEqual(['a.txt'])
+  })
+
+  it('leaves out files whose blob is gone for good when restoring', async () => {
+    const { api, vault, files } = await setup()
+    await files.upload('', text('a.txt', 'eins'))
+    await files.upload('', text('b.txt', 'zwei'))
+    const [before] = await api.listDirectoryVersions(vault.id)
+    await files.remove(['a.txt'])
+    // Papierkorb nach 30 Tagen geleert.
+    vi.spyOn(api, 'listTrash').mockResolvedValueOnce([])
+
+    const { directory, missing } = await files.restoreVersion(before!.id)
+    expect(missing).toEqual(['a.txt'])
+    expect(directory.files.map((f) => f.path)).toEqual(['b.txt'])
   })
 
   it('refuses files too large for one request before reading them', async () => {

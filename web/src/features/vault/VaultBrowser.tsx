@@ -157,7 +157,11 @@ export function VaultBrowser({ unlocked, crypto }: { unlocked: UnlockedVault; cr
           onRestore={(rev) => {
             setVersions(false)
             setFolder('')
-            void run('Wiederherstellen', () => files.restoreVersion(rev))
+            void run('Wiederherstellen', async () => {
+              const { directory, missing } = await files.restoreVersion(rev)
+              if (missing.length > 0) setError(`Nicht mehr vorhanden und weggelassen: ${missing.join(', ')}`)
+              return directory
+            })
           }}
         />
       )}

@@ -21,6 +21,7 @@ export function VaultVersionsDialog({ vaultId, onRestore, onClose }: VaultVersio
 
   return (
     <Dialog title="Frühere Stände des Tresors" onClose={onClose}>
+      <p className={styles.empty}>Seither hinzugefügte Dateien verschwinden, lassen sich aber über diesen Dialog zurückholen.</p>
       {versions.status === 'error' && <p role="alert" className={formStyles.error}>{vaultErrorMessage(versions.error, 'Stände nicht geladen')}</p>}
       {versions.status === 'ready' && earlier.length === 0 && <p className={styles.empty}>Keine früheren Stände</p>}
       {earlier.length > 0 && (

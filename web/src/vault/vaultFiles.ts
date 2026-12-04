@@ -124,15 +124,19 @@ export class VaultFiles {
    * Holt einen früheren Verzeichnisstand zurück; das ergibt einen neuen Stand, rückgängig geht
    * also wieder über die Stände. Blobs, die seither gelöscht wurden, kommen aus dem Papierkorb.
    */
-  async restoreVersion(rev: string): Promise<VaultDirectory> {
+  /** Schreibt einen früheren Stand als neuen Stand. Dateien, deren Blob endgültig weg ist, fallen weg und kommen als `missing` zurück. */
+  async restoreVersion(rev: string): Promise<{ directory: VaultDirectory; missing: string[] }> {
     const old = await this.api.getDirectory(this.vaultId, rev)
     if (!old) throw new ApiError('not_found', 'Stand fehlt')
     const directory = JSON.parse(this.crypto.openDirectory(this.key, old.data)) as VaultDirectory
+    const stored = new Set((await this.api.listBlobs(this.vaultId)).map((b) => b.id))
     const trashed = new Set((await this.api.listTrash(this.vaultId)).map((b) => b.id))
+    const missing = directory.files.filter((f) => !stored.has(f.blob) && !trashed.has(f.blob)).map((f) => f.path)
     for (const file of directory.files) {
       if (trashed.has(file.blob)) await this.api.restoreBlob(this.vaultId, file.blob)
     }
-    return this.update(() => directory)
+    const kept = { ...directory, files: directory.files.filter((f) => !missing.includes(f.path)) }
+    return { directory: await this.update(() => kept), missing }
   }
 
   private async trashBlobs(blobs: string[]) {
