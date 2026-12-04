@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { configure, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderApp } from '../../test/renderApp'
@@ -16,6 +16,10 @@ vi.mock('../../vault/crypto', async (importOriginal) => {
 })
 
 afterEach(lockVault)
+
+// Echtes Argon2id (64 MB, 3 Durchgänge) dauert unter Last in CI mehrere Sekunden pro Ableitung.
+vi.setConfig({ testTimeout: 30_000 })
+configure({ asyncUtilTimeout: 10_000 })
 
 describe('VaultPage', () => {
   it('creates a vault only after the recovery words are noted, then locks and unlocks it', async () => {
