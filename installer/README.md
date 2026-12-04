@@ -12,10 +12,20 @@
 Nochmal ausführen ist sicher: Die Einstellungen stehen in `/etc/drivereloaded/install.conf`, vor dem Austausch der Programme wird `accounts.db` gesichert (die letzten 2 bleiben).
 
 ```
-sudo bash install.sh --paket drivereloaded-<arch>.tar.gz
+curl -fsSLO https://github.com/sxwxbxr/DriveReloaded/releases/latest/download/install.sh
+sudo bash install.sh                      # Installation und Update (lädt das neueste Paket)
+sudo bash /opt/drivereloaded/install.sh --entfernen              # Daten bleiben
+sudo bash install.sh --daten-loeschen <datenordner>              # nur nach --entfernen, mit Abtippen
+sudo bash /opt/drivereloaded/check.sh https://drive.example.org  # Zugang von aussen prüfen
 ```
 
-Das Paket enthält `drivereloaded-server`, `drivereloaded-mcp`, `web/` (gebaute Oberfläche) und `deploy/*.service`.
+Startet nach einem Update die neue Version nicht, setzt `install.sh` die alte wieder ein (die Datenbanken bleiben, wie die neue sie hinterlassen hat).
+
+## Pakete
+
+`installer/paket.sh <programme> <web/dist> <ziel.tar.gz>` packt `drivereloaded-server`, `drivereloaded-mcp`, `check.sh`, `web/` und die Units aus `deploy/`, dazu eine `.sha256`. `.github/workflows/release.yml` baut das bei jedem Tag `v*` für x86_64 und aarch64 und hängt es mit `install.sh` an das GitHub-Release. Ein eigenes Paket installiert `install.sh --paket <datei>`.
+
+`anleitung.html` ist die Anleitung für Nicht-Techniker (Pi, PC, Zertifikat je Gerät, Cloudflare-Tunnel).
 
 ## Testen
 
