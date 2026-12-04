@@ -1377,6 +1377,7 @@ export interface paths {
          *     `{"type":"changed","cursor":n}` nach neuen Einträgen im Journal von /sync/changes, also nur der
          *     eigenen Ablage (Bibliotheken haben eigene Journale und kommen später mit einem eigenen Feld `area`),
          *     höchstens eins pro Sekunde, zusammengefasst, der letzte Cursor zählt.
+         *     Höchstens 64 Verbindungen gleichzeitig, darüber Close 1013.
          *     Keine Inhalte, nur der Cursor; Änderungen holt der Client über /sync/changes.
          *     Unbekannte `type` ignorieren. Ping alle 30 s; Clients verbinden nach 75 s Stille neu
          *     (Backoff 1 s … 60 s mit Zufallsanteil). Überlast: Close 1013, Client wartet mindestens 60 s.
