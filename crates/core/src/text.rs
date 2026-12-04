@@ -77,6 +77,8 @@ fn cap(mut s: String) -> String {
 fn pdf(path: &Path) -> io::Result<String> {
     let bytes = std::fs::read(path)?;
     // pdf-extract gerät bei manchen PDFs in einen panic; der darf den Indexer nicht mitreissen
+    // shortcut: gegen eine Endlosschleife im Parser hilft das nicht (Indexer bzw. ein blocking-Thread hängt),
+    // bei Bedarf Extraktion in einen Unterprozess mit Zeitlimit auslagern
     std::panic::catch_unwind(|| pdf_extract::extract_text_from_mem(&bytes))
         .map_err(|_| io::Error::other("PDF nicht lesbar (Absturz im Parser)"))?
         .map_err(io::Error::other)
@@ -94,14 +96,17 @@ fn office(path: &Path, wanted: impl Fn(&str) -> bool) -> io::Result<String> {
     // slide10 nach slide9
     names.sort_by_key(|n| (n.len(), n.clone()));
     let mut out = String::new();
+    // Zip-Bombe: höchstens so viel entpacken, über alle Teile zusammen
+    let mut left: u64 = 256 << 20;
     for n in names {
         let mut xml = String::new();
-        zip.by_name(&n)
+        left -= zip
+            .by_name(&n)
             .map_err(io::Error::other)?
-            .take(32 << 20)
-            .read_to_string(&mut xml)?;
+            .take(left)
+            .read_to_string(&mut xml)? as u64;
         xml_text(&xml, &mut out)?;
-        if out.len() > MAX_TEXT {
+        if out.len() > MAX_TEXT || left == 0 {
             break;
         }
     }

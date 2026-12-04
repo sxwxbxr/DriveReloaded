@@ -50,7 +50,7 @@ fn index_all(s: &AppState) -> io::Result<()> {
     for (area, id) in users.chain(libraries) {
         let store = s.store_at(area, &id)?;
         // in Portionen, damit die Datenbanksperre nie lange gehalten wird
-        while store.reindex_text(50)? > 0 {}
+        store.reindex_text()?;
     }
     Ok(())
 }

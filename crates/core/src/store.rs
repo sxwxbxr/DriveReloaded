@@ -754,10 +754,9 @@ impl Store {
         self.entries(hits.into_iter().take(limit))
     }
 
-    /// Bringt den Volltextindex auf den Stand der Ablage, höchstens `budget` Dateien neu lesen
-    /// (der Aufrufer ruft erneut, solange etwas gelesen wurde). Schlüssel ist die stabile id:
-    /// Umbenennen und Verschieben brauchen kein neues Lesen.
-    pub fn reindex_text(&self, budget: usize) -> io::Result<usize> {
+    /// Bringt den Volltextindex auf den Stand der Ablage und gibt zurück, wie viele Dateien neu gelesen wurden.
+    /// Schlüssel ist die stabile id: Umbenennen und Verschieben brauchen kein neues Lesen.
+    pub fn reindex_text(&self) -> io::Result<usize> {
         let current = self.entries(
             files_only(fs::walk(&self.files, false)?).filter(|(_, name)| text::supported(name)),
         )?;
@@ -798,9 +797,6 @@ impl Store {
             if known.get(&id) == Some(&e.rev) {
                 continue;
             }
-            if read == budget {
-                break;
-            }
             read += 1;
             // Lesen ohne Sperre; eine kaputte Datei landet mit leerem Text im Stand und wird erst bei Änderung neu versucht
             let body = text::extract(&self.files.join(&e.path), &e.name)
@@ -833,6 +829,8 @@ impl Store {
     pub fn search_text(&self, q: &str, limit: usize) -> io::Result<Vec<(fs::Entry, String)>> {
         let words: Vec<String> = q
             .split_whitespace()
+            // nur Satzzeichen ergäbe eine Phrase ohne Token
+            .filter(|w| w.chars().any(char::is_alphanumeric))
             .map(|w| format!("\"{}\"", w.replace('"', "\"\"")))
             .collect();
         let Some(last) = words.last() else {
@@ -1498,10 +1496,9 @@ mod tests {
         s.write("Brief.txt", "Grüsse aus München".as_bytes(), None)
             .unwrap();
         s.write("Bild.jpg", b"Steuer", None).unwrap();
-        assert_eq!(s.reindex_text(1).unwrap(), 1, "Budget wird eingehalten");
-        assert_eq!(s.reindex_text(10).unwrap(), 1);
+        assert_eq!(s.reindex_text().unwrap(), 2);
         assert_eq!(
-            s.reindex_text(10).unwrap(),
+            s.reindex_text().unwrap(),
             0,
             "nichts geändert, nichts gelesen"
         );
@@ -1517,19 +1514,17 @@ mod tests {
         assert_eq!(paths("steuer"), ["Notizen.md"]);
         assert_eq!(paths("Munchen"), ["Brief.txt"]);
         assert_eq!(paths("\"kaputt"), Vec::<String>::new());
+        assert_eq!(paths("- steuer"), ["Notizen.md"]);
+        assert!(paths("-").is_empty());
         let (_, snippet) = &s.search_text("zuerich", 1).unwrap()[0];
         assert!(snippet.contains("«Zuerich»"), "{snippet}");
 
         s.rename("Notizen.md", "Archiv.md", None).unwrap();
-        assert_eq!(
-            s.reindex_text(10).unwrap(),
-            0,
-            "Umbenennen ohne neues Lesen"
-        );
+        assert_eq!(s.reindex_text().unwrap(), 0, "Umbenennen ohne neues Lesen");
         assert_eq!(paths("steuer"), ["Archiv.md"]);
         s.trash("Archiv.md", None).unwrap();
         assert!(paths("steuer").is_empty());
-        s.reindex_text(10).unwrap();
+        s.reindex_text().unwrap();
         let rows: i64 = s
             .lock()
             .unwrap()
