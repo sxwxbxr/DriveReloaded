@@ -13,7 +13,7 @@
 //!   einem anderen auf, ist das ein Umbenennen: Auf dem Server bleiben so id
 //!   und Versionen erhalten, lokal muss nichts neu geladen werden.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::hash::ContentHash;
 use crate::path::SyncPath;
@@ -195,6 +195,38 @@ pub fn plan_folders(
             Some((path.clone(), action))
         })
         .collect()
+}
+
+/// Server-Pfade, die sich nur in Gross/Klein von einem anderen (oder von
+/// einem ihrer Ordner) unterscheiden. Auf Windows und macOS fänden sie
+/// keinen eigenen Platz und würden mit dem anderen vermischt; sie bleiben
+/// unberührt. Behalten wird, was lokal oder im letzten Stand schon da ist,
+/// sonst der erste nach Sortierung.
+pub fn case_collisions<'a>(
+    settled: impl IntoIterator<Item = &'a SyncPath>,
+    remote: impl IntoIterator<Item = &'a SyncPath>,
+) -> BTreeSet<SyncPath> {
+    let settled: HashSet<&str> = settled.into_iter().map(SyncPath::as_str).collect();
+    let remote: BTreeSet<&str> = remote.into_iter().map(SyncPath::as_str).collect();
+    let (known, new): (Vec<&str>, Vec<&str>) = remote.iter().partition(|p| settled.contains(*p));
+    let mut canonical: HashMap<String, &str> = HashMap::new();
+    for path in known.into_iter().chain(new) {
+        for prefix in prefixes(path) {
+            canonical.entry(prefix.to_lowercase()).or_insert(prefix);
+        }
+    }
+    remote
+        .into_iter()
+        .filter(|path| prefixes(path).any(|prefix| canonical[&prefix.to_lowercase()] != prefix))
+        .filter_map(|path| SyncPath::new(path).ok())
+        .collect()
+}
+
+/// `a`, `a/b`, `a/b/c` für `a/b/c`.
+fn prefixes(path: &str) -> impl Iterator<Item = &str> {
+    path.match_indices('/')
+        .map(|(end, _)| &path[..end])
+        .chain(std::iter::once(path))
 }
 
 /// Aktueller Server-Stand: der gemeinsame Stand, überlagert von den
@@ -628,6 +660,33 @@ mod tests {
 
         assert!(plan(&base_files, &BTreeMap::new(), &remote_files).is_empty());
         assert!(plan_folders(&dirs, &BTreeSet::new(), &dirs, &BTreeMap::new()).is_empty());
+    }
+
+    #[test]
+    fn case_collisions_keep_what_is_already_here() {
+        let settled = paths(&["foto", "foto/y.txt"]);
+        let remote = paths(&[
+            "Foto",
+            "Foto/x.txt",
+            "foto",
+            "foto/y.txt",
+            "a.txt",
+            "A.txt",
+            "b.txt",
+        ]);
+
+        assert_eq!(
+            case_collisions(&settled, &remote),
+            paths(&["Foto", "Foto/x.txt", "a.txt"])
+        );
+    }
+
+    #[test]
+    fn a_case_only_rename_on_the_server_is_no_collision() {
+        let settled = paths(&["a.txt"]);
+        let remote = paths(&["A.txt"]);
+
+        assert!(case_collisions(&settled, &remote).is_empty());
     }
 
     #[test]

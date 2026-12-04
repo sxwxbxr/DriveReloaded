@@ -548,6 +548,29 @@ fn a_folder_deleted_on_the_server_keeps_new_local_files() {
 }
 
 #[test]
+fn names_differing_only_in_case_are_left_on_the_server() {
+    let (remote, mut laptop, _) = setup();
+    laptop.engine.options_mut().case_insensitive = true;
+    remote.put("foto/y.txt", b"y");
+    laptop.sync().unwrap();
+
+    remote.put("Foto/x.txt", b"x");
+    remote.put("A.txt", b"gross");
+    remote.put("a.txt", b"klein");
+    let report = laptop.sync().unwrap();
+
+    assert_eq!(
+        report.case_conflicts,
+        vec![path("Foto"), path("Foto/x.txt"), path("a.txt")]
+    );
+    assert_eq!(laptop.read("foto/y.txt").as_deref(), Some(&b"y"[..]));
+    assert_eq!(laptop.read("A.txt").as_deref(), Some(&b"gross"[..]));
+    assert!(!laptop.root.join("Foto").exists() || cfg!(any(windows, target_os = "macos")));
+    assert_eq!(remote.contents().len(), 4, "auf dem Server bleibt alles");
+    assert!(report.deleted_remote.is_empty() && report.moved.is_empty());
+}
+
+#[test]
 fn case_only_rename_on_the_computer_is_moved_on_the_server() {
     let (remote, mut laptop, _) = setup();
     laptop.write("bericht.txt", b"Inhalt");
