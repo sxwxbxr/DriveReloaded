@@ -167,6 +167,8 @@ fn listen(mut socket: Socket, on: &mut impl FnMut(Push) -> bool) -> Ended {
                     Ok(SyncEvent::Hello { cursor } | SyncEvent::Changed { cursor }) => {
                         on(Push::Changed(cursor))
                     }
+                    // Tresore gleicht der Sync-Client noch nicht ab (Y6)
+                    Ok(SyncEvent::Vault { .. }) => true,
                     // Vertrag: unbekannte `type` ignorieren.
                     Err(_) => true,
                 }

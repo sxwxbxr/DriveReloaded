@@ -195,7 +195,7 @@ export interface paths {
                     /**
                      * @description tus-Format: kommagetrennte Paare `schlüssel base64(wert)`. Pflicht: `path` (wie bei PUT /files).
                      *     Optional: `if_match` (rev, wie bei PUT /files). Andere Schlüssel (z. B. `filename`) ignoriert der Server.
-                     *     Tresor-Blob statt Datei: `vault` und `blob` statt `path` (planned); dann gelten die Regeln von
+                     *     Tresor-Blob statt Datei: `vault` und `blob` statt `path`; dann gelten die Regeln von
                      *     PUT /vaults/{id}/blobs/{blob}, und das letzte PATCH antwortet 200 mit `VaultBlob`.
                      */
                     "Upload-Metadata": string;
@@ -1378,7 +1378,7 @@ export interface paths {
          *     `{"type":"changed","cursor":n}` nach neuen Einträgen im Journal von /sync/changes, also nur der
          *     eigenen Ablage (Bibliotheken haben eigene Journale und kommen später mit einem eigenen Feld `area`),
          *     höchstens eins pro Sekunde, zusammengefasst, der letzte Cursor zählt.
-         *     `{"type":"vault","id":"…","directory_rev":"…"|null}` (planned) nach jedem PUT/DELETE am
+         *     `{"type":"vault","id":"…","directory_rev":"…"|null}` nach jedem PUT/DELETE am
          *     Verzeichnis eines Tresors, auch direkt nach `hello` je Tresor; nicht an Tokens mit `kind: mcp`.
          *     Höchstens 64 Verbindungen gleichzeitig, darüber Close 1013.
          *     Keine Inhalte, nur der Cursor; Änderungen holt der Client über /sync/changes.
@@ -1935,8 +1935,10 @@ export interface paths {
         };
         /**
          * Verzeichnisstände, neuster (aktueller) zuerst
-         * @description Der Server behält alle Stände der letzten 30 Tage, höchstens 200, immer mindestens die letzten 10.
-         *     Frühere Stände zählen zu `trash_bytes`, nicht zu `used_bytes`.
+         * @description Der Server behält immer die letzten 10 Stände, dazu den jüngsten je Stunde der letzten 24 h und
+         *     den jüngsten je Tag der letzten 30 Tage (höchstens 64). Viele schnelle PUTs, etwa mit einem
+         *     gestohlenen Token, verdrängen so nur Stände derselben Stunde, nie ältere gute.
+         *     Frühere Stände zählen zu `trash_bytes` (und damit zum Kontingent), nicht zu `used_bytes`.
          */
         get: {
             parameters: {
@@ -3924,7 +3926,7 @@ export interface components {
             used_bytes: number;
             /** @description Anzahl Blobs */
             blobs: number;
-            /** @description Papierkorb plus frühere Verzeichnisstände */
+            /** @description Papierkorb plus frühere Verzeichnisstände; zählt zum Kontingent */
             trash_bytes: number;
         };
         NewWrapping: {

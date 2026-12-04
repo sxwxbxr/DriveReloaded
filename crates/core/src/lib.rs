@@ -8,3 +8,4 @@ pub mod fs;
 pub mod photo;
 pub mod store;
 pub mod text;
+pub mod vault;

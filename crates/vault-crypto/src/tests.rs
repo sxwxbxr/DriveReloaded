@@ -186,3 +186,131 @@ fn key_debug_output_hides_the_bytes() {
         "Key(…)"
     );
 }
+
+fn sample_file(path: &str, blob: &[u8]) -> DirectoryFile {
+    DirectoryFile {
+        path: path.into(),
+        blob: "b".repeat(16),
+        size: 3,
+        modified: 1_733_300_000_000,
+        blake3: "00".repeat(32),
+        header: header_digest(blob),
+        other: Default::default(),
+    }
+}
+
+#[test]
+fn directory_round_trips_and_keeps_unknown_fields() {
+    let vault = Key::random().unwrap();
+    let blob = encrypt_file(&vault, b"abc").unwrap();
+    let raw = serde_json::json!({
+        "version": 1,
+        "folders": ["Steuern", "Leer"],
+        "files": [{"path": "Steuern/2025.pdf", "blob": "b".repeat(16), "size": 3,
+                   "modified": 1, "blake3": "00", "header": header_digest(&blob), "neu": true}],
+        "spaeter": {"x": 1}
+    });
+    let sealed = encrypt_file(&vault, raw.to_string().as_bytes()).unwrap();
+
+    let directory = Directory::open(&vault, &sealed).unwrap();
+    assert_eq!(directory.folders, ["Steuern", "Leer"]);
+    assert_eq!(directory.files[0].path, "Steuern/2025.pdf");
+
+    let again = Directory::open(&vault, &directory.seal(&vault).unwrap()).unwrap();
+    assert_eq!(again, directory);
+    let plain = decrypt_file(&vault, &again.seal(&vault).unwrap()).unwrap();
+    let back: serde_json::Value = serde_json::from_slice(&plain).unwrap();
+    assert_eq!(back["spaeter"]["x"], 1);
+    assert_eq!(back["files"][0]["neu"], true);
+}
+
+#[test]
+fn directory_opens_only_with_its_key_and_version() {
+    let vault = Key::random().unwrap();
+    let sealed = Directory::default().seal(&vault).unwrap();
+    assert_eq!(
+        Directory::open(&Key::random().unwrap(), &sealed).unwrap_err(),
+        Error::Decrypt
+    );
+    let newer = encrypt_file(&vault, br#"{"version":2,"files":[]}"#).unwrap();
+    assert_eq!(
+        Directory::open(&vault, &newer).unwrap_err(),
+        Error::InvalidInput
+    );
+}
+
+#[test]
+fn swapped_blob_fails_the_header_check() {
+    let vault = Key::random().unwrap();
+    let ours = encrypt_file(&vault, b"meins").unwrap();
+    let other = encrypt_file(&vault, b"fremd").unwrap();
+    let file = sample_file("a.txt", &ours);
+
+    // Beide Blobs entschlüsseln mit dem Tresorschlüssel; nur der Kopf verrät den Tausch.
+    assert!(decrypt_file(&vault, &other).is_ok());
+    assert_eq!(Directory::check_header(&file, &ours), Ok(()));
+    assert_eq!(Directory::check_header(&file, &other), Err(Error::Decrypt));
+    assert_eq!(
+        Directory::check_header(&file, &ours[..HEADER_LEN - 1]),
+        Err(Error::Decrypt)
+    );
+}
+
+#[test]
+fn oversized_directory_is_refused() {
+    let vault = Key::random().unwrap();
+    // ~17 MB JSON, verschlüsselt etwas mehr.
+    let directory = Directory {
+        files: (0..17 * 1024)
+            .map(|i| sample_file(&format!("{i:0>1000}"), b""))
+            .collect(),
+        ..Directory::default()
+    };
+    assert_eq!(directory.seal(&vault).unwrap_err(), Error::InvalidInput);
+}
+
+#[test]
+fn directory_with_unsafe_paths_or_blob_ids_is_refused() {
+    let vault = Key::random().unwrap();
+    let open = |folders: &[&str], files: &[(&str, &str)]| {
+        let files: Vec<_> = files
+            .iter()
+            .map(|(path, blob)| {
+                serde_json::json!({"path": path, "blob": blob, "size": 0, "modified": 0,
+                                   "blake3": "", "header": ""})
+            })
+            .collect();
+        let raw = serde_json::json!({"version": 1, "folders": folders, "files": files});
+        Directory::open(
+            &vault,
+            &encrypt_file(&vault, raw.to_string().as_bytes()).unwrap(),
+        )
+    };
+    let blob = "a".repeat(16);
+    assert!(open(&["A", "A/B"], &[("A/b.txt", &blob)]).is_ok());
+    for bad in [
+        "../x", "a/../x", "./x", "a//b", "/x", "x/", "", "a\\b", "a\0b", "..",
+    ] {
+        assert_eq!(
+            open(&[], &[(bad, &blob)]).unwrap_err(),
+            Error::InvalidInput,
+            "{bad:?}"
+        );
+        assert_eq!(
+            open(&[bad], &[]).unwrap_err(),
+            Error::InvalidInput,
+            "{bad:?}"
+        );
+    }
+    assert!(open(&[], &[("a", &blob), ("a", &blob)]).is_err());
+    assert!(open(&["a"], &[("a", &blob)]).is_err());
+    assert!(open(&[], &[("a", &blob), ("a/b", &blob)]).is_err());
+    assert!(open(&["a/b"], &[("a", &blob)]).is_err());
+    for bad_blob in ["kurz", "../../../../etc/pass", &"a".repeat(65)] {
+        assert!(open(&[], &[("a", bad_blob)]).is_err(), "{bad_blob:?}");
+    }
+
+    let mut unsafe_dir = Directory::default();
+    unsafe_dir.folders.push("../raus".into());
+    assert_eq!(unsafe_dir.seal(&vault).unwrap_err(), Error::InvalidInput);
+}

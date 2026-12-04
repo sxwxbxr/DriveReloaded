@@ -323,7 +323,9 @@ pub fn decrypt_file(vault: &Key, sealed: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+mod directory;
 mod wrapping;
+pub use directory::{Directory, DirectoryFile, MAX_DIRECTORY_LEN, header_digest};
 pub use wrapping::{PRF_SALT_LEN, Wrapping};
 
 #[cfg(test)]
