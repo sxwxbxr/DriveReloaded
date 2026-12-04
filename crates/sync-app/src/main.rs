@@ -79,9 +79,11 @@ pub struct Running {
 }
 
 /// Startet den Abgleich im Hintergrund; `on_status` meldet jeden Zustand.
+/// `vault` weckt den Abgleich des Tresors mit dieser ID, wenn der Push dessen Änderung meldet.
 fn start_agent(
     app: &AppDir,
     config: &Config,
+    vault: Option<(String, PushNotifier)>,
     on_status: impl FnMut(Status) + Send + 'static,
 ) -> AppResult<Running> {
     let token = token::load(&config.server_url)
@@ -113,6 +115,7 @@ fn start_agent(
     listen_for_push(
         HttpRemote::new(&config.server_url, token)?,
         agent.push_notifier(),
+        vault,
     );
     Ok(Running {
         agent,
@@ -123,7 +126,6 @@ fn start_agent(
 }
 
 /// Startet den Abgleich des Tresors in seinen eigenen Ordner, falls einer eingerichtet ist.
-// shortcut: ohne Push für Tresore fragt er jede Minute das ganze Verzeichnis ab; mit dem Push-Typ `vault` (#210) ausbauen.
 fn start_vault(
     app: &AppDir,
     config: &Config,
@@ -150,15 +152,33 @@ fn start_vault(
 }
 
 /// Hört im Hintergrund auf den Push des Servers, solange der Abgleich läuft.
-fn listen_for_push(remote: HttpRemote, push: PushNotifier) {
+fn listen_for_push(remote: HttpRemote, push: PushNotifier, vault: Option<(String, PushNotifier)>) {
     std::thread::spawn(move || {
-        remote.listen_for_changes(|event| match event {
-            Push::Connected => push.connected(true),
-            Push::Changed(cursor) => push.remote_changed(cursor),
-            Push::Disconnected => push.connected(false),
-            Push::Idle => push.is_alive(),
-        })
+        remote.listen_for_changes(|event| route_push(event, &push, vault.as_ref()))
     });
+}
+
+/// Leitet ein Push-Ereignis an den Abgleich weiter, den es betrifft. Gehört wird, solange der
+/// normale Abgleich läuft; der Tresor-Abgleich endet nie später.
+fn route_push(event: Push, push: &PushNotifier, vault: Option<&(String, PushNotifier)>) -> bool {
+    let vault_push = vault.map(|(_, notifier)| notifier);
+    match event {
+        Push::Connected | Push::Disconnected => {
+            let connected = event == Push::Connected;
+            if let Some(vault_push) = vault_push {
+                vault_push.connected(connected);
+            }
+            push.connected(connected)
+        }
+        Push::Changed(cursor) => push.remote_changed(cursor),
+        Push::Vault(id) => {
+            if let Some((_, vault_push)) = vault.filter(|(wanted, _)| *wanted == id) {
+                vault_push.changed();
+            }
+            push.is_alive()
+        }
+        Push::Idle => push.is_alive(),
+    }
 }
 
 /// Verbindet den Anbieter für Platzhalter. Auch ausgeschaltet, solange der

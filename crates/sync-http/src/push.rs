@@ -31,11 +31,13 @@ const OVERLOAD_PAUSE: Duration = Duration::from_secs(60);
 const MAX_MESSAGE: usize = 64 * 1024;
 
 /// Was der Push meldet. Der Aufrufer antwortet jeweils, ob er weiter hören will.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Push {
     Connected,
     /// Journal-Stand des Servers, auch direkt nach dem Verbinden.
     Changed(i64),
+    /// Neuer Verzeichnisstand des Tresors mit dieser ID, auch einmal direkt nach dem Verbinden.
+    Vault(String),
     Disconnected,
     /// Nichts Neues, kommt alle paar Sekunden: Gelegenheit zum Aufhören.
     Idle,
@@ -167,8 +169,7 @@ fn listen(mut socket: Socket, on: &mut impl FnMut(Push) -> bool) -> Ended {
                     Ok(SyncEvent::Hello { cursor } | SyncEvent::Changed { cursor }) => {
                         on(Push::Changed(cursor))
                     }
-                    // Tresore gleicht der Sync-Client noch nicht ab (Y6)
-                    Ok(SyncEvent::Vault { .. }) => true,
+                    Ok(SyncEvent::Vault { id, .. }) => on(Push::Vault(id)),
                     // Vertrag: unbekannte `type` ignorieren.
                     Err(_) => true,
                 }

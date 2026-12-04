@@ -60,8 +60,8 @@ pub enum Status {
 
 enum Message {
     LocalChange,
-    /// Der Server meldet Journal-Einträge bis zu diesem Cursor.
-    RemoteChange(i64),
+    /// Der Server meldet Journal-Einträge bis zu diesem Cursor; `None` heisst ohne Cursor (Tresor).
+    RemoteChange(Option<i64>),
     PushConnected(bool),
     SyncNow,
     Pause,
@@ -89,7 +89,12 @@ impl PushNotifier {
     /// Alle Methoden geben `false` zurück, sobald der Dienst beendet ist;
     /// dann soll der Push aufhören.
     pub fn remote_changed(&self, cursor: i64) -> bool {
-        self.send(Message::RemoteChange(cursor))
+        self.send(Message::RemoteChange(Some(cursor)))
+    }
+
+    /// Für Remotes ohne Journal-Cursor (Tresor): Der Server hat etwas geändert.
+    pub fn changed(&self) -> bool {
+        self.send(Message::RemoteChange(None))
     }
 
     pub fn connected(&self, connected: bool) -> bool {
@@ -216,7 +221,7 @@ impl<R: Remote, F: FnMut(Status)> Agent<R, F> {
                     debounced(now, first, &self.options)
                 }),
                 // Eigene Uploads kommen als Push zurück; was schon abgeholt ist, löst nichts aus.
-                Ok(Message::RemoteChange(cursor)) if self.knows(cursor) => next_sync,
+                Ok(Message::RemoteChange(Some(cursor))) if self.knows(cursor) => next_sync,
                 Ok(Message::RemoteChange(_)) => next_sync.map(|_| {
                     let first = *first_unsynced_change.get_or_insert(now);
                     debounced(now, first, &self.options)

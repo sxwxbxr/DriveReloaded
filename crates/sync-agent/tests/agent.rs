@@ -171,6 +171,16 @@ fn push_from_the_server_fetches_new_files() {
 }
 
 #[test]
+fn push_without_cursor_always_syncs() {
+    let setup = setup();
+    setup.remote.put("b.txt", b"vom Server");
+
+    assert!(setup.agent.push_notifier().changed());
+
+    setup.wait_for(|s| matches!(s, Status::UpToDate(r) if !r.downloaded.is_empty()));
+}
+
+#[test]
 fn push_for_a_known_cursor_does_not_sync() {
     let setup = setup();
 
