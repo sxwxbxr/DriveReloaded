@@ -13,7 +13,8 @@ export type BackupResult = NonNullable<Wire['AdminStatus']['backup']>['result']
 export interface DiskStatus {
   totalBytes: number
   usedBytes: number
-  smartOk: boolean
+  /** null: SMART nicht eingerichtet */
+  smartOk: boolean | null
   temperatureC: number | null
   powerOnHours: number | null
   reallocatedSectors: number | null

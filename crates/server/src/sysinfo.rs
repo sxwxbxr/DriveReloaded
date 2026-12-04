@@ -137,9 +137,13 @@ mod tests {
 }
 
 /// SMART-Werte aus der Datei `DR_SMART_JSON`, die ein root-Timer mit `smartctl -H -A -j` schreibt
-/// (der Dienst selbst darf die Platte nicht roh lesen). Fehlt sie oder ist sie älter als zwei Tage,
+/// (der Dienst selbst darf die Platte nicht roh lesen). Ohne `DR_SMART_JSON` ist SMART nicht
+/// eingerichtet: `smart_ok: null`. Fehlt die Datei oder ist sie älter als zwei Tage,
 /// heisst das `smart_ok: false`: lieber ein falscher Alarm als ein falsches „ok“.
 pub fn smart(file: Option<&Path>) -> Value {
+    if file.is_none() {
+        return json!({ "smart_ok": null });
+    }
     const MAX_AGE: Duration = Duration::from_secs(2 * 24 * 3600);
     let fresh = file
         .and_then(|f| std::fs::metadata(f).ok()?.modified().ok()?.elapsed().ok())
@@ -223,7 +227,9 @@ mod smart_tests {
             "Kurztest fehlgeschlagen, bei 11990 h"
         );
         assert_eq!(parse_smart(None)["smart_ok"], false);
-        assert_eq!(smart(None)["smart_ok"], false);
+        assert_eq!(smart(None)["smart_ok"], Value::Null, "nicht eingerichtet");
+        let missing = std::env::temp_dir().join("dr-smart-fehlt.json");
+        assert_eq!(smart(Some(&missing))["smart_ok"], false);
         let f = std::env::temp_dir().join(format!("dr-smart-{}.json", std::process::id()));
         std::fs::write(&f, v.to_string()).unwrap();
         assert_eq!(smart(Some(&f))["smart_ok"], true);

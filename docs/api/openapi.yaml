@@ -1926,7 +1926,12 @@ components:
           properties:
             total_bytes: { type: integer }
             used_bytes: { type: integer }
-            smart_ok: { type: boolean }
+            smart_ok:
+              type: [boolean, "null"]
+              description: |
+                null: SMART ist auf diesem System nicht eingerichtet (im Installer abgewählt oder Platte
+                nicht lesbar). false: eingerichtet, aber die Platte meldet einen Fehler oder die Werte
+                fehlen bzw. sind älter als zwei Tage.
             temperature_c: { type: [integer, "null"] }
             power_on_hours: { type: [integer, "null"] }
             reallocated_sectors: { type: [integer, "null"] }

@@ -4017,7 +4017,12 @@ export interface components {
             disk: {
                 total_bytes: number;
                 used_bytes: number;
-                smart_ok: boolean;
+                /**
+                 * @description null: SMART ist auf diesem System nicht eingerichtet (im Installer abgewählt oder Platte
+                 *     nicht lesbar). false: eingerichtet, aber die Platte meldet einen Fehler oder die Werte
+                 *     fehlen bzw. sind älter als zwei Tage.
+                 */
+                smart_ok: boolean | null;
                 temperature_c?: number | null;
                 power_on_hours?: number | null;
                 reallocated_sectors?: number | null;
