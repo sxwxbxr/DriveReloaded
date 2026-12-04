@@ -1378,6 +1378,8 @@ export interface paths {
          *     `{"type":"changed","cursor":n}` nach neuen Einträgen im Journal von /sync/changes, also nur der
          *     eigenen Ablage (Bibliotheken haben eigene Journale und kommen später mit einem eigenen Feld `area`),
          *     höchstens eins pro Sekunde, zusammengefasst, der letzte Cursor zählt.
+         *     `{"type":"vault","id":"…","directory_rev":"…"|null}` (planned) nach jedem PUT/DELETE am
+         *     Verzeichnis eines Tresors, auch direkt nach `hello` je Tresor; nicht an Tokens mit `kind: mcp`.
          *     Höchstens 64 Verbindungen gleichzeitig, darüber Close 1013.
          *     Keine Inhalte, nur der Cursor; Änderungen holt der Client über /sync/changes.
          *     Unbekannte `type` ignorieren. Ping alle 30 s; Clients verbinden nach 75 s Stille neu
@@ -1923,7 +1925,12 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Alle Blobs, damit Clients verwaiste aufräumen können */
+        /**
+         * Alle Blobs, damit Clients verwaiste aufräumen können
+         * @description Verwaist ist ein Blob, den das aktuelle Verzeichnis nicht nennt. Clients löschen ihn erst, wenn
+         *     `created_at` älter als 24 h ist: ein anderes Gerät kann ihn gerade hochgeladen haben und sein
+         *     Verzeichnis noch nicht geschrieben.
+         */
         get: {
             parameters: {
                 query?: never;
