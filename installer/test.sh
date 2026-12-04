@@ -3,7 +3,7 @@
 # shellcheck disable=SC2016
 # Prüft install.sh in einem Wegwerf-Container mit systemd (Ubuntu 24.04). Braucht Docker mit --privileged.
 #   installer/test.sh <paket.tar.gz>
-# Paket bauen: drivereloaded-server, drivereloaded-mcp, web/ (gebaute Oberfläche), deploy/*.service in ein tar.gz.
+# Paket bauen: drivereloaded-server, drivereloaded-mcp, check.sh, web/ (gebaute Oberfläche), deploy/*.service in ein tar.gz.
 # DOCKER_ARGS reicht z. B. Proxy-Einstellungen für apt durch.
 set -euo pipefail
 PAKET=${1:?Paket fehlt}
@@ -31,11 +31,15 @@ pruefe "Zertifikat per http, Oberfläche und API per https" \
    curl -fsS --resolve $H:80:127.0.0.1 http://$H/zertifikat -o /tmp/ca.crt && grep -q "BEGIN CERTIFICATE" /tmp/ca.crt &&
    curl -fsS --cacert /tmp/ca.crt --resolve $H:443:127.0.0.1 https://$H/ | grep -qi "<html" &&
    curl -fsS --cacert /tmp/ca.crt --resolve $H:443:127.0.0.1 https://$H/api/health | grep -q "\"ok\""'
-pruefe "Zweiter Lauf behält Einstellungen und sichert die Konten" \
-  'cd /root && bash install.sh --paket paket.tar.gz >/tmp/aus2 2>&1 && grep -q "Bestehende Einrichtung" /tmp/aus2 && ! grep -q "/einladung/" /tmp/aus2 && ls /srv/drivereloaded/meta | grep -q "accounts.db.bak-"'
+pruefe "Beschädigtes Paket aus dem Download wird abgelehnt" \
+  'mkdir -p /root/dl && cp /root/paket.tar.gz /root/dl/drivereloaded-$(uname -m).tar.gz && echo "0000  drivereloaded-$(uname -m).tar.gz" >/root/dl/drivereloaded-$(uname -m).tar.gz.sha256 &&
+   cd /root && ! DR_QUELLE=file:///root/dl bash install.sh >/tmp/aus4 2>&1 && grep -q "Prüfsumme falsch" /tmp/aus4'
+pruefe "Zweiter Lauf lädt das Paket, behält Einstellungen und sichert die Konten" \
+  'cd /root/dl && sha256sum drivereloaded-$(uname -m).tar.gz >drivereloaded-$(uname -m).tar.gz.sha256 &&
+   cd /root && DR_QUELLE=file:///root/dl bash install.sh >/tmp/aus2 2>&1 && grep -q "Bestehende Einrichtung" /tmp/aus2 && ! grep -q "/einladung/" /tmp/aus2 && ls /srv/drivereloaded/meta | grep -q "accounts.db.bak-"'
 pruefe "Ungültige Caddy-Konfiguration: Abbruch, alte Datei bleibt" \
-  'printf "kaputt {\n" >/etc/caddy/Caddyfile && cp /etc/caddy/Caddyfile /tmp/vorher && cd /root &&
-   ! bash install.sh --paket paket.tar.gz >/dev/null 2>&1 && cmp -s /etc/caddy/Caddyfile /tmp/vorher'
+  'cp /etc/caddy/Caddyfile /tmp/gut && printf "kaputt {\n" >/etc/caddy/Caddyfile && cp /etc/caddy/Caddyfile /tmp/vorher && cd /root &&
+   ! bash install.sh --paket paket.tar.gz >/dev/null 2>&1 && cmp -s /etc/caddy/Caddyfile /tmp/vorher; r=$?; cp /tmp/gut /etc/caddy/Caddyfile; exit $r'
 pruefe "Fremder, gefüllter Ordner bricht ab und bleibt unverändert" \
   'mkdir -p /tmp/f && touch /tmp/f/x && source /root/install.sh && ! (datenordner_anlegen /tmp/f) 2>/dev/null && [ "$(stat -c %U /tmp/f)" = root ] && [ -f /tmp/f/x ]'
 # ist_leer direkt an Loop-Geräten (leere_platten selbst listet nur echte Platten)
@@ -50,4 +54,28 @@ pruefe "Falsche Bestätigung formatiert nicht" \
   'truncate -s 64M /tmp/e.img && L=$(losetup -f --show /tmp/e.img) && source /root/install.sh &&
    leere_platten() { printf "%s\t64M\n" "$L"; } && eingabe() { echo nein; } &&
    ! (formatieren $L) 2>/dev/null && [ -z "$(wipefs -n $L)" ]; r=$?; losetup -d $L; exit $r'
+pruefe "Check: Heimnetz-Adresse ohne Fehler" 'bash /opt/drivereloaded/check.sh >/tmp/c1 && grep -q "Dienst läuft" /tmp/c1 && grep -q "nur im Heimnetz" /tmp/c1'
+pruefe "Check: fremde Domain zeigt jeden offenen Punkt mit Hinweis" \
+  '! bash /opt/drivereloaded/check.sh https://drive.example.invalid >/tmp/c2 && grep -q "nicht auflösbar" /tmp/c2 && grep -q "cloudflared ist nicht installiert" /tmp/c2 &&
+   grep -q "nicht erreichbar" /tmp/c2 && grep -q "nicht auf https://drive.example.invalid" /tmp/c2 && grep -q "4 Punkt" /tmp/c2'
+pruefe "Check: lehnt unsinnige Adresse ab" 'bash /opt/drivereloaded/check.sh "https://x;rm -rf /" 2>/dev/null; [ $? = 2 ]'
+pruefe "Update mit defektem Server fällt auf die alte Version zurück" \
+  'mkdir -p /tmp/kaputt && tar -C /tmp/kaputt -xzf /root/paket.tar.gz && printf "#!/bin/sh\nexit 1\n" >/tmp/kaputt/drivereloaded-server &&
+   tar -C /tmp/kaputt -czf /root/kaputt.tar.gz . && cd /root && ! bash install.sh --paket kaputt.tar.gz >/tmp/aus3 2>&1 &&
+   grep -q "alte Version läuft wieder" /tmp/aus3 && ! cmp -s /opt/drivereloaded/drivereloaded-server /tmp/kaputt/drivereloaded-server &&
+   systemctl is-active -q drivereloaded && [ ! -d /opt/drivereloaded.vorher ]'
+pruefe "Entfernen lässt die Daten liegen" \
+  'DR_JA=1 bash /opt/drivereloaded/install.sh --entfernen && [ ! -e /opt/drivereloaded ] && ! systemctl cat drivereloaded >/dev/null 2>&1 &&
+   ! grep -q drivereloaded /etc/caddy/Caddyfile && [ -f /srv/drivereloaded/meta/accounts.db ]'
+pruefe "Daten löschen nur den gemerkten Ordner, ohne Links, nur mit Bestätigung" \
+  'cd /root && ln -s /srv /tmp/link &&
+   ! DR_BESTAETIGUNG=/tmp/link/drivereloaded bash install.sh --daten-loeschen /tmp/link/drivereloaded 2>/dev/null &&
+   ! DR_BESTAETIGUNG=/srv/drivereloaded/ bash install.sh --daten-loeschen /srv/drivereloaded/ 2>/dev/null &&
+   ! DR_BESTAETIGUNG=falsch bash install.sh --daten-loeschen /srv/drivereloaded 2>/dev/null &&
+   mkdir -p /tmp/x/drivereloaded && chown drivereloaded /tmp/x/drivereloaded &&
+   ! DR_BESTAETIGUNG=/tmp/x/drivereloaded bash install.sh --daten-loeschen /tmp/x/drivereloaded 2>/dev/null && [ -d /tmp/x/drivereloaded ] &&
+   [ -f /srv/drivereloaded/meta/accounts.db ] &&
+   DR_BESTAETIGUNG=/srv/drivereloaded bash install.sh --daten-loeschen /srv/drivereloaded && [ ! -e /srv/drivereloaded ]'
+pruefe "Ohne entfernte Einrichtung wird nichts gelöscht" \
+  'mkdir -p /tmp/y/drivereloaded/meta && touch /tmp/y/drivereloaded/meta/accounts.db && ! DR_BESTAETIGUNG=/tmp/y/drivereloaded bash /root/install.sh --daten-loeschen /tmp/y/drivereloaded 2>/dev/null && [ -d /tmp/y/drivereloaded ]'
 echo "Alle Prüfungen bestanden"
