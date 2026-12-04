@@ -10,8 +10,9 @@ der Server durch. Dieser Crate blendet Tresor-Bereiche zusätzlich selbst aus.
 |---|---|
 | `list_folder` | `GET /files` |
 | `file_info` | `GET /files/meta` |
-| `read_text_file` | `GET /files/content`, abschnittsweise bis 50 000 Zeichen |
+| `read_text_file` | Textdateien bis 8 MiB über `GET /files/content`, sonst (PDF, Word, Excel, PowerPoint, OpenDocument, grosse Dateien) `GET /files/text`; abschnittsweise bis 50 000 Zeichen |
 | `search_files` | `GET /search` |
+| `search_content` | `GET /search/content`, Volltext mit Ausschnitt, Tresor ausgefiltert |
 | `recent_files` | `GET /recent` |
 | `list_versions` | `GET /versions` |
 | `list_trash` | `GET /trash` |

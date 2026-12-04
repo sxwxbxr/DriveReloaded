@@ -12,7 +12,7 @@ use rmcp::{Json, ServerHandler, tool, tool_handler, tool_router};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::api::{DriveApi, Entry, TrashEntry, Version};
+use crate::api::{ContentHit, DriveApi, Entry, TrashEntry, Version};
 use crate::policy::{Denied, DrivePath, Policy, Scope};
 use crate::text::{self, TextPage};
 
@@ -118,6 +118,11 @@ pub struct Done {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct Entries {
     pub entries: Vec<Entry>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ContentHits {
+    pub hits: Vec<ContentHit>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -254,21 +259,59 @@ impl<A: DriveApi> DriveTools<A> {
     }
 
     #[tool(
-        description = "Liest eine Textdatei abschnittsweise. Lange Dateien mit offset = next_offset weiterlesen.",
+        description = "Liest den Text einer Datei abschnittsweise: Textdateien, PDF, Word, Excel, PowerPoint, OpenDocument. Lange Dateien mit offset = next_offset weiterlesen.",
         annotations(read_only_hint = true)
     )]
     async fn read_text_file(&self, Parameters(args): Parameters<ReadArgs>) -> ToolResult<TextPage> {
         let path = self.policy.readable(&args.path).map_err(fail)?;
         let entry = self.api.meta(path.as_str()).await.map_err(fail)?;
-        text::check_readable(entry.is_dir, entry.size).map_err(fail)?;
-        let bytes = self.api.read(path.as_str()).await.map_err(fail)?;
+        if entry.is_dir {
+            return Err(fail(text::TextError::Folder));
+        }
         let max_chars = args
             .max_chars
             .unwrap_or(text::MAX_CHARS)
             .clamp(1, text::MAX_CHARS);
-        text::page(&bytes, args.offset, max_chars)
-            .map(Json)
-            .map_err(fail)
+        if entry.size <= text::MAX_FILE_BYTES {
+            let bytes = self.api.read(path.as_str()).await.map_err(fail)?;
+            match text::page(&bytes, args.offset, max_chars) {
+                Err(text::TextError::Binary) => {}
+                page => return page.map(Json).map_err(fail),
+            }
+        }
+        // PDF, Office oder sehr grosse Datei: den Text zieht der Server heraus.
+        let extracted = self.api.text(path.as_str()).await.map_err(fail)?;
+        let mut page =
+            text::page(extracted.text.as_bytes(), args.offset, max_chars).map_err(fail)?;
+        page.truncated = extracted.truncated;
+        Ok(Json(page))
+    }
+
+    #[tool(
+        description = "Sucht im Inhalt der Dateien (Textdateien, PDF, Office), jedes Wort muss vorkommen. Liefert Datei und Ausschnitt mit Treffern in « ». Neue Dateien sind nach wenigen Sekunden auffindbar.",
+        annotations(read_only_hint = true)
+    )]
+    async fn search_content(
+        &self,
+        Parameters(args): Parameters<SearchArgs>,
+    ) -> ToolResult<ContentHits> {
+        let query = args.query.trim();
+        if query.is_empty() {
+            return Err("leerer Suchbegriff".into());
+        }
+        let hits = self
+            .api
+            .search_content(query, limit(args.limit))
+            .await
+            .map_err(fail)?;
+        let hits = hits
+            .into_iter()
+            .filter_map(|hit| {
+                let entry = self.visible(None, vec![hit.entry]).pop()?;
+                Some(ContentHit { entry, ..hit })
+            })
+            .collect();
+        Ok(Json(ContentHits { hits }))
     }
 
     #[tool(
@@ -444,7 +487,7 @@ mod tests {
     #[test]
     fn read_scope_offers_only_read_only_tools() {
         let tools = tools().tool_router.list_all();
-        assert_eq!(tools.len(), 7);
+        assert_eq!(tools.len(), 8);
         assert!(
             tools
                 .iter()
@@ -455,7 +498,7 @@ mod tests {
     #[test]
     fn write_scope_adds_write_tools() {
         let names = tool_names(&tools_with(Scope::ReadWrite));
-        assert_eq!(names.len(), 7 + WRITE_TOOLS.len());
+        assert_eq!(names.len(), 8 + WRITE_TOOLS.len());
         assert!(WRITE_TOOLS.iter().all(|w| names.iter().any(|n| n == w)));
     }
 
@@ -520,18 +563,49 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refuses_large_files_and_folders_before_download() {
+    async fn large_files_come_from_the_server_and_folders_are_refused() {
         let big = "x".repeat(text::MAX_FILE_BYTES as usize + 1);
         let drive = MemoryDrive::with_files([("Videos/gross.txt", big.as_str())]);
         let t = DriveTools::new(drive, Policy::new(Scope::Read, []));
-        let error = t
-            .read_text_file(read("Videos/gross.txt"))
-            .await
-            .err()
-            .unwrap();
-        assert!(error.contains("zu gross"), "{error}");
+        let page = t.read_text_file(read("Videos/gross.txt")).await.unwrap().0;
+        assert_eq!(page.total_chars, big.len());
         let error = t.read_text_file(read("Videos")).await.err().unwrap();
         assert!(error.contains("Ordner"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn reads_pdf_and_office_through_server_extraction() {
+        let drive = MemoryDrive::with_files([
+            ("Rechnungen/2024.pdf", "%PDF\u{0}binär"),
+            ("Tresor/geheim.pdf", "%PDF\u{0}binär"),
+        ]);
+        drive.set_extracted("Rechnungen/2024.pdf", "Rechnung Nr. 42 über 99 Franken");
+        drive.set_extracted("Tresor/geheim.pdf", "Rechnung geheim");
+        let t = DriveTools::new(drive, Policy::new(Scope::Read, ["Tresor".to_owned()]));
+
+        let page = t
+            .read_text_file(read("Rechnungen/2024.pdf"))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(page.text, "Rechnung Nr. 42 über 99 Franken");
+
+        let hits = t
+            .search_content(Parameters(SearchArgs {
+                query: "rechnung".into(),
+                limit: None,
+            }))
+            .await
+            .unwrap()
+            .0
+            .hits;
+        let found: Vec<_> = hits.iter().map(|h| h.entry.path.as_deref()).collect();
+        assert_eq!(
+            found,
+            [Some("Rechnungen/2024.pdf")],
+            "Tresor bleibt verborgen"
+        );
+        assert!(hits[0].snippet.contains("«"));
     }
 
     #[tokio::test]
