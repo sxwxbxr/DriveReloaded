@@ -220,6 +220,17 @@ fn journal(db: &Connection, kind: ChangeKind, e: &fs::Entry) -> io::Result<()> {
         params![e.id, e.path, kind, e.is_dir, e.rev, e.size as i64, e.blake3, e.modified as i64],
     )
     .map_err(db_err)?;
+    // Katalog für /recent sofort nachziehen; Änderungen an der API vorbei holt `reindex_text`
+    if let (Ok(id), false) = (e.id.parse::<i64>(), e.is_dir) {
+        match kind {
+            "upsert" => db.execute(
+                "INSERT OR REPLACE INTO catalog (id, modified) VALUES (?1, ?2)",
+                params![id, e.modified as i64],
+            ),
+            _ => db.execute("DELETE FROM catalog WHERE id = ?1", [id]),
+        }
+        .map_err(db_err)?;
+    }
     Ok(())
 }
 
@@ -263,7 +274,9 @@ impl Store {
              CREATE TABLE IF NOT EXISTS journal (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, path TEXT NOT NULL, kind TEXT NOT NULL, is_dir INTEGER NOT NULL, rev TEXT NOT NULL, size INTEGER NOT NULL, blake3 TEXT, modified INTEGER NOT NULL);
              CREATE VIRTUAL TABLE IF NOT EXISTS text USING fts5(body, tokenize = 'unicode61 remove_diacritics 2');
              CREATE TABLE IF NOT EXISTS text_state (id INTEGER PRIMARY KEY, rev TEXT NOT NULL);
-             CREATE TABLE IF NOT EXISTS photo_dates (id INTEGER PRIMARY KEY, rev TEXT NOT NULL, taken_on TEXT NOT NULL);",
+             CREATE TABLE IF NOT EXISTS photo_dates (id INTEGER PRIMARY KEY, rev TEXT NOT NULL, taken_on TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS catalog (id INTEGER PRIMARY KEY, modified INTEGER NOT NULL);
+             CREATE INDEX IF NOT EXISTS catalog_modified ON catalog(modified);",
         )
         .map_err(db_err)?;
         // Versionen benennen und behalten; ältere Datenbanken bekommen die Spalten nachgereicht
@@ -768,9 +781,12 @@ impl Store {
     /// Bringt den Volltextindex auf den Stand der Ablage und gibt zurück, wie viele Dateien neu gelesen wurden.
     /// Schlüssel ist die stabile id: Umbenennen und Verschieben brauchen kein neues Lesen.
     pub fn reindex_text(&self) -> io::Result<usize> {
-        let current = self.entries(
-            files_only(fs::walk(&self.files, false)?).filter(|(_, name)| text::supported(name)),
-        )?;
+        let all = self.entries(files_only(fs::walk(&self.files, false)?))?;
+        self.sync_catalog(&all)?;
+        let current: Vec<fs::Entry> = all
+            .into_iter()
+            .filter(|e| text::supported(&e.name))
+            .collect();
         let known: std::collections::HashMap<i64, String> = {
             let db = self.lock()?;
             let mut stmt = db
@@ -942,7 +958,83 @@ impl Store {
     }
 
     /// Zuletzt geänderte Dateien, ordnerübergreifend, neueste zuerst.
+    /// Katalog (id → Änderungszeit) auf den Stand eines Durchlaufs bringen; schreibt nur Abweichungen.
+    fn sync_catalog(&self, all: &[fs::Entry]) -> io::Result<()> {
+        let mut db = self.lock()?;
+        let known: std::collections::HashMap<i64, i64> = {
+            let mut stmt = db
+                .prepare("SELECT id, modified FROM catalog")
+                .map_err(db_err)?;
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map_err(db_err)?
+                .collect::<Result<_, _>>()
+                .map_err(db_err)?
+        };
+        let live: std::collections::HashMap<i64, i64> = all
+            .iter()
+            .filter_map(|e| Some((e.id.parse().ok()?, e.modified as i64)))
+            .collect();
+        let tx = db.transaction().map_err(db_err)?;
+        for (id, modified) in &live {
+            if known.get(id) != Some(modified) {
+                tx.execute(
+                    "INSERT OR REPLACE INTO catalog (id, modified) VALUES (?1, ?2)",
+                    params![id, modified],
+                )
+                .map_err(db_err)?;
+            }
+        }
+        for id in known.keys().filter(|id| !live.contains_key(id)) {
+            tx.execute("DELETE FROM catalog WHERE id = ?1", [id])
+                .map_err(db_err)?;
+        }
+        tx.commit().map_err(db_err)
+    }
+
+    /// Zuletzt geänderte Dateien aus dem Katalog; was seit dem letzten Lauf verschwand, fällt heraus.
     pub fn recent(&self, limit: usize) -> io::Result<Vec<fs::Entry>> {
+        let empty: bool = self
+            .lock()?
+            .query_row("SELECT NOT EXISTS (SELECT 1 FROM catalog)", [], |r| {
+                r.get(0)
+            })
+            .map_err(db_err)?;
+        if empty {
+            // noch nie indexiert (oder wirklich leer, dann ist der Durchlauf billig)
+            return self.recent_scan(limit);
+        }
+        let mut out = Vec::new();
+        let mut offset = 0;
+        while out.len() < limit {
+            let ids: Vec<i64> = {
+                let db = self.lock()?;
+                let mut stmt = db
+                    .prepare(
+                        "SELECT id FROM catalog ORDER BY modified DESC, id DESC LIMIT ?1 OFFSET ?2",
+                    )
+                    .map_err(db_err)?;
+                stmt.query_map(params![limit as i64, offset as i64], |r| r.get(0))
+                    .map_err(db_err)?
+                    .collect::<Result<_, _>>()
+                    .map_err(db_err)?
+            };
+            if ids.is_empty() {
+                break;
+            }
+            offset += ids.len();
+            for id in ids {
+                if out.len() < limit
+                    && let Some(path) = self.path_of(&id.to_string())?
+                    && let Ok(e) = self.entry(&path)
+                {
+                    out.push(e);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn recent_scan(&self, limit: usize) -> io::Result<Vec<fs::Entry>> {
         // erst nur Zeitstempel holen, sortieren und kürzen; volle Einträge (mit ids unter der Sperre) nur für die Treffer
         let mut stamped: Vec<_> = files_only(fs::walk(&self.files, false)?)
             .filter_map(|(rel, name)| {
@@ -1565,12 +1657,12 @@ mod tests {
     fn photos_take_exif_day_else_modified_newest_first() {
         let s = store("fotos");
         // kleinstes JPEG mit EXIF DateTimeOriginal 2019:07:14 (TIFF big-endian, IFD0 → Exif-IFD)
-        let mut tiff = b"MM *   ".to_vec();
+        let mut tiff = b"MM\0*\0\0\0\x08".to_vec();
         tiff.extend([0, 1, 0x87, 0x69, 0, 4, 0, 0, 0, 1, 0, 0, 0, 26, 0, 0, 0, 0]);
         tiff.extend([0, 1, 0x90, 0x03, 0, 2, 0, 0, 0, 20, 0, 0, 0, 44, 0, 0, 0, 0]);
-        tiff.extend(b"2019:07:14 10:00:00 ");
+        tiff.extend(b"2019:07:14 10:00:00\0");
         let mut jpg = vec![0xFF, 0xD8, 0xFF, 0xE1, 0, (tiff.len() + 8) as u8];
-        jpg.extend(b"Exif  ");
+        jpg.extend(b"Exif\0\0");
         jpg.extend(&tiff);
         jpg.extend([0xFF, 0xD9]);
         s.write("strand.jpg", &jpg, None).unwrap();
@@ -1680,6 +1772,29 @@ mod tests {
         assert_eq!(recent.len(), 2);
         assert_eq!(recent[0].path, "neu.txt");
         assert!(!recent[0].id.is_empty());
+    }
+
+    #[test]
+    fn recent_comes_from_the_catalog_and_catches_up_with_samba() {
+        let s = store("katalog");
+        let paths = |s: &Store| -> Vec<String> {
+            s.recent(5).unwrap().into_iter().map(|e| e.path).collect()
+        };
+        // leerer Katalog: Durchlauf wie früher, auch für an der API vorbei Abgelegtes
+        std::fs::write(s.files.join("samba.txt"), b"x").unwrap();
+        assert_eq!(paths(&s), ["samba.txt"]);
+
+        s.write("api.txt", b"x", None).unwrap();
+        // jetzt aus dem Katalog: über die API sofort, über Samba erst nach dem nächsten Lauf
+        assert_eq!(paths(&s), ["api.txt"]);
+        s.reindex_text().unwrap();
+        assert_eq!(paths(&s).len(), 2);
+
+        s.rename("api.txt", "umbenannt.txt", None).unwrap();
+        std::fs::remove_file(s.files.join("samba.txt")).unwrap();
+        assert_eq!(paths(&s), ["umbenannt.txt"], "Verschwundenes fällt heraus");
+        s.trash("umbenannt.txt", None).unwrap();
+        assert!(paths(&s).is_empty());
     }
 
     #[test]
