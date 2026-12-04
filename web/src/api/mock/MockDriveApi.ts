@@ -1,7 +1,7 @@
 import { freeName, isValidName, joinPath, parentOf } from '../../shared/lib/paths'
 import type { DriveApi } from '../DriveApi'
-import { ApiError, type DriveEntry, type EntryId, type OutgoingShare, type TokenScope, type TrashedEntry, type UploadProgress } from '../types'
-import { ACCOUNT_FIXTURE, driveFixture, libraryFixture, sharedFixture } from './fixtures'
+import { ACTIVITY_PAGE_SIZE, ApiError, type Activity, type DriveEntry, type EntryId, type OutgoingShare, type TokenScope, type TrashedEntry, type UploadProgress } from '../types'
+import { ACCOUNT_FIXTURE, activityFixture, driveFixture, libraryFixture, sharedFixture } from './fixtures'
 
 export interface MockOptions {
   /** Künstliche Antwortzeit in ms, damit Ladezustände sichtbar werden. In Tests 0. */
@@ -34,6 +34,7 @@ export class MockDriveApi implements DriveApi {
     for (const entry of driveFixture(this.now())) this.entries.set(entry.id, entry)
     for (const entry of libraryFixture(this.now())) this.entries.set(entry.id, entry)
     for (const entry of sharedFixture(this.now())) this.entries.set(entry.id, entry)
+    this.activity = activityFixture(this.now())
   }
 
   listFolder(path: string) {
@@ -214,6 +215,13 @@ export class MockDriveApi implements DriveApi {
       return replaced
     }
     return this.insert(parentPath, file.name, { isDir: false, size: file.size, mime: file.type || undefined })
+  }
+
+  /** Neueste zuerst; Tests können Einträge anhängen. */
+  readonly activity: Activity[]
+
+  listActivity(before?: number) {
+    return this.respond(() => this.activity.filter((a) => before === undefined || a.id < before).slice(0, ACTIVITY_PAGE_SIZE))
   }
 
   /** Liefert einen echten, herunterladbaren Platzhalter-Inhalt, damit „Herunterladen“ eine Datei erzeugt. */

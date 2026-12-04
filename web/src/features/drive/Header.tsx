@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import type { Account } from '../../api/types'
-import { ACCESS_ROUTE, ADMIN_ROUTE, MY_SHARES_ROUTE, PROFILE_ROUTE } from '../../app/routes'
+import { ACCESS_ROUTE, ACTIVITY_ROUTE, ADMIN_ROUTE, MY_SHARES_ROUTE, PROFILE_ROUTE } from '../../app/routes'
 import { Icon } from '../../shared/ui/Icon'
 import { Menu } from '../../shared/ui/Menu'
 import type { Point } from '../../shared/ui/menuPosition'
@@ -77,6 +77,7 @@ export function Header({ account, onLogout }: { account: Account | null; onLogou
             items={[
               { label: 'Profil', icon: 'user', onSelect: () => navigate(PROFILE_ROUTE) },
               { label: 'Von mir geteilt', icon: 'shared', onSelect: () => navigate(MY_SHARES_ROUTE) },
+              { label: 'Aktivität', icon: 'recent', onSelect: () => navigate(ACTIVITY_ROUTE) },
               { label: 'Zugänge für KI und Geräte', icon: 'key', onSelect: () => navigate(ACCESS_ROUTE) },
               { label: 'Abmelden', icon: 'logout', onSelect: onLogout },
             ]}

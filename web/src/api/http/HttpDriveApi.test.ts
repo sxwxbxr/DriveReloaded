@@ -64,6 +64,12 @@ describe('HttpDriveApi', () => {
     expect(fetchMock.mock.calls[0]![0]).toBe('/api/libraries')
   })
 
+  it('pages activity by id and keeps only known fields', async () => {
+    const fetchMock = respond(200, [{ id: 9, at: 5, user: 'seya', via: 'mcp', client_id: 't1', action: 'share', path: 'Fotos', to: 'Mia' }])
+    expect(await api.listActivity(10)).toEqual([{ id: 9, at: 5, via: 'mcp', action: 'share', path: 'Fotos', to: 'Mia' }])
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/activity?before=10&limit=50')
+  })
+
   it('maps /me', async () => {
     respond(200, { id: 'u1', name: 'seya', display_name: 'Seya W.', is_admin: true, used_bytes: 5, quota_bytes: null })
     expect(await api.me()).toEqual({ name: 'seya', displayName: 'Seya W.', isAdmin: true, usedBytes: 5, quotaBytes: null })
