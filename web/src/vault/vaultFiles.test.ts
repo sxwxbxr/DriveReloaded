@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { MockVaultApi } from '../api/mock/MockVaultApi'
 import * as wasm from './wasm/vault.js'
-import { childrenOf, newBlobId, VaultFiles, VaultMismatchError } from './vaultFiles'
+import { childrenOf, MAX_VAULT_FILE_BYTES, newBlobId, VaultFiles, VaultFileTooLargeError, VaultMismatchError } from './vaultFiles'
 
 beforeAll(() => {
   wasm.initSync({ module: readFileSync(new URL('./wasm/vault_bg.wasm', import.meta.url)) })
@@ -79,6 +79,22 @@ describe('VaultFiles', () => {
     expect(new TextDecoder().decode(await files.download(restored.files[0]!))).toBe('eins')
     expect(await api.listTrash(vault.id)).toEqual([])
     expect((await files.load()).directory.files.map((f) => f.path)).toEqual(['a.txt'])
+  })
+
+  it('refuses files too large for one request before reading them', async () => {
+    const { api, vault, files } = await setup()
+    const huge = new File([], 'Film.mkv')
+    Object.defineProperty(huge, 'size', { value: MAX_VAULT_FILE_BYTES + 1 })
+    const read = vi.spyOn(huge, 'arrayBuffer')
+    await expect(files.upload('', huge)).rejects.toBeInstanceOf(VaultFileTooLargeError)
+    expect(read).not.toHaveBeenCalled()
+    expect(await api.listBlobs(vault.id)).toEqual([])
+  })
+
+  it('rejects content that does not match the blake3 of the entry', async () => {
+    const { files } = await setup()
+    const [file] = (await files.upload('', text('a.txt', 'eins'))).files
+    await expect(files.download({ ...file!, blake3: '00'.repeat(32) })).rejects.toBeInstanceOf(VaultMismatchError)
   })
 
   it('makes blob ids that fit the contract', () => {

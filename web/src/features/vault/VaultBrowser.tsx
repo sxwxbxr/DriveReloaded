@@ -11,7 +11,7 @@ import { EmptyState } from '../drive/EmptyState'
 import { FileList } from '../drive/FileList'
 import type { VaultCrypto } from '../../vault/crypto'
 import type { UnlockedVault } from '../../vault/session'
-import { childrenOf, VaultFiles, VaultMismatchError, type VaultDirectory } from '../../vault/vaultFiles'
+import { childrenOf, VaultFiles, VaultFileTooLargeError, VaultMismatchError, type VaultDirectory } from '../../vault/vaultFiles'
 import styles from './VaultPage.module.css'
 import { vaultErrorMessage } from './vaultErrors'
 import { VaultVersionsDialog } from './VaultVersionsDialog'
@@ -44,7 +44,7 @@ export function VaultBrowser({ unlocked, crypto }: { unlocked: UnlockedVault; cr
       const next = await work()
       if (next) setDirectory(next)
     } catch (e) {
-      setError(e instanceof VaultMismatchError ? e.message : vaultErrorMessage(e, `${label} fehlgeschlagen`))
+      setError(e instanceof VaultMismatchError || e instanceof VaultFileTooLargeError ? e.message : vaultErrorMessage(e, `${label} fehlgeschlagen`))
     } finally {
       setBusy(undefined)
     }

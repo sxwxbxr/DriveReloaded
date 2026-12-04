@@ -26,6 +26,8 @@ export interface VaultFile {
 const EMPTY: VaultDirectory = { version: 1, folders: [], files: [] }
 /** Browser und Sync-Client schreiben dasselbe Verzeichnis; nach so vielen 412 in Folge aufgeben. */
 const MAX_ATTEMPTS = 3
+/** Eine Anfrage darf durch Cloudflare höchstens 100 MB gross sein; dazu kommen Kopf und Tags. */
+export const MAX_VAULT_FILE_BYTES = 95 * 1024 * 1024
 
 /** Dateien im Tresor: alles wird hier ver- und entschlüsselt, der Server sieht nur Blobs. */
 export class VaultFiles {
@@ -67,6 +69,8 @@ export class VaultFiles {
 
   /** Gleicher Pfad ersetzt die Datei; der alte Blob geht in den Tresor-Papierkorb (30 Tage). */
   async upload(folder: string, file: File): Promise<VaultDirectory> {
+    // shortcut: ganze Datei im Speicher und in einer Anfrage; Stückweise über tus (vault/blob), sobald grössere Dateien in den Tresor sollen
+    if (file.size > MAX_VAULT_FILE_BYTES) throw new VaultFileTooLargeError(file.name)
     const plain = new Uint8Array(await file.arrayBuffer())
     const sealed = this.crypto.encryptFile(this.key, plain)
     const entry: VaultFile = {
@@ -94,7 +98,10 @@ export class VaultFiles {
     if (sealed.length < this.crypto.headerLen() || this.crypto.headerDigest(sealed) !== file.header) {
       throw new VaultMismatchError()
     }
-    return this.crypto.decryptFile(this.key, sealed)
+    const plain = this.crypto.decryptFile(this.key, sealed)
+    // Wie der Sync-Client: auch der Inhalt muss zum Eintrag passen.
+    if (this.crypto.blake3Hex(plain) !== file.blake3) throw new VaultMismatchError()
+    return plain
   }
 
   createFolder(path: string): Promise<VaultDirectory> {
@@ -143,6 +150,13 @@ export class VaultMismatchError extends Error {
   constructor() {
     super('Datei passt nicht zum Verzeichnis')
     this.name = 'VaultMismatchError'
+  }
+}
+
+export class VaultFileTooLargeError extends Error {
+  constructor(name: string) {
+    super(`„${name}“ ist grösser als 95 MB und passt noch nicht in den Tresor`)
+    this.name = 'VaultFileTooLargeError'
   }
 }
 
