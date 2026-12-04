@@ -114,7 +114,7 @@ describe('PreviewOverlay', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('pptx')))
     const box = { x: 0, y: 0, w: 1, h: 0.2 }
     vi.doMock('./pptx', () => ({
-      readDeck: async () => ({ ratio: 16 / 9, slides: [[{ kind: 'text', box, paragraphs: [{ text: '<b>Plan</b>', size: 0.04, bold: true, align: 'left' }] }]] }),
+      readDeck: async () => ({ ratio: 16 / 9, slides: [{ background: '#ffffff', items: [{ kind: 'text', box, paragraphs: [{ text: '<b>Plan</b>', size: 0.04, bold: true, align: 'left', color: '#000000' }] }] }] }),
     }))
     show(entry('Plan.pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'))
     const slide = await screen.findByRole('region', { name: 'Folie 1 von 1' })

@@ -1,6 +1,6 @@
 import { freeName, isValidName, joinPath, parentOf } from '../../shared/lib/paths'
 import type { DriveApi } from '../DriveApi'
-import { ACTIVITY_PAGE_SIZE, ApiError, type Activity, type DriveEntry, type EntryId, type FileVersion, type OutgoingShare, type TokenScope, type TrashedEntry, type UploadProgress } from '../types'
+import { ACTIVITY_PAGE_SIZE, ApiError, type Activity, type ClientPlatform, type ClientRelease, type DriveEntry, type EntryId, type FileVersion, type OutgoingShare, type TokenScope, type TrashedEntry, type UploadProgress } from '../types'
 import { ACCOUNT_FIXTURE, activityFixture, driveFixture, libraryFixture, sharedFixture } from './fixtures'
 
 export interface MockOptions {
@@ -64,6 +64,16 @@ export class MockDriveApi implements DriveApi {
         LIST_LIMIT,
       )
     })
+  }
+
+  listPhotos() {
+    return this.respond(() =>
+      [...this.entries.values()]
+        // Wie der Server: nur die eigene Ablage, ohne Bibliotheken (@) und Geteiltes (~).
+        .filter((e) => e.mime?.startsWith('image/') && !/^[@~]/.test(e.path))
+        .map((e) => ({ ...e, takenOn: new Date(e.modified * 1000).toISOString().slice(0, 10) }))
+        .sort((a, b) => b.takenOn.localeCompare(a.takenOn)),
+    )
   }
 
   /** Der Mock-Inhalt jeder Datei ist `Mock-Inhalt von <Pfad>`, siehe `contentUrl`. */
@@ -296,6 +306,13 @@ export class MockDriveApi implements DriveApi {
   contentUrl(entry: DriveEntry): string {
     const content = new Blob([`Mock-Inhalt von ${entry.path}\n`], { type: entry.mime ?? 'text/plain' })
     return URL.createObjectURL(content)
+  }
+
+  /** Wie heute auf dem Pi: nur für Windows liegt ein Release, für den Mac noch nicht. */
+  latestClient(platform: ClientPlatform) {
+    return this.respond((): ClientRelease | null =>
+      platform === 'windows-x86_64' ? { version: '0.4.0', size: 9_400_000, url: '/api/client/download/DriveReloaded-Setup-0.4.0.exe' } : null,
+    )
   }
 
   private insert(parentPath: string, name: string, fields: Pick<DriveEntry, 'isDir' | 'size' | 'mime'>): DriveEntry {

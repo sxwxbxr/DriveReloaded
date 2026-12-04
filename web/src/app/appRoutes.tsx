@@ -1,6 +1,7 @@
 import { Navigate, type RouteObject } from 'react-router'
 import { AccessPage } from '../features/account/AccessPage'
 import { ActivityPage } from '../features/account/ActivityPage'
+import { SyncAppPage } from '../features/help/SyncAppPage'
 import { MySharesPage } from '../features/account/MySharesPage'
 import { ProfilePage } from '../features/account/ProfilePage'
 import { AdminPage } from '../features/admin/AdminPage'
@@ -10,7 +11,7 @@ import { LoginPage } from '../features/auth/LoginPage'
 import { DriveLayout } from '../features/drive/DriveLayout'
 import { DrivePage } from '../features/drive/DrivePage'
 import { SECTIONS } from '../features/drive/sections'
-import { ACCESS_ROUTE, ACTIVITY_ROUTE, ADMIN_ROUTE, INVITE_ROUTE, LOGIN_ROUTE, MY_SHARES_ROUTE, OAUTH_CONSENT_ROUTE, PROFILE_ROUTE, ROUTES, type SectionId } from './routes'
+import { ACCESS_ROUTE, ACTIVITY_ROUTE, ADMIN_ROUTE, INVITE_ROUTE, LOGIN_ROUTE, MY_SHARES_ROUTE, OAUTH_CONSENT_ROUTE, PROFILE_ROUTE, ROUTES, SYNC_APP_ROUTE, type SectionId } from './routes'
 
 /** Routentabelle, getrennt von <App>, damit Tests sie mit einem Memory-Router nutzen können. */
 export function appRoutes(): RouteObject[] {
@@ -28,6 +29,7 @@ export function appRoutes(): RouteObject[] {
         { path: MY_SHARES_ROUTE, element: <MySharesPage /> },
         { path: ACTIVITY_ROUTE, element: <ActivityPage /> },
         { path: PROFILE_ROUTE, element: <ProfilePage /> },
+        { path: SYNC_APP_ROUTE, element: <SyncAppPage /> },
       ],
     },
     { path: ADMIN_ROUTE, element: <AdminPage /> },

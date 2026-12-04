@@ -66,3 +66,11 @@
     gap: 8px;
   }
 }
+
+/* Langes Drücken wählt aus; iOS soll dabei weder Text markieren noch sein eigenes Menü zeigen. */
+@media (pointer: coarse) {
+  .item {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+}

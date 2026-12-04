@@ -5,6 +5,7 @@ import { IconButton } from '../../shared/ui/IconButton'
 import { EntryIcon } from './EntryIcon'
 import { belowElement, contextMenuPoint, entryClick, entryKeyDown, type EntryHandlers } from './entryEvents'
 import styles from './FileGrid.module.css'
+import { useLongPress } from './longPress'
 
 interface FileGridProps extends EntryHandlers {
   entries: DriveEntry[]
@@ -13,10 +14,11 @@ interface FileGridProps extends EntryHandlers {
 }
 
 export function FileGrid({ entries, selectedIds, hasActions, ...handlers }: FileGridProps) {
+  const pressProps = useLongPress((entry) => handlers.onSelect(entry, 'toggle'))
   return (
     <ul className={styles.grid} aria-label="Dateien">
       {entries.map((entry) => (
-        <li key={entry.id} className={styles.item}>
+        <li key={entry.id} className={styles.item} {...pressProps(entry)}>
           <button
             type="button"
             aria-pressed={selectedIds.has(entry.id)}

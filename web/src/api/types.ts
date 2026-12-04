@@ -22,6 +22,8 @@ export interface DriveEntry {
   rev?: string
   mime?: string
   vault?: boolean
+  /** Nur in der Fotoansicht: Aufnahmetag `YYYY-MM-DD` (EXIF, sonst Änderungstag). */
+  takenOn?: string
   /** Nur in Suchergebnissen: Ausschnitt um die Fundstelle im Inhalt, Treffer in « ». */
   snippet?: string
 }
@@ -112,6 +114,16 @@ export interface Passkey {
 export interface UploadProgress {
   loadedBytes: number
   totalBytes: number
+}
+
+/** Plattformen, für die es den Sync-Client gibt (GET /client/latest). */
+export type ClientPlatform = 'windows-x86_64' | 'macos-aarch64' | 'macos-x86_64'
+
+export interface ClientRelease {
+  version: string
+  size: number
+  /** Relativ, gleiche Anmeldung; taugt direkt als Download-Link. */
+  url: string
 }
 
 export type ApiErrorCode = components['schemas']['ErrorCode']

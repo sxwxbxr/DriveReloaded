@@ -7,14 +7,12 @@
   overflow: auto;
 }
 
-/* Folien sind wie Papier immer hell; Farben aus der Datei werden nicht übernommen. */
+/* Hintergrund und Textfarben kommen aus der Datei, auch im dunklen Modus. */
 .slide {
   position: relative;
   flex: none;
   overflow: hidden;
   border-radius: var(--radius-m);
-  background: #fff;
-  color: #1f1f1f;
   container-type: inline-size;
 }
 
@@ -27,5 +25,19 @@
 .item p {
   margin: 0;
   line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.table {
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.table td {
+  padding: 0.3em 0.5em;
+  border: 1px solid rgb(0 0 0 / 20%);
+  line-height: 1.2;
+  vertical-align: top;
+  white-space: pre-line;
   overflow-wrap: anywhere;
 }

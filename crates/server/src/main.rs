@@ -68,6 +68,8 @@ struct AppState {
     index_wake: tokio::sync::Notify,
     /// Offene Push-Verbindungen (/sync/events), für die Obergrenze
     push_conns: std::sync::atomic::AtomicUsize,
+    /// Weckt die Push-Verbindungen nach einer Änderung über die API
+    push_wake: tokio::sync::watch::Sender<()>,
 }
 
 /// 50 GB: deckt Videos ab, der Upload geht gestreamt auf die Platte, nie in den Speicher.
@@ -93,6 +95,7 @@ impl AppState {
             favorites: drivereloaded_core::favorites::Favorites::open(&data_dir)?,
             index_wake: tokio::sync::Notify::new(),
             push_conns: Default::default(),
+            push_wake: tokio::sync::watch::Sender::new(()),
             activity: activity::Log::open(&data_dir)?,
             data_dir,
             stores: Mutex::default(),
@@ -390,6 +393,7 @@ fn record(s: &AppState, auth: &Auth, action: &str, path: &str, to: Option<&str>)
         tracing::warn!("Aktivität nicht protokolliert: {e}");
     }
     s.index_wake.notify_one();
+    s.push_wake.send_replace(());
 }
 
 /// Freier Platz für ein Schreiben nach `t`: Platte abzüglich Reserve, in der eigenen Ablage auch das Kontingent.

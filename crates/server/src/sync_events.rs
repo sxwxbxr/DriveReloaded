@@ -25,6 +25,8 @@ const MAX_CONNS: usize = 64;
 const PING: Duration = Duration::from_secs(30);
 /// Höchstens ein `changed` je Sekunde und Verbindung (Vertrag).
 const TICK: Duration = Duration::from_secs(1);
+/// Nachsehen auch ohne Weckruf, falls eine Änderung am Protokoll vorbei ins Journal kam
+const FALLBACK: Duration = Duration::from_secs(30);
 
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new().route("/api/sync/events", get(events))
@@ -69,7 +71,7 @@ async fn serve(s: Arc<AppState>, store: Arc<Store>, mut socket: WebSocket) {
         let _ = socket.send(Message::Close(Some(close))).await;
     } else {
         // Abbruch durch den Client ist der normale Weg hinaus
-        let _ = run(store, &mut socket).await;
+        let _ = run(&s, store, &mut socket).await;
     }
     s.push_conns.fetch_sub(1, Ordering::SeqCst);
 }
@@ -78,32 +80,45 @@ fn text(e: SyncEvent) -> Message {
     Message::Text(serde_json::to_string(&e).unwrap_or_default().into())
 }
 
-async fn run(store: Arc<Store>, socket: &mut WebSocket) -> Result<(), Box<dyn std::error::Error>> {
+async fn run(
+    s: &AppState,
+    store: Arc<Store>,
+    socket: &mut WebSocket,
+) -> Result<(), Box<dyn std::error::Error>> {
     let cursor = |store: &Arc<Store>| {
         let store = store.clone();
         blocking(move || store.cursor())
     };
+    let mut wake = s.push_wake.subscribe();
     let mut sent = cursor(&store).await?;
     socket.send(text(SyncEvent::Hello { cursor: sent })).await?;
-    // shortcut: fragt je Verbindung einmal pro Sekunde den Journal-Stand ab (eine kurze SQLite-Abfrage);
-    // bei vielen Verbindungen auf eine Benachrichtigung aus dem Store umstellen
-    let mut tick = tokio::time::interval(TICK);
     let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + PING, PING);
+    let check = tokio::time::sleep(FALLBACK);
+    tokio::pin!(check);
     loop {
         tokio::select! {
-            _ = tick.tick() => {
-                let now = cursor(&store).await?;
-                if now != sent {
-                    socket.send(text(SyncEvent::Changed { cursor: now })).await?;
-                    sent = now;
-                }
+            // jede Änderung über die API weckt alle Verbindungen; nachgesehen wird im eigenen Journal
+            r = wake.changed() => r?,
+            () = &mut check => {}
+            _ = ping.tick() => {
+                socket.send(Message::Ping(Default::default())).await?;
+                continue;
             }
-            _ = ping.tick() => socket.send(Message::Ping(Default::default())).await?,
             // Nachrichten vom Client sind nicht vorgesehen; zu grosse Frames beendet axum mit einem Fehler
             msg = socket.recv() => match msg {
                 None | Some(Err(_)) | Some(Ok(Message::Close(_))) => return Ok(()),
-                Some(Ok(_)) => {}
+                Some(Ok(_)) => continue,
             },
+        }
+        check.as_mut().reset(tokio::time::Instant::now() + FALLBACK);
+        let now = cursor(&store).await?;
+        if now != sent {
+            socket
+                .send(text(SyncEvent::Changed { cursor: now }))
+                .await?;
+            sent = now;
+            // höchstens eins pro Sekunde: Weckrufe in dieser Zeit fasst `watch` zu einem zusammen
+            tokio::time::sleep(TICK).await;
         }
     }
 }
@@ -160,9 +175,14 @@ mod tests {
         assert_eq!(hello["type"], "hello");
         assert_eq!(hello["cursor"], 0);
 
-        let me = s.accounts.users().unwrap();
-        let id = &me.iter().find(|(_, n)| n == "seya").unwrap().0;
-        s.store_for(id).unwrap().write("a.txt", b"x", None).unwrap();
+        // über die API, damit der Weckruf kommt (ohne ihn käme `changed` erst nach FALLBACK)
+        let mkdir = Request::post("/api/folders")
+            .header(header::COOKIE, &cookie)
+            .header(header::ORIGIN, &s.origin)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"path":"Neu"}"#))
+            .unwrap();
+        assert_eq!(call(&s, mkdir).await.0, StatusCode::CREATED);
         let changed = tokio::time::timeout(std::time::Duration::from_secs(3), next(&mut ws))
             .await
             .unwrap();
