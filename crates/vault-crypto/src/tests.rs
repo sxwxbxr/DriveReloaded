@@ -259,11 +259,13 @@ fn swapped_blob_fails_the_header_check() {
 #[test]
 fn oversized_directory_is_refused() {
     let vault = Key::random().unwrap();
-    let mut directory = Directory::default();
     // ~17 MB JSON, verschlüsselt etwas mehr.
-    directory.files = (0..17 * 1024)
-        .map(|i| sample_file(&format!("{i:0>1000}"), b""))
-        .collect();
+    let directory = Directory {
+        files: (0..17 * 1024)
+            .map(|i| sample_file(&format!("{i:0>1000}"), b""))
+            .collect(),
+        ..Directory::default()
+    };
     assert_eq!(directory.seal(&vault).unwrap_err(), Error::InvalidInput);
 }
 
