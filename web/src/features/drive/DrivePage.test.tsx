@@ -31,11 +31,47 @@ describe('Nutzerseite', () => {
     expect(menu).toHaveStyle({ left: '300px', top: '200px' })
     expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
       'Herunterladen',
+      'Zu Favoriten',
       'Teilen',
       'Umbenennen',
       'Verschieben',
+      'Versionen',
       'In den Papierkorb',
     ])
+  })
+
+  it('names and restores an earlier version', async () => {
+    renderApp()
+    fireEvent.contextMenu(await rowOf('Notizen.txt'), { clientX: 10, clientY: 10 })
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Versionen' }))
+    const dialog = screen.getByRole('dialog', { name: 'Versionen von „Notizen.txt“' })
+    const name = await within(dialog).findByRole('textbox', { name: /^Name der Version vom / })
+    await userEvent.type(name, ' Entwurf ')
+    await userEvent.tab()
+    // Nach dem Speichern bleibt die Zeile stehen, der Fokus also auf dem Knopf daneben.
+    await waitFor(() => expect(within(dialog).getByText(/^.+, 3 KB$/)).toBeInTheDocument())
+    expect(name).toHaveValue('Entwurf')
+    expect(within(dialog).getByRole('button', { name: /^Version vom .* wiederherstellen$/ })).toHaveFocus()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Version vom .* wiederherstellen$/ }))
+    expect(await screen.findByText('Version wiederhergestellt')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    fireEvent.contextMenu(await rowOf('Notizen.txt'), { clientX: 10, clientY: 10 })
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Versionen' }))
+    // Die bisherige Fassung (4 KB) ist jetzt selbst Version, die wiederhergestellte nicht mehr.
+    expect(await screen.findByText('4 KB')).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('Entwurf')).not.toBeInTheDocument()
+  })
+
+  it('keeps favorites in their own list and removes them there', async () => {
+    renderApp()
+    fireEvent.contextMenu(await rowOf('Notizen.txt'), { clientX: 10, clientY: 10 })
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Zu Favoriten' }))
+    expect(await screen.findByText('Zu Favoriten hinzugefügt')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('link', { name: 'Favoriten' }))
+    fireEvent.contextMenu(await rowOf('Notizen.txt'), { clientX: 10, clientY: 10 })
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Aus Favoriten entfernen' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Notizen.txt' })).not.toBeInTheDocument())
   })
 
   it('shares an entry with another user by name', async () => {

@@ -58,6 +58,12 @@ export function formatCount(value: number): string {
 
 const clock = new Intl.DateTimeFormat('de-CH', { hour: '2-digit', minute: '2-digit' })
 
+const dateTime = new Intl.DateTimeFormat('de-CH', { dateStyle: 'medium', timeStyle: 'short' })
+
+export function formatDateTime(unixSeconds: number): string {
+  return dateTime.format(new Date(unixSeconds * 1000))
+}
+
 export function formatTime(unixSeconds: number): string {
   return clock.format(new Date(unixSeconds * 1000))
 }

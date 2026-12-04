@@ -1,4 +1,4 @@
-import type { Account, DriveEntry } from '../types'
+import type { Account, Activity, DriveEntry } from '../types'
 
 const DAY = 24 * 60 * 60
 const KB = 1024
@@ -75,4 +75,12 @@ export function sharedFixture(now: number): DriveEntry[] {
   return materialize(SHARED_SEEDS, 's', now)
 }
 
-export const ACCOUNT_FIXTURE: Account = { name: 'Seya', isAdmin: true, usedBytes: Math.round(3.1 * TB), quotaBytes: Math.round(9.1 * TB), maxUploadBytes: 50 * GB }
+export const ACCOUNT_FIXTURE: Account = { name: 'Seya', displayName: null, isAdmin: true, usedBytes: Math.round(3.1 * TB), quotaBytes: Math.round(9.1 * TB), maxUploadBytes: 50 * GB }
+
+export function activityFixture(now: number): Activity[] {
+  return [
+    { id: 3, at: now - 600, via: 'session', action: 'upload', path: 'Notizen.txt', to: null },
+    { id: 2, at: now - 7200, via: 'mcp', action: 'move', path: 'Scan.pdf', to: 'Belege/Scan.pdf' },
+    { id: 1, at: now - 90000, via: 'device', action: 'share', path: 'Fotos', to: 'Mia' },
+  ]
+}

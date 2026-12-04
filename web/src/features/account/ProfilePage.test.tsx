@@ -50,6 +50,27 @@ describe('Profil', () => {
     expect(within(card).getByRole('row', { name: /Home-PC/ })).toBeInTheDocument()
   })
 
+  it('sets and removes the display name shown in the header', async () => {
+    renderApp('/profil')
+    const input = await screen.findByRole('textbox', { name: 'Anzeigename' })
+    await userEvent.type(input, '  Seya W. ')
+    await userEvent.click(screen.getByRole('button', { name: 'Speichern' }))
+    expect(await screen.findByRole('button', { name: 'Konto Seya W.' })).toBeInTheDocument()
+    expect(input).toHaveValue('Seya W.')
+    expect(screen.queryByRole('button', { name: 'Speichern' })).not.toBeInTheDocument()
+
+    await userEvent.clear(input)
+    await userEvent.click(screen.getByRole('button', { name: 'Speichern' }))
+    expect(await screen.findByRole('button', { name: 'Konto Seya' })).toBeInTheDocument()
+  })
+
+  it('keeps an emoji whole as the avatar letter', async () => {
+    renderApp('/profil')
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Anzeigename' }), '🦊 Fuchs')
+    await userEvent.click(screen.getByRole('button', { name: 'Speichern' }))
+    expect(await screen.findByRole('button', { name: 'Konto 🦊 Fuchs' })).toHaveTextContent(/^🦊$/)
+  })
+
   it('switches the colour theme and remembers it', async () => {
     renderApp('/profil')
     const select = await screen.findByRole('combobox', { name: 'Darstellung' })

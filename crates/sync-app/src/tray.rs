@@ -16,7 +16,7 @@ use crate::config::{AppDir, Config, ConfigError, is_secure_url};
 use crate::settings_page::{Form, Request, StartValues};
 use crate::settings_window::{SettingsWindow, autostart_enabled, set_autostart};
 use crate::status_view::{Badge, ICON_SIZE, RecentChanges, icon_rgba, status_line};
-use crate::{AppResult, Running, default_device_name, report, start_agent, token};
+use crate::{AppResult, Running, default_device_name, report, start_agent, token, update};
 
 pub enum UserEvent {
     /// In einer Box: Der Bericht darin ist gross, die anderen Ereignisse klein.
@@ -26,6 +26,8 @@ pub enum UserEvent {
     Settings(String),
     /// Ordner auf dem Server für die Auswahl im Einstellungsfenster.
     ServerFolders(Result<Vec<String>, String>),
+    /// Ein geprüftes Update liegt bereit.
+    Update(PathBuf),
 }
 
 struct Items {
@@ -106,6 +108,10 @@ pub fn run(dir: AppDir) -> AppResult<()> {
         held_back: None,
     };
 
+    if let Some(config) = &app.config {
+        spawn_update_check(&app.dir, config, event_loop.create_proxy());
+    }
+
     event_loop.run(move |event, target, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
@@ -136,6 +142,10 @@ pub fn run(dir: AppDir) -> AppResult<()> {
                     window.show_server_folders(&folders);
                 }
             }
+            Event::UserEvent(UserEvent::Update(file)) => match update::install(&file) {
+                Ok(()) => app.quit(control_flow),
+                Err(error) => tracing::warn!(%error, "Update nicht installiert"),
+            },
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 window_id,
@@ -344,6 +354,31 @@ impl App {
         self.tray = None;
         *control_flow = ControlFlow::Exit;
     }
+}
+
+/// Sucht im Hintergrund nach Updates, bis eines bereitliegt.
+// shortcut: läuft mit den Einstellungen vom Start; wer Server oder Token ändert, bekommt Updates erst nach einem Neustart.
+fn spawn_update_check(dir: &AppDir, config: &Config, proxy: EventLoopProxy<UserEvent>) {
+    let Ok(token) = token::load(&config.server_url) else {
+        return;
+    };
+    let Ok(remote) = drivereloaded_sync_http::HttpRemote::new(&config.server_url, token) else {
+        return;
+    };
+    let target = dir.update_dir();
+    std::thread::spawn(move || {
+        loop {
+            match update::fetch(&remote, &target) {
+                Ok(Some(file)) => {
+                    let _ = proxy.send_event(UserEvent::Update(file));
+                    return;
+                }
+                Ok(None) => {}
+                Err(error) => tracing::warn!(%error, "Update-Suche fehlgeschlagen"),
+            }
+            std::thread::sleep(update::CHECK_EVERY);
+        }
+    });
 }
 
 fn build_tray(menu: &Menu) -> AppResult<TrayIcon> {

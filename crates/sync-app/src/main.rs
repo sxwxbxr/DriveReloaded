@@ -15,6 +15,7 @@ mod status_view;
 mod token;
 #[cfg(any(windows, target_os = "macos"))]
 mod tray;
+mod update;
 
 use std::error::Error;
 use std::process::ExitCode;

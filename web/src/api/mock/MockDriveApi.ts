@@ -1,7 +1,7 @@
 import { freeName, isValidName, joinPath, parentOf } from '../../shared/lib/paths'
 import type { DriveApi } from '../DriveApi'
-import { ApiError, type DriveEntry, type EntryId, type OutgoingShare, type TokenScope, type TrashedEntry, type UploadProgress } from '../types'
-import { ACCOUNT_FIXTURE, driveFixture, libraryFixture, sharedFixture } from './fixtures'
+import { ACTIVITY_PAGE_SIZE, ApiError, type Activity, type DriveEntry, type EntryId, type FileVersion, type OutgoingShare, type TokenScope, type TrashedEntry, type UploadProgress } from '../types'
+import { ACCOUNT_FIXTURE, activityFixture, driveFixture, libraryFixture, sharedFixture } from './fixtures'
 
 export interface MockOptions {
   /** Künstliche Antwortzeit in ms, damit Ladezustände sichtbar werden. In Tests 0. */
@@ -34,6 +34,9 @@ export class MockDriveApi implements DriveApi {
     for (const entry of driveFixture(this.now())) this.entries.set(entry.id, entry)
     for (const entry of libraryFixture(this.now())) this.entries.set(entry.id, entry)
     for (const entry of sharedFixture(this.now())) this.entries.set(entry.id, entry)
+    this.activity = activityFixture(this.now())
+    const notes = this.findByPath('Notizen.txt')
+    if (notes) this.versions.set(notes.id, [{ id: this.nextVersionId++, size: 3 * 1024, createdAt: notes.modified - 3600, label: null }])
   }
 
   listFolder(path: string) {
@@ -73,7 +76,19 @@ export class MockDriveApi implements DriveApi {
   me() {
     return this.respond(() => {
       if (!this.signedIn) throw new ApiError('unauthorized', 'Nicht angemeldet')
-      return { ...ACCOUNT_FIXTURE }
+      return { ...ACCOUNT_FIXTURE, displayName: this.displayName }
+    })
+  }
+
+  private displayName: string | null = null
+
+  /** Wie der Server: getrimmt, leer entfernt, höchstens 60 Zeichen. */
+  setDisplayName(displayName: string) {
+    return this.respond(() => {
+      const trimmed = displayName.trim()
+      if ([...trimmed].length > 60) throw new ApiError('invalid_input', 'Anzeigename ungültig')
+      this.displayName = trimmed || null
+      return { ...ACCOUNT_FIXTURE, displayName: this.displayName }
     })
   }
 
@@ -84,6 +99,23 @@ export class MockDriveApi implements DriveApi {
   /** Mit mir Geteiltes liegt wie im Vertrag unter `~<Besitzer>/<Name>`. */
   listShared() {
     return this.respond(() => sortForDisplay([...this.entries.values()].filter((e) => /^~[^/]+\/[^/]+$/.test(e.path))))
+  }
+
+  /** Ids in Reihenfolge des Hinzufügens; Gelöschtes fehlt in der Liste, bleibt aber gemerkt. */
+  private readonly favorites = new Set<EntryId>()
+
+  listFavorites() {
+    return this.respond(() => [...this.favorites].reverse().flatMap((id) => this.entries.get(id) ?? []))
+  }
+
+  setFavorite(entry: DriveEntry, on: boolean) {
+    return this.respond(() => {
+      if (!on) return void this.favorites.delete(entry.id)
+      // Wirft not_found wie der Server; erneutes Hinzufügen rückt nach vorn.
+      const id = this.current(entry).id
+      this.favorites.delete(id)
+      this.favorites.add(id)
+    })
   }
 
   listVault() {
@@ -180,11 +212,63 @@ export class MockDriveApi implements DriveApi {
       // Wie der Server: nur mit passender rev überschreiben, die alte Fassung wird zur Version.
       if (ifMatch === undefined) throw new ApiError('conflict', 'Datei existiert')
       if (ifMatch !== existing.rev) throw new ApiError('precondition_failed', 'Datei wurde geändert')
+      this.keepVersion(existing)
       const replaced = { ...existing, size: file.size, modified: this.now(), rev: this.newRev(), mime: file.type || existing.mime }
       this.entries.set(existing.id, replaced)
       return replaced
     }
     return this.insert(parentPath, file.name, { isDir: false, size: file.size, mime: file.type || undefined })
+  }
+
+  /** Neueste zuerst; Tests können Einträge anhängen. */
+  readonly activity: Activity[]
+
+  listActivity(before?: number) {
+    return this.respond(() => this.activity.filter((a) => before === undefined || a.id < before).slice(0, ACTIVITY_PAGE_SIZE))
+  }
+
+  /** Frühere Fassungen je Eintrag, neueste zuerst. */
+  private readonly versions = new Map<EntryId, FileVersion[]>()
+  private nextVersionId = 1
+
+  private keepVersion(entry: DriveEntry) {
+    const version = { id: this.nextVersionId++, size: entry.size, createdAt: entry.modified, label: null }
+    this.versions.set(entry.id, [version, ...(this.versions.get(entry.id) ?? [])])
+  }
+
+  private findVersion(id: number): { entryId: EntryId; version: FileVersion } {
+    for (const [entryId, list] of this.versions) {
+      const version = list.find((v) => v.id === id)
+      if (version) return { entryId, version }
+    }
+    throw new ApiError('not_found', 'Version fehlt')
+  }
+
+  listVersions(entry: DriveEntry) {
+    return this.respond(() => [...(this.versions.get(this.current(entry).id) ?? [])])
+  }
+
+  /** Wie der Server: leer entfernt den Namen, höchstens 200 Zeichen. */
+  labelVersion(id: number, label: string) {
+    return this.respond(() => {
+      if ([...label].length > 200) throw new ApiError('invalid_input', 'Name zu lang')
+      const { version } = this.findVersion(id)
+      version.label = label || null
+      return { ...version }
+    })
+  }
+
+  restoreVersion(id: number) {
+    return this.respond(() => {
+      const { entryId, version } = this.findVersion(id)
+      const entry = this.entries.get(entryId)
+      if (!entry) throw new ApiError('not_found', 'Datei fehlt')
+      this.versions.set(entryId, (this.versions.get(entryId) ?? []).filter((v) => v.id !== id))
+      this.keepVersion(entry)
+      const restored = { ...entry, size: version.size, modified: this.now(), rev: this.newRev() }
+      this.entries.set(entryId, restored)
+      return restored
+    })
   }
 
   /** Liefert einen echten, herunterladbaren Platzhalter-Inhalt, damit „Herunterladen“ eine Datei erzeugt. */

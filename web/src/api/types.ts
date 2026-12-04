@@ -61,8 +61,36 @@ export interface OutgoingShare {
   createdAt: number
 }
 
+/** Eine eigene Änderung über die API; Samba und Änderungen direkt auf dem Pi fehlen. */
+export interface Activity {
+  id: number
+  at: number
+  /** Web-Sitzung, KI-Zugang (MCP) oder Gerät (Sync). */
+  via: 'session' | 'mcp' | 'device'
+  action: 'upload' | 'create_folder' | 'move' | 'delete' | 'restore' | 'restore_version' | 'share' | 'unshare'
+  /** Bei `move` die Quelle. */
+  path: string
+  /** `move`: neuer Pfad; `share`/`unshare`: Empfänger. */
+  to: string | null
+}
+
+/** Einträge je Seite von GET /activity. */
+export const ACTIVITY_PAGE_SIZE = 50
+
+
+/** Frühere Fassung einer Datei. */
+export interface FileVersion {
+  id: number
+  size: number
+  createdAt: number
+  label: string | null
+}
+
 export interface Account {
+  /** Anmeldename, unveränderlich. */
   name: string
+  /** Frei gewählt; angezeigt statt `name`, wenn gesetzt. */
+  displayName: string | null
   isAdmin: boolean
   usedBytes: number
   /** `null`: kein Kontingent gesetzt. */

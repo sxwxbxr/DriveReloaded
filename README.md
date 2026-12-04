@@ -43,6 +43,7 @@ Heute laufende Endpunkte (alle, auch die geplanten: [openapi.yaml](docs/api/open
 | `PATCH /api/me` | eigenen Anzeigenamen setzen |
 | `GET /api/search?q=&limit=` | Dateien nach Name suchen |
 | `GET /api/recent?limit=` | zuletzt geänderte Dateien |
+| `GET /api/client/latest?platform=` | neueste Sync-Client-Version (liest `client-releases/<platform>/latest.json`) |
 | `GET /api/activity?before=&limit=` | eigene Änderungen (Aktivitätsprotokoll, 90 Tage) |
 | `GET /api/admin/activity?user=` | Änderungen aller Nutzer (Admin) |
 

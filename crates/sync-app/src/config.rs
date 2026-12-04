@@ -79,6 +79,11 @@ impl AppDir {
         self.0.join(FETCH_DIR)
     }
 
+    /// Geladene und geprüfte Updates.
+    pub fn update_dir(&self) -> PathBuf {
+        self.0.join("Update")
+    }
+
     /// Sperrt den Ordner für diesen Prozess; `None`, wenn schon ein anderer
     /// Client läuft. Zwei Clients auf demselben Abgleichsstand würden sich
     /// gegenseitig Änderungen als Löschungen melden.
