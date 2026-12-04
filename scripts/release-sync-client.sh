@@ -43,7 +43,10 @@ esac
 OUT=target/release/client-release/$PLATFORM
 rm -rf "$OUT" && mkdir -p "$OUT"
 cp "$BUILT" "$OUT/$FILE"
-SIGNATURE=$(openssl pkeyutl -sign -inkey "$KEY" -rawin -in "$OUT/$FILE" | openssl base64 -A)
+# Die Signatur deckt die Version mit ab, damit keine alte Fassung als neue durchgeht.
+{ printf '%s\n' "$VERSION"; cat "$OUT/$FILE"; } > "$OUT/signiert.tmp"
+SIGNATURE=$(openssl pkeyutl -sign -inkey "$KEY" -rawin -in "$OUT/signiert.tmp" | openssl base64 -A)
+rm "$OUT/signiert.tmp"
 SHA256=$(openssl dgst -sha256 -r "$OUT/$FILE" | cut -d' ' -f1)
 SIZE=$(wc -c < "$OUT/$FILE" | tr -d ' ')
 printf '{"version":"%s","size":%s,"sha256":"%s","signature":"%s","file":"%s"}\n' \

@@ -49,21 +49,25 @@ pub fn fetch(remote: &HttpRemote, dir: &Path) -> AppResult<Option<PathBuf>> {
     if release.size > MAX_SIZE {
         return Err("Update zu gross, verworfen".into());
     }
+    // Signiert ist `<version>\n` samt Datei: Ein übernommener Server kann so
+    // keine alte, echt signierte Fassung als neue Version ausgeben.
+    let header = signed_header(&release.version);
     let mut bytes = Capped {
-        bytes: Vec::new(),
-        max: release.size,
+        max: header.len() as u64 + release.size,
+        bytes: header,
     };
     remote.download_client(&release, &mut bytes)?;
-    if bytes.bytes.len() as u64 != release.size || !verify(&bytes.bytes, &release.signature, key) {
+    if bytes.bytes.len() as u64 != bytes.max || !verify(&bytes.bytes, &release.signature, key) {
         return Err("Update nicht gültig signiert, verworfen".into());
     }
+    let file_bytes = &bytes.bytes[bytes.bytes.len() - release.size as usize..];
     std::fs::create_dir_all(dir)?;
     let file = dir.join(if cfg!(windows) {
         "DriveReloaded-Setup.exe"
     } else {
         "DriveReloaded-macOS.zip"
     });
-    std::fs::write(&file, &bytes.bytes)?;
+    std::fs::write(&file, file_bytes)?;
     tracing::info!(version = release.version, "Update geladen und geprüft");
     Ok(Some(file))
 }
@@ -136,12 +140,17 @@ fn parse_version(raw: &str) -> Option<(u64, u64, u64)> {
     parts.next().is_none().then_some(version)
 }
 
-fn verify(file: &[u8], signature: &str, key: &str) -> bool {
+fn signed_header(version: &str) -> Vec<u8> {
+    format!("{version}\n").into_bytes()
+}
+
+/// `message` ist [`signed_header`] gefolgt von der Datei.
+fn verify(message: &[u8], signature: &str, key: &str) -> bool {
     let (Ok(signature), Ok(key)) = (STANDARD.decode(signature), STANDARD.decode(key)) else {
         return false;
     };
     UnparsedPublicKey::new(&ED25519, key)
-        .verify(file, &signature)
+        .verify(message, &signature)
         .is_ok()
 }
 
@@ -206,12 +215,16 @@ mod tests {
         assert!(!verify(b"setup", "kein base64", &key));
     }
 
-    /// So signiert scripts/release-sync-client.sh (openssl pkeyutl -rawin).
+    /// So signiert scripts/release-sync-client.sh (openssl pkeyutl -rawin)
+    /// die Datei `hallo\n` als Version 0.2.0.
     #[test]
-    fn accepts_signatures_from_the_release_script() {
-        let key = "7vmVVI+dFzCOqqGokWSqCelKyuxnOUDt0sz/Kh41oUw=";
-        let signature = "Q8SWQEqpHUl+XClHFMqtCDi7sH6KmgQ3qzbW4B4ITkIAGjhtRaw62wz/KSaiGARE0IxmNtIfFjaa8PtjjOPMAA==";
-        assert!(verify(b"hallo\n", signature, key));
+    fn accepts_signatures_from_the_release_script_only_for_their_version() {
+        let key = "8mcd2nFe4zgMXDxqv7nKNo0JViUPRnqq2mEfSZh27ds=";
+        let signature = "PNxoL9hx44qzKjKIHDSmnKUTF7mC6x7BZ2rRXNKmy9daqv8ztSCZamYYx0CtN3n7JZ04Pv1J52Gx6/Sgg3DQDg==";
+        let message = |version: &str| [signed_header(version), b"hallo\n".to_vec()].concat();
+        assert!(verify(&message("0.2.0"), signature, key));
+        assert!(!verify(&message("9.9.9"), signature, key));
+        assert!(!verify(b"hallo\n", signature, key));
     }
 
     #[test]
