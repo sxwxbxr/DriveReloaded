@@ -14,7 +14,7 @@ Ist der PC aus, wird der Lauf übersprungen; der nächste holt alles nach. Die S
 - Der Empfänger hört nur auf der Tailscale-Adresse des PCs und arbeitet **append-only**: Der Pi kann Sicherungen anlegen, aber nicht löschen.
 - Aufräumen (7 Tages-, 4 Wochen-, 6 Monatsstände) und `restic check` laufen deshalb auf dem PC.
 - SQLite-Datenbanken werden vorher per `.backup` konsistent kopiert. Sie liegen im Snapshot unter `/var/lib/drivereloaded/backup-db/…`, mit denselben Pfaden wie unter `/mnt/media/drive`.
-- Nicht gesichert werden: laufende Uploads (`uploads/`), `meta/tmp` und die `accounts.db.bak-*` des Deploys.
+- Per `.backup` kopiert werden nur `meta/*.db` oben und je Ablage; Nutzerdateien (auch `.db`) landen unverändert in der Sicherung. Nicht gesichert werden laufende Uploads (`uploads/`), `meta/tmp` und die `accounts.db.bak-*` des Deploys.
 
 **Das restic-Passwort ist der einzige Schlüssel.** Ohne es ist die Sicherung unlesbar. Bewahre es im Passwortmanager auf.
 
