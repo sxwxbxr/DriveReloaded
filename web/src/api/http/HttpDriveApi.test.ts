@@ -93,6 +93,7 @@ describe('HttpDriveApi', () => {
     const photo = { id: 'p', name: 'a b.jpg', path: 'Fotos/a b.jpg', isDir: false, size: 1, modified: 1, rev: 'r7', mime: 'image/jpeg' }
     expect(api.thumbnailUrl(photo, 256)).toBe('/api/files/thumbnail?path=Fotos%2Fa+b.jpg&size=256&rev=r7')
     expect(api.thumbnailUrl({ ...photo, mime: 'image/heic' }, 256)).toBeNull()
+    expect(api.thumbnailUrl({ ...photo, vault: true }, 256)).toBeNull()
     expect(api.thumbnailUrl({ ...photo, mime: 'application/pdf' }, 1024)).toBeNull()
   })
 
