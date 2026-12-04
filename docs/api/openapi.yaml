@@ -74,7 +74,7 @@ paths:
         Bricht der Upload ab, bleibt die bisherige Fassung unverändert.
         Reicht der Platz nicht (Platte abzüglich 1 GB Reserve, oder `quota_bytes` in der eigenen Ablage)
         → 507 `insufficient_storage`, mit Content-Length schon vor dem Hochladen.
-        Über Cloudflare (öffentliche Adresse, später) gelten höchstens 100 MB je Anfrage; dafür kommt tus (/uploads).
+        Über Cloudflare (öffentliche Adresse) gelten höchstens 100 MB je Anfrage; grössere Dateien über /uploads (in Stücken).
       parameters:
         - $ref: "#/components/parameters/Path"
         - $ref: "#/components/parameters/IfMatch"
@@ -104,6 +104,88 @@ paths:
           content:
             application/json: { schema: { $ref: "#/components/schemas/TrashEntry" } }
         "204": { description: Gelöscht in fremder Ablage, nichts zum Wiederherstellen für mich }
+        default: { $ref: "#/components/responses/Error" }
+
+  /uploads:
+    post:
+      x-status: planned
+      summary: Upload in Stücken anlegen (tus 1.0.0, Erweiterungen creation und termination)
+      description: |
+        Für Dateien, die nicht in eine Anfrage passen (über Cloudflare höchstens 100 MB je Anfrage)
+        oder nach einem Abbruch fortgesetzt werden sollen. Protokoll: tus 1.0.0 (https://tus.io/protocols/resumable-upload),
+        also auch mit tus-js-client nutzbar. Ablauf: POST legt an → PATCH je Stück → nach dem letzten
+        Stück setzt der Server die Datei wie PUT /files ein (alte Fassung wird Version).
+        Prüft schon beim Anlegen: Pfad und Elternordner (404), Schreibrecht (403), `if_match`/Neuanlage
+        (409/412), Grösse gegen `max_upload_bytes` (413), Platz und Kontingent (507). Beim Abschluss
+        prüft der Server alles noch einmal, denn in der Zwischenzeit kann sich die Ablage ändern.
+        Ein angelegter Upload gehört dem anlegenden Nutzer; andere bekommen 404.
+        Verfällt 24 h nach dem letzten Stück (`Upload-Expires`), dann 404; angefangene Daten werden gelöscht.
+        Empfohlene Stückgrösse: 50 MB.
+      parameters:
+        - { name: Tus-Resumable, in: header, required: true, schema: { type: string, enum: ["1.0.0"] } }
+        - { name: Upload-Length, in: header, required: true, schema: { type: integer, minimum: 0 } }
+        - name: Upload-Metadata
+          in: header
+          required: true
+          description: |
+            tus-Format: kommagetrennte Paare `schlüssel base64(wert)`. Pflicht: `path` (wie bei PUT /files).
+            Optional: `if_match` (rev, wie bei PUT /files). Andere Schlüssel (z. B. `filename`) ignoriert der Server.
+          schema: { type: string }
+      responses:
+        "201":
+          description: Angelegt
+          headers:
+            Location: { description: "URL des Uploads, z. B. `/api/uploads/<id>`", schema: { type: string } }
+            Tus-Resumable: { schema: { type: string } }
+            Upload-Expires: { description: "RFC 7231-Datum", schema: { type: string } }
+        default: { $ref: "#/components/responses/Error" }
+    options:
+      x-status: planned
+      summary: Fähigkeiten (tus)
+      security: []
+      responses:
+        "204":
+          description: |
+            `Tus-Version: 1.0.0`, `Tus-Extension: creation,termination,expiration`, `Tus-Max-Size` = `max_upload_bytes`.
+  /uploads/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: Tus-Resumable, in: header, required: true, schema: { type: string, enum: ["1.0.0"] } }
+    head:
+      x-status: planned
+      summary: Stand abfragen, um fortzusetzen
+      responses:
+        "200":
+          description: "`Upload-Offset` (so viele Bytes sind sicher auf der Platte), `Upload-Length`, `Upload-Expires`, `Cache-Control: no-store`"
+        "404": { description: Unbekannt, verfallen oder fremd (ohne Körper, wie HEAD) }
+    patch:
+      x-status: planned
+      summary: Nächstes Stück anhängen
+      description: |
+        `Upload-Offset` muss dem Stand auf dem Server entsprechen, sonst 409 `conflict` (dann mit HEAD
+        neu aufsetzen). Mehr als bis `Upload-Length` → 400 `invalid_input`.
+        Das Stück ist erst nach der Antwort sicher; bricht es ab, zählt nur, was HEAD danach meldet.
+        Letztes Stück: der Server setzt die Datei ein und antwortet 200 mit dem neuen `Entry`
+        (tus-Clients werten jede 2xx-Antwort als Erfolg). Scheitert das Einsetzen (409/412, 403, 507),
+        bleibt der Upload bestehen, bis er verfällt oder per DELETE verworfen wird.
+      requestBody:
+        required: true
+        content:
+          application/offset+octet-stream: { schema: { type: string, format: binary } }
+      parameters:
+        - { name: Upload-Offset, in: header, required: true, schema: { type: integer, minimum: 0 } }
+      responses:
+        "204": { description: "Angehängt; `Upload-Offset` = neuer Stand, `Upload-Expires`" }
+        "200":
+          description: Letztes Stück, Datei eingesetzt
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Entry" } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      x-status: planned
+      summary: Upload verwerfen (tus termination)
+      responses:
+        "204": { description: Verworfen }
         default: { $ref: "#/components/responses/Error" }
 
   /files/content:
