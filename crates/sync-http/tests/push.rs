@@ -19,6 +19,7 @@ async fn events(headers: HeaderMap, upgrade: WebSocketUpgrade) -> Response {
         for text in [
             r#"{"type":"hello","cursor":3}"#,
             r#"{"type":"neu","x":1}"#,
+            r#"{"type":"vault","id":"v1","directory_rev":"7"}"#,
             r#"{"type":"changed","cursor":5}"#,
         ] {
             socket.send(Message::Text(text.into())).await.unwrap();
@@ -60,16 +61,25 @@ fn start_server(route: &str) -> String {
 }
 
 #[test]
-fn reports_hello_and_changes_and_ignores_unknown_events() {
+fn reports_hello_changes_and_vaults_and_ignores_unknown_events() {
     let remote = HttpRemote::new(&start_server("events"), "geheim").unwrap();
     let mut seen = Vec::new();
 
     remote.listen_for_changes(|push| {
+        let more = push != Push::Changed(5);
         seen.push(push);
-        push != Push::Changed(5)
+        more
     });
 
-    assert_eq!(seen, [Push::Connected, Push::Changed(3), Push::Changed(5)]);
+    assert_eq!(
+        seen,
+        [
+            Push::Connected,
+            Push::Changed(3),
+            Push::Vault("v1".into()),
+            Push::Changed(5)
+        ]
+    );
     assert!(
         AUTHORIZATIONS
             .lock()
@@ -98,7 +108,7 @@ fn overload_waits_at_least_a_minute() {
     let mut disconnected_at = None;
 
     remote.listen_for_changes(|push| {
-        seen.push(push);
+        seen.push(push.clone());
         match push {
             Push::Disconnected => disconnected_at = Some(Instant::now()),
             // Das erste Idle kommt nach einem Takt der Wartezeit; ein zweites

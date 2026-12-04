@@ -211,14 +211,19 @@ impl App {
         self.paused = false;
         self.items.pause.set_text("Pause");
         let Some(config) = &self.config else { return };
-        let proxy = self.proxy.clone();
-        let agent = start_agent(&self.dir, config, move |status| {
-            let _ = proxy.send_event(UserEvent::Status(Box::new(status)));
-        });
         // Ein Fehler beim Tresor hält den normalen Abgleich nicht auf.
         let proxy = self.proxy.clone();
         let vault = start_vault(&self.dir, config, move |status| {
             let _ = proxy.send_event(UserEvent::VaultStatus(Box::new(status)));
+        });
+        // Der Push des normalen Abgleichs weckt auch den Tresor.
+        let vault_push = match (&vault, &config.vault) {
+            (Ok(Some(agent)), Some(vault)) => Some((vault.id.clone(), agent.push_notifier())),
+            _ => None,
+        };
+        let proxy = self.proxy.clone();
+        let agent = start_agent(&self.dir, config, vault_push, move |status| {
+            let _ = proxy.send_event(UserEvent::Status(Box::new(status)));
         });
         match agent {
             Ok(agent) => self.agent = Some(agent),
