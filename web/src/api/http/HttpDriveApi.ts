@@ -11,12 +11,15 @@ type WireContentHit = components['schemas']['ContentHit']
 type WireSharedEntry = components['schemas']['SharedEntry']
 /** Bibliothek und Tresor haben dieselbe Form: ein benannter Bereich mit eigenem Pfad. */
 type WireArea = Pick<components['schemas']['Library'], 'id' | 'name' | 'path'>
+type WirePhoto = components['schemas']['Photo']
 type WireMe = components['schemas']['Me']
 type WireShare = components['schemas']['Share']
 type WireActivity = components['schemas']['Activity']
 type WireVersion = components['schemas']['Version']
 
 /** Typen, für die der Server Vorschaubilder erzeugt; bei anderen spart das den 404. */
+/** Höchstwert des Servers für `limit` bei /photos. */
+const PHOTO_PAGE_SIZE = 1000
 const THUMBNAIL_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp'])
 
 /** Spricht mit dem Rust-Server nach `docs/api/openapi.yaml`. */
@@ -32,6 +35,16 @@ export class HttpDriveApi implements DriveApi {
 
   async search(query: string) {
     return withPathOnly(await requestJson<WireEntry[]>('GET', apiUrl('/search', { q: query })))
+  }
+
+  async listPhotos() {
+    const photos: DriveEntry[] = []
+    // shortcut: lädt alle Seiten vor dem Anzeigen, bei vielen tausend Fotos spürbar; nachladen beim Scrollen, wenn es stört
+    for (let offset = 0; ; offset += PHOTO_PAGE_SIZE) {
+      const page = await requestJson<WirePhoto[]>('GET', apiUrl('/photos', { offset, limit: PHOTO_PAGE_SIZE }))
+      photos.push(...page.filter((p) => p.entry.path !== undefined).map((p) => ({ ...toEntry(p.entry), takenOn: p.taken_on })))
+      if (page.length < PHOTO_PAGE_SIZE) return photos
+    }
   }
 
   async searchContent(query: string) {

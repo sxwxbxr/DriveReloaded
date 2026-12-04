@@ -66,6 +66,16 @@ export class MockDriveApi implements DriveApi {
     })
   }
 
+  listPhotos() {
+    return this.respond(() =>
+      [...this.entries.values()]
+        // Wie der Server: nur die eigene Ablage, ohne Bibliotheken (@) und Geteiltes (~).
+        .filter((e) => e.mime?.startsWith('image/') && !/^[@~]/.test(e.path))
+        .map((e) => ({ ...e, takenOn: new Date(e.modified * 1000).toISOString().slice(0, 10) }))
+        .sort((a, b) => b.takenOn.localeCompare(a.takenOn)),
+    )
+  }
+
   /** Der Mock-Inhalt jeder Datei ist `Mock-Inhalt von <Pfad>`, siehe `contentUrl`. */
   searchContent(query: string) {
     return this.respond(() => {

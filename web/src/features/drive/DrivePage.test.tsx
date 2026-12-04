@@ -192,6 +192,19 @@ describe('Nutzerseite', () => {
     expect(await screen.findByRole('button', { name: 'Quittung Velo.pdf' })).toBeInTheDocument()
   })
 
+  it('groups photos by the month they were taken, newest first', async () => {
+    const photo = (name: string, takenOn: string) => ({ id: name, name, path: `Fotos/${name}`, isDir: false, size: 1, modified: 0, mime: 'image/jpeg', takenOn })
+    const listed = vi
+      .spyOn(MockDriveApi.prototype, 'listPhotos')
+      .mockResolvedValue([photo('Strand.jpg', '2026-08-14'), photo('Berg.jpg', '2026-08-02'), photo('Schnee.jpg', '2025-12-24')])
+    renderApp('/fotos')
+    const august = await screen.findByRole('region', { name: 'August 2026' })
+    expect(within(august).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Strand.jpg', 'Berg.jpg'])
+    expect(within(screen.getByRole('region', { name: 'Dezember 2025' })).getByText('Schnee.jpg')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Liste' })).toBeNull()
+    listed.mockRestore()
+  })
+
   it('finds files by their content and shows where the word occurs', async () => {
     renderApp()
     await userEvent.type(await screen.findByRole('searchbox', { name: 'In Drive suchen' }), 'belege')

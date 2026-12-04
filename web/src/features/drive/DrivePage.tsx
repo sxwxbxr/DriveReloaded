@@ -18,6 +18,7 @@ import { isTouchScreen } from './entryEvents'
 import { entryMenu, type EntryCommands } from './entryMenu'
 import { FileGrid } from './FileGrid'
 import { FileList } from './FileList'
+import { PhotoTimeline } from './PhotoTimeline'
 import { SEARCH_PARAM } from './Header'
 import { LAYOUTS, type Layout } from './layout'
 import { LayoutToggle } from './LayoutToggle'
@@ -188,7 +189,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
     <>
       <div className={styles.toolbar}>
         <PageHeading title={section.title} folder={folder} />
-        <LayoutToggle value={layout} onChange={changeLayout} />
+        {section.id !== 'photos' && <LayoutToggle value={layout} onChange={changeLayout} />}
       </div>
 
       {loaded.status === 'loading' && <div className={styles.status} aria-busy="true" />}
@@ -202,7 +203,9 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
       )}
       {showSelectionBar && <SelectionBar count={chosen.length} items={selectionMenu(chosen)} onClear={() => setSelection(EMPTY_SELECTION)} />}
       {entries.length > 0 &&
-        (layout === 'list' ? (
+        (section.id === 'photos' ? (
+          <PhotoTimeline photos={entries} selectedIds={selection.ids} hasActions={hasActions} {...handlers} />
+        ) : layout === 'list' ? (
           <FileList entries={entries} selectedIds={selection.ids} hasActions={hasActions} {...handlers} />
         ) : (
           <FileGrid entries={entries} selectedIds={selection.ids} hasActions={hasActions} {...handlers} />
