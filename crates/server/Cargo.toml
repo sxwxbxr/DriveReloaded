@@ -17,6 +17,8 @@ webauthn-rs = { version = "0.6.2", features = ["conditional-ui"] }
 base64 = "0.23"
 tokio-util = { version = "0.7.20", features = ["io", "io-util"] }
 futures-util = "0.3.34"
+blake3 = "1.8.9"
+httpdate = "1.0.3"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

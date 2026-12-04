@@ -118,7 +118,7 @@ pub fn random_secret() -> io::Result<String> {
 }
 
 /// Öffentliche Kennung (in Listen, URLs zum Löschen), getrennt vom Geheimnis.
-fn random_id() -> io::Result<String> {
+pub fn random_id() -> io::Result<String> {
     Ok(random_secret()?[..16].to_owned())
 }
 

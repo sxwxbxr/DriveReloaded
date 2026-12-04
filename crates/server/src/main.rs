@@ -6,6 +6,7 @@ mod passkey;
 mod sharing;
 mod stats;
 mod sysinfo;
+mod uploads;
 
 use std::collections::HashMap;
 use std::io;
@@ -51,6 +52,8 @@ struct AppState {
     started: Instant,
     /// Grösste Datei für PUT /files in Bytes (`DR_MAX_UPLOAD`); steht in GET /me, damit Clients vorab warnen.
     max_upload: u64,
+    /// Laufende Prüfsummen der Uploads in Stücken
+    uploads: uploads::Hashers,
 }
 
 /// 50 GB: deckt Videos ab, der Upload geht gestreamt auf die Platte, nie in den Speicher.
@@ -83,6 +86,7 @@ impl AppState {
             sizes: Default::default(),
             started: Instant::now(),
             max_upload: DEFAULT_MAX_UPLOAD,
+            uploads: Default::default(),
         })
     }
 
@@ -235,11 +239,13 @@ fn router(state: Arc<AppState>) -> Router {
         .merge(admin::routes())
         .merge(oauth::protected_routes())
         .merge(sharing::routes())
+        .merge(uploads::routes())
         // Alles oberhalb braucht eine Anmeldung, alles darunter nicht.
         // Innen zählt `stats` (sieht schon die Anmeldung), aussen prüft `auth::require`.
         .route_layer(middleware::from_fn_with_state(state.clone(), stats::record))
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::require))
         .route("/api/health", get(health))
+        .route("/api/uploads", axum::routing::options(uploads::options))
         .merge(passkey::routes())
         .merge(oauth::routes())
         // Gilt nur für JSON; PUT /files liest den Körper selbst als Strom und prüft `max_upload`.
@@ -297,17 +303,7 @@ async fn put_file(
     let body = SyncIoBridge::new(StreamReader::new(stream));
     let e = tokio::task::spawn_blocking(move || {
         // Platz vor dem ersten Byte prüfen: eine volle Platte gibt 507 statt eines halben Uploads
-        let disk = sysinfo::disk_avail(&t.store.files).map(|a| a.saturating_sub(DISK_RESERVE));
-        // shortcut: Kontingent nur in der eigenen Ablage und ohne Versionen/Papierkorb; Geteiltes zählt beim Besitzer nicht
-        let quota = match auth.user.quota_bytes {
-            Some(q) if t.is_own() => Some(
-                u64::try_from(q)
-                    .unwrap_or(0)
-                    .saturating_sub(admin::dir_size(&t.store.files)),
-            ),
-            _ => None,
-        };
-        let room = disk.into_iter().chain(quota).min();
+        let room = room(&auth, &t);
         if let (Some(n), Some(room)) = (announced, room)
             && n > room
         {
@@ -333,6 +329,26 @@ async fn put_file(
     .await
     .map_err(io::Error::other)??;
     Ok(Json(e))
+}
+
+/// Freier Platz für ein Schreiben nach `t`: Platte abzüglich Reserve, in der eigenen Ablage auch das Kontingent.
+/// Blockiert (df, Ordner zählen), also nur in `spawn_blocking`.
+fn room(auth: &Auth, t: &drive::Target) -> Option<u64> {
+    let disk = sysinfo::disk_avail(&t.store.files).map(|a| a.saturating_sub(DISK_RESERVE));
+    disk.into_iter().chain(quota_left(auth, t)).min()
+}
+
+/// Rest des Kontingents, `None` ohne Kontingent.
+fn quota_left(auth: &Auth, t: &drive::Target) -> Option<u64> {
+    // shortcut: Kontingent nur in der eigenen Ablage und ohne Versionen/Papierkorb; Geteiltes zählt beim Besitzer nicht
+    match auth.user.quota_bytes {
+        Some(q) if t.is_own() => Some(
+            u64::try_from(q)
+                .unwrap_or(0)
+                .saturating_sub(admin::dir_size(&t.store.files)),
+        ),
+        _ => None,
+    }
 }
 
 fn no_room(room: u64) -> io::Error {
