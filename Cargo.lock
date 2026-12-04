@@ -1380,6 +1380,8 @@ dependencies = [
  "bip39",
  "getrandom 0.4.3",
  "hkdf",
+ "serde",
+ "serde_json",
  "sha2 0.11.3",
  "unicode-normalization",
  "zeroize",
