@@ -15,13 +15,15 @@ restic cat config >/dev/null 2>&1 || restic init
 
 # SQLite nie als laufende Datei kopieren: konsistente Kopien per .backup, Pfade wie unter $DATA
 rm -rf "$STAGE"; mkdir -p "$STAGE"; chmod 0700 "$STAGE"
-find "$DATA" -name '*.db' -not -path "$DATA/uploads/*" | while read -r db; do
+# Nur die Datenbanken des Dienstes (meta/ oben und je Ablage), nie Nutzerdateien wie Thumbs.db
+find "$DATA" -maxdepth 4 -type f \( -path "$DATA/meta/*.db" -o -path "$DATA/*/*/meta/*.db" \) | while read -r db; do
   out="$STAGE/${db#"$DATA"/}"; mkdir -p "$(dirname "$out")"
   sqlite3 "$db" ".backup '$out'"
 done
 
 restic backup --host pi-drive --tag drivereloaded \
-  --exclude "$DATA/**/*.db" --exclude "$DATA/**/*.db-wal" --exclude "$DATA/**/*.db-shm" \
-  --exclude "$DATA/**/*.bak-*" --exclude "$DATA/uploads" --exclude "$DATA/**/meta/tmp" \
+  --exclude "$DATA/meta/*.db" --exclude "$DATA/meta/*.db-wal" --exclude "$DATA/meta/*.db-shm" \
+  --exclude "$DATA/meta/*.bak-*" --exclude "$DATA/*/*/meta/*.db" --exclude "$DATA/*/*/meta/*.db-wal" \
+  --exclude "$DATA/*/*/meta/*.db-shm" --exclude "$DATA/*/*/meta/tmp" --exclude "$DATA/uploads" \
   "$DATA" "$STAGE"
 rm -rf "$STAGE"
