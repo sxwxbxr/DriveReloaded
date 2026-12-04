@@ -2,7 +2,8 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderApp } from '../../test/renderApp'
-import { lockVault } from '../../vault/session'
+import { lockVault, setUnlockedVault } from '../../vault/session'
+import { loadVaultCrypto } from '../../vault/crypto'
 import { pickWords } from '../../vault/pickWords'
 
 // jsdom lädt das WASM nicht per fetch; hier kommt es direkt von der Platte.
@@ -28,6 +29,8 @@ describe('VaultPage', () => {
     const list = await screen.findByRole('list', { name: 'Wiederherstellungsschlüssel' })
     const words = within(list).getAllByRole('listitem').map((li) => li.textContent)
     expect(words).toHaveLength(24)
+    await user.click(screen.getByRole('button', { name: 'Aufgeschrieben, weiter' }))
+    expect(screen.queryByRole('list', { name: 'Wiederherstellungsschlüssel' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Tresor anlegen' })).toBeDisabled()
     const checks = screen.getAllByLabelText(/^Wort \d+$/)
     expect(checks).toHaveLength(3)
@@ -75,5 +78,34 @@ describe('pickWords', () => {
       expect(picked).toEqual([...picked].sort((a, b) => a - b))
       expect(picked.every((n) => n >= 0 && n < 24)).toBe(true)
     }
+  })
+})
+
+describe('VaultBrowser', () => {
+  it('uploads into folders, hides names from the server and deletes', async () => {
+    const user = userEvent.setup()
+    const { vault } = renderApp('/ablage')
+    const crypto = await loadVaultCrypto()
+    const key = crypto.VaultKey.generate()
+    const created = await vault.createVault('Tresor', [{ kind: 'recovery', data: crypto.wrapRecovery(key).data }])
+    setUnlockedVault(created.id, key)
+    await user.click(await screen.findByRole('link', { name: 'Tresor' }))
+    expect(screen.queryByRole('button', { name: 'Neu' })).not.toBeInTheDocument()
+
+    await user.click(await screen.findByRole('button', { name: 'Neuer Ordner' }))
+    await user.clear(screen.getByLabelText('Name'))
+    await user.type(screen.getByLabelText('Name'), 'Steuern{Enter}')
+    await user.dblClick(await screen.findByText('Steuern'))
+    await user.upload(screen.getByTestId('vault-upload'), new File(['geheim'], 'Lohnausweis.pdf'))
+    expect(await screen.findByText('Lohnausweis.pdf')).toBeInTheDocument()
+
+    const sealed = await vault.getDirectory(created.id)
+    expect(new TextDecoder().decode(sealed!.data)).not.toContain('Lohnausweis')
+
+    await user.click(screen.getByRole('button', { name: 'Tresor' }))
+    await user.pointer({ keys: '[MouseRight]', target: screen.getByText('Steuern') })
+    await user.click(await screen.findByRole('menuitem', { name: 'Löschen' }))
+    await waitFor(() => expect(screen.queryByText('Steuern')).not.toBeInTheDocument())
+    expect((await vault.listTrash(created.id))).toHaveLength(1)
   })
 })

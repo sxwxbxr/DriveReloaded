@@ -196,3 +196,34 @@ pub fn header_len() -> usize {
 pub fn tag_len() -> usize {
     vc::TAG_LEN
 }
+
+/// Entschlüsselt das Verzeichnis (`GET …/directory`) und gibt es als JSON zurück, mit allen
+/// unbekannten Feldern. Pfade sind dann schon geprüft (`Directory::validate`).
+#[wasm_bindgen(js_name = openDirectory)]
+pub fn open_directory(vault: &VaultKey, sealed: &[u8]) -> Result<String, JsError> {
+    let directory = vc::Directory::open(&vault.0, sealed).map_err(js)?;
+    serde_json::to_string(&directory).map_err(|_| js(vc::Error::InvalidInput))
+}
+
+/// Prüft und verschlüsselt das Verzeichnis für `PUT …/directory`.
+#[wasm_bindgen(js_name = sealDirectory)]
+pub fn seal_directory(vault: &VaultKey, json: &str) -> Result<Vec<u8>, JsError> {
+    let directory: vc::Directory =
+        serde_json::from_str(json).map_err(|_| js(vc::Error::InvalidInput))?;
+    directory.seal(&vault.0).map_err(js)
+}
+
+/// Wert für `header` eines Verzeichniseintrags aus dem Anfang des verschlüsselten Blobs.
+#[wasm_bindgen(js_name = headerDigest)]
+pub fn header_digest(sealed: &[u8]) -> Result<String, JsError> {
+    if sealed.len() < vc::HEADER_LEN {
+        return Err(js(vc::Error::InvalidInput));
+    }
+    Ok(vc::header_digest(sealed))
+}
+
+/// BLAKE3 des Klartexts als Hex, für `blake3` im Verzeichnis.
+#[wasm_bindgen(js_name = blake3Hex)]
+pub fn blake3_hex(plain: &[u8]) -> String {
+    blake3::hash(plain).to_hex().to_string()
+}

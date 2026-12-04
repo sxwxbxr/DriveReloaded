@@ -33,6 +33,7 @@ export function CreateVaultCard({ onCreated }: { onCreated: (vault: Vault) => vo
   const [passphrase, setPassphrase] = useState('')
   const [repeat, setRepeat] = useState('')
   const [draft, setDraft] = useState<Draft>()
+  const [checking, setChecking] = useState(false)
   const [answers, setAnswers] = useState<string[]>(Array(CHECKED_WORDS).fill(''))
   const adopted = useRef(false)
 
@@ -87,30 +88,44 @@ export function CreateVaultCard({ onCreated }: { onCreated: (vault: Vault) => vo
       <Card title="Wiederherstellungsschlüssel" wide>
         <div className={styles.form}>
           <p>Ohne Passphrase öffnen nur diese 24 Wörter den Tresor. Niemand sonst kann ihn wiederherstellen.</p>
-          <ol className={styles.words} aria-label="Wiederherstellungsschlüssel">
-            {words.map((word, i) => (
-              <li key={i}>{word}</li>
-            ))}
-          </ol>
-          <p>Zur Kontrolle aus deinen Notizen:</p>
-          <div className={styles.row}>
-            {draft.check.map((n, i) => (
-              <input
-                key={n}
-                aria-label={`Wort ${n + 1}`}
-                placeholder={`Wort ${n + 1}`}
-                autoComplete="off"
-                spellCheck={false}
-                className={formStyles.input}
-                value={answers[i]}
-                onChange={(e) => setAnswers(answers.map((a, j) => (j === i ? e.target.value : a)))}
-              />
-            ))}
-          </div>
+          {!checking ? (
+            <ol className={styles.words} aria-label="Wiederherstellungsschlüssel">
+              {words.map((word, i) => (
+                <li key={i}>{word}</li>
+              ))}
+            </ol>
+          ) : (
+            <>
+              <p>Zur Kontrolle aus deinen Notizen:</p>
+              <div className={styles.row}>
+                {draft.check.map((n, i) => (
+                  <input
+                    key={n}
+                    aria-label={`Wort ${n + 1}`}
+                    placeholder={`Wort ${n + 1}`}
+                    autoComplete="off"
+                    spellCheck={false}
+                    className={formStyles.input}
+                    value={answers[i]}
+                    onChange={(e) => setAnswers(answers.map((a, j) => (j === i ? e.target.value : a)))}
+                  />
+                ))}
+              </div>
+            </>
+          )}
           {error && <p role="alert" className={formStyles.error}>{error}</p>}
-          <Button variant="primary" onClick={create} disabled={!confirmed || busy}>
-            Tresor anlegen
-          </Button>
+          {checking ? (
+            <div className={styles.row}>
+              <Button onClick={() => setChecking(false)}>Zurück</Button>
+              <Button variant="primary" onClick={create} disabled={!confirmed || busy}>
+                Tresor anlegen
+              </Button>
+            </div>
+          ) : (
+            <Button variant="primary" onClick={() => setChecking(true)}>
+              Aufgeschrieben, weiter
+            </Button>
+          )}
         </div>
       </Card>
     )
