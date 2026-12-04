@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderApp } from '../../test/renderApp'
 import { lockVault } from '../../vault/session'
+import { pickWords } from '../../vault/pickWords'
 
 // jsdom lädt das WASM nicht per fetch; hier kommt es direkt von der Platte.
 vi.mock('../../vault/crypto', async (importOriginal) => {
@@ -28,7 +29,14 @@ describe('VaultPage', () => {
     const words = within(list).getAllByRole('listitem').map((li) => li.textContent)
     expect(words).toHaveLength(24)
     expect(screen.getByRole('button', { name: 'Tresor anlegen' })).toBeDisabled()
-    await user.click(screen.getByLabelText('Ich habe die Wörter sicher aufgeschrieben'))
+    const checks = screen.getAllByLabelText(/^Wort \d+$/)
+    expect(checks).toHaveLength(3)
+    for (const input of checks) {
+      const n = Number(input.getAttribute('aria-label')!.split(' ')[1])
+      await user.type(input, 'falsch')
+      await user.clear(input)
+      await user.type(input, ` ${words[n - 1]!.toUpperCase()}`)
+    }
     await user.click(screen.getByRole('button', { name: 'Tresor anlegen' }))
 
     await user.click(await screen.findByRole('button', { name: 'Sperren' }))
@@ -56,5 +64,16 @@ describe('VaultPage', () => {
     await user.type(screen.getByLabelText('Passphrase'), ' aber länger')
     expect(screen.getByText('Stimmt nicht überein')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: 'Weiter' })).toBeDisabled())
+  })
+})
+
+describe('pickWords', () => {
+  it('picks distinct sorted numbers in range', () => {
+    for (let i = 0; i < 50; i++) {
+      const picked = pickWords(24, 3)
+      expect(new Set(picked).size).toBe(3)
+      expect(picked).toEqual([...picked].sort((a, b) => a - b))
+      expect(picked.every((n) => n >= 0 && n < 24)).toBe(true)
+    }
   })
 })

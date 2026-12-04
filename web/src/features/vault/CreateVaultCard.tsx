@@ -1,10 +1,11 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { Vault } from '../../api/VaultApi'
 import { useVaultApi } from '../../app/VaultApiContext'
 import { Button } from '../../shared/ui/Button'
 import { Card } from '../../shared/ui/Card'
 import formStyles from '../../shared/ui/NameDialog.module.css'
 import { loadVaultCrypto } from '../../vault/crypto'
+import { pickWords } from '../../vault/pickWords'
 import { setUnlockedVault } from '../../vault/session'
 import type { RecoveryWrapping, VaultKey } from '../../vault/wasm/vault.js'
 import styles from './VaultPage.module.css'
@@ -12,11 +13,15 @@ import { vaultErrorMessage } from './vaultErrors'
 
 /** Kurze Passphrasen schützen schlecht, Argon2 hin oder her. */
 const MIN_PASSPHRASE = 10
+/** So viele Wörter fragt die Bestätigung ab; nie notierte Wörter sind bei E2EE der häufigste Datenverlust. */
+const CHECKED_WORDS = 3
 
 interface Draft {
   key: VaultKey
   passphrase: Uint8Array
   recovery: RecoveryWrapping
+  /** Nummern (ab 0) der Wörter, die der Nutzer zur Bestätigung eintippt. */
+  check: number[]
 }
 
 /**
@@ -28,7 +33,13 @@ export function CreateVaultCard({ onCreated }: { onCreated: (vault: Vault) => vo
   const [passphrase, setPassphrase] = useState('')
   const [repeat, setRepeat] = useState('')
   const [draft, setDraft] = useState<Draft>()
-  const [noted, setNoted] = useState(false)
+  const [answers, setAnswers] = useState<string[]>(Array(CHECKED_WORDS).fill(''))
+  const adopted = useRef(false)
+
+  // Ein Entwurf, der nie angelegt wird (Seite verlassen), gibt seinen Schlüssel frei.
+  useEffect(() => () => {
+    if (draft && !adopted.current) draft.key.free()
+  }, [draft])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
 
@@ -43,7 +54,7 @@ export function CreateVaultCard({ onCreated }: { onCreated: (vault: Vault) => vo
     try {
       const crypto = await loadVaultCrypto()
       const key = crypto.VaultKey.generate()
-      setDraft({ key, passphrase: crypto.wrapPassphrase(key, passphrase), recovery: crypto.wrapRecovery(key) })
+      setDraft({ key, passphrase: crypto.wrapPassphrase(key, passphrase), recovery: crypto.wrapRecovery(key), check: pickWords(24, CHECKED_WORDS) })
     } catch (e) {
       setError(vaultErrorMessage(e, 'Tresor nicht angelegt'))
     } finally {
@@ -60,6 +71,7 @@ export function CreateVaultCard({ onCreated }: { onCreated: (vault: Vault) => vo
         { kind: 'passphrase', data: draft.passphrase },
         { kind: 'recovery', data: draft.recovery.data },
       ])
+      adopted.current = true
       setUnlockedVault(vault.id, draft.key)
       onCreated(vault)
     } catch (e) {
@@ -69,21 +81,34 @@ export function CreateVaultCard({ onCreated }: { onCreated: (vault: Vault) => vo
   }
 
   if (draft) {
+    const words = draft.recovery.words.split(' ')
+    const confirmed = draft.check.every((n, i) => answers[i]?.trim().toLowerCase() === words[n])
     return (
       <Card title="Wiederherstellungsschlüssel" wide>
         <div className={styles.form}>
           <p>Ohne Passphrase öffnen nur diese 24 Wörter den Tresor. Niemand sonst kann ihn wiederherstellen.</p>
           <ol className={styles.words} aria-label="Wiederherstellungsschlüssel">
-            {draft.recovery.words.split(' ').map((word, i) => (
+            {words.map((word, i) => (
               <li key={i}>{word}</li>
             ))}
           </ol>
-          <label className={styles.row}>
-            <input type="checkbox" checked={noted} onChange={(e) => setNoted(e.target.checked)} />
-            Ich habe die Wörter sicher aufgeschrieben
-          </label>
+          <p>Zur Kontrolle aus deinen Notizen:</p>
+          <div className={styles.row}>
+            {draft.check.map((n, i) => (
+              <input
+                key={n}
+                aria-label={`Wort ${n + 1}`}
+                placeholder={`Wort ${n + 1}`}
+                autoComplete="off"
+                spellCheck={false}
+                className={formStyles.input}
+                value={answers[i]}
+                onChange={(e) => setAnswers(answers.map((a, j) => (j === i ? e.target.value : a)))}
+              />
+            ))}
+          </div>
           {error && <p role="alert" className={formStyles.error}>{error}</p>}
-          <Button variant="primary" onClick={create} disabled={!noted || busy}>
+          <Button variant="primary" onClick={create} disabled={!confirmed || busy}>
             Tresor anlegen
           </Button>
         </div>
@@ -123,3 +148,4 @@ export function CreateVaultCard({ onCreated }: { onCreated: (vault: Vault) => vo
     </Card>
   )
 }
+
