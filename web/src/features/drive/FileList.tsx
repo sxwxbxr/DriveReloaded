@@ -47,6 +47,7 @@ export function FileList({ entries, selectedIds, hasActions, ...handlers }: File
                   <EntryIcon entry={entry} />
                   <span className={styles.label}>{entry.name}</span>
                 </button>
+                {entry.snippet && <Snippet text={entry.snippet} />}
               </td>
               <td className={styles.meta}>{entry.modified ? formatModified(entry.modified) : '–'}</td>
               <td className={styles.meta}>{entry.isDir ? '–' : formatBytes(entry.size)}</td>
@@ -64,5 +65,14 @@ export function FileList({ entries, selectedIds, hasActions, ...handlers }: File
         </tbody>
       </table>
     </div>
+  )
+}
+
+/** Der Server markiert Treffer mit « »; ausserhalb des Namens, damit er der Name des Knopfs bleibt. */
+function Snippet({ text }: { text: string }) {
+  return (
+    <p className={styles.snippet}>
+      {text.split(/«([^»]*)»/).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part))}
+    </p>
   )
 }

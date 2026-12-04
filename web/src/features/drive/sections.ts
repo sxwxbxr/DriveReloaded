@@ -55,7 +55,12 @@ export const SECTIONS: readonly Section[] = [
 /** Suchergebnisse: kein Menüpunkt, erscheint, sobald etwas im Suchfeld steht. */
 export const SEARCH_SECTION: Section = {
   id: 'search', title: 'Suchergebnisse', icon: 'search', route: ROUTES.drive,
-  load: (api, query) => api.search(query),
+  load: async (api, query) => {
+    const [byName, byContent] = await Promise.all([api.search(query), api.searchContent(query)])
+    const snippets = new Map(byContent.map((e) => [e.path, e.snippet]))
+    const named = new Set(byName.map((e) => e.path))
+    return [...byName.map((e) => ({ ...e, snippet: snippets.get(e.path) })), ...byContent.filter((e) => !named.has(e.path))]
+  },
   capabilities: { browse: true, edit: true, restore: false },
 }
 
