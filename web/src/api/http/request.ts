@@ -41,3 +41,14 @@ export async function requestJson<T>(method: string, url: string, body?: unknown
   const text = await response.text()
   return (text === '' ? undefined : JSON.parse(text)) as T
 }
+
+/** Fehler aus einer XMLHttpRequest-Antwort; kein JSON (etwa eine Proxy-Fehlerseite) bleibt `internal`. */
+export function parseXhrError(xhr: XMLHttpRequest): ApiError {
+  let body: unknown = null
+  try {
+    body = JSON.parse(xhr.responseText)
+  } catch {
+    // bleibt null
+  }
+  return errorFromStatus(xhr.status, body, xhr.statusText)
+}
