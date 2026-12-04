@@ -1,5 +1,5 @@
 import type { VaultApi } from '../api/VaultApi'
-import { isApiError, type DriveEntry } from '../api/types'
+import { ApiError, isApiError, type DriveEntry } from '../api/types'
 import { joinPath, parentOf } from '../shared/lib/paths'
 import type { VaultCrypto } from './crypto'
 import type { VaultKey } from './wasm/vault.js'
@@ -111,6 +111,21 @@ export class VaultFiles {
     })
     await this.trashBlobs(removed.map((f) => f.blob))
     return directory
+  }
+
+  /**
+   * Holt einen früheren Verzeichnisstand zurück; das ergibt einen neuen Stand, rückgängig geht
+   * also wieder über die Stände. Blobs, die seither gelöscht wurden, kommen aus dem Papierkorb.
+   */
+  async restoreVersion(rev: string): Promise<VaultDirectory> {
+    const old = await this.api.getDirectory(this.vaultId, rev)
+    if (!old) throw new ApiError('not_found', 'Stand fehlt')
+    const directory = JSON.parse(this.crypto.openDirectory(this.key, old.data)) as VaultDirectory
+    const trashed = new Set((await this.api.listTrash(this.vaultId)).map((b) => b.id))
+    for (const file of directory.files) {
+      if (trashed.has(file.blob)) await this.api.restoreBlob(this.vaultId, file.blob)
+    }
+    return this.update(() => directory)
   }
 
   private async trashBlobs(blobs: string[]) {

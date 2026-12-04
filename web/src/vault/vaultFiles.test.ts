@@ -68,6 +68,19 @@ describe('VaultFiles', () => {
     expect(directory.folders).toEqual(['Alt', 'Vom Sync-Client', 'Vom Browser'])
   })
 
+  it('restores an earlier state together with its trashed blobs', async () => {
+    const { api, vault, files } = await setup()
+    await files.upload('', text('a.txt', 'eins'))
+    const [before] = await api.listDirectoryVersions(vault.id)
+    await files.remove(['a.txt'])
+
+    const restored = await files.restoreVersion(before!.id)
+    expect(restored.files.map((f) => f.path)).toEqual(['a.txt'])
+    expect(new TextDecoder().decode(await files.download(restored.files[0]!))).toBe('eins')
+    expect(await api.listTrash(vault.id)).toEqual([])
+    expect((await files.load()).directory.files.map((f) => f.path)).toEqual(['a.txt'])
+  })
+
   it('makes blob ids that fit the contract', () => {
     expect(newBlobId()).toMatch(/^[A-Za-z0-9_-]{16,64}$/)
     expect(newBlobId()).not.toBe(newBlobId())

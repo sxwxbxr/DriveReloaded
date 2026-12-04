@@ -14,6 +14,7 @@ import type { UnlockedVault } from '../../vault/session'
 import { childrenOf, VaultFiles, VaultMismatchError, type VaultDirectory } from '../../vault/vaultFiles'
 import styles from './VaultPage.module.css'
 import { vaultErrorMessage } from './vaultErrors'
+import { VaultVersionsDialog } from './VaultVersionsDialog'
 
 /** Dateien im entsperrten Tresor: Ordner, Hochladen (auch per Ablegen), Herunterladen, Löschen. */
 export function VaultBrowser({ unlocked, crypto }: { unlocked: UnlockedVault; crypto: VaultCrypto }) {
@@ -24,6 +25,7 @@ export function VaultBrowser({ unlocked, crypto }: { unlocked: UnlockedVault; cr
   const [selected, setSelected] = useState<ReadonlySet<EntryId>>(new Set())
   const [menu, setMenu] = useState<{ entry: DriveEntry; at: Point } | null>(null)
   const [naming, setNaming] = useState(false)
+  const [versions, setVersions] = useState(false)
   const [busy, setBusy] = useState<string>()
   const [error, setError] = useState<string>()
   const input = useRef<HTMLInputElement>(null)
@@ -108,6 +110,9 @@ export function VaultBrowser({ unlocked, crypto }: { unlocked: UnlockedVault; cr
           ))}
         </nav>
         <span className={styles.spacer} />
+        <Button onClick={() => setVersions(true)} disabled={!directory || !!busy}>
+          Frühere Stände
+        </Button>
         <Button onClick={() => setNaming(true)} disabled={!directory || !!busy}>
           Neuer Ordner
         </Button>
@@ -143,6 +148,17 @@ export function VaultBrowser({ unlocked, crypto }: { unlocked: UnlockedVault; cr
             'separator',
             { label: 'Löschen', icon: 'trash', danger: true, onSelect: () => void remove(menu.entry) },
           ]}
+        />
+      )}
+      {versions && (
+        <VaultVersionsDialog
+          vaultId={unlocked.vaultId}
+          onClose={() => setVersions(false)}
+          onRestore={(rev) => {
+            setVersions(false)
+            setFolder('')
+            void run('Wiederherstellen', () => files.restoreVersion(rev))
+          }}
         />
       )}
       {naming && (
