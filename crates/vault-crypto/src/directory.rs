@@ -61,6 +61,9 @@ impl Default for Directory {
 impl Directory {
     /// Verschlüsselt das Verzeichnis für `PUT …/directory`.
     pub fn seal(&self, vault: &Key) -> Result<Vec<u8>> {
+        if !self.is_well_formed() {
+            return Err(Error::InvalidInput);
+        }
         let plain = serde_json::to_vec(self).map_err(|_| Error::InvalidInput)?;
         let sealed = encrypt_file(vault, &plain)?;
         if sealed.len() > MAX_DIRECTORY_LEN {
@@ -78,10 +81,24 @@ impl Directory {
         let plain = decrypt_file(vault, sealed)?;
         let directory: Directory =
             serde_json::from_slice(&plain).map_err(|_| Error::InvalidInput)?;
-        if directory.version != DIRECTORY_VERSION {
+        if directory.version != DIRECTORY_VERSION || !directory.is_well_formed() {
             return Err(Error::InvalidInput);
         }
         Ok(directory)
+    }
+
+    /// Clients schreiben Pfade und Blob-IDs aus dem Verzeichnis auf die Platte bzw. in URLs; ein
+    /// Pfad wie `../x` landete sonst ausserhalb des Sync-Ordners.
+    fn is_well_formed(&self) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        let paths = self
+            .folders
+            .iter()
+            .chain(self.files.iter().map(|file| &file.path));
+        paths
+            .into_iter()
+            .all(|path| is_safe_path(path) && seen.insert(path.as_str()))
+            && self.files.iter().all(|file| is_blob_id(&file.blob))
     }
 
     /// Prüft, ob der Kopf eines geladenen Blobs zu `file` gehört. Ohne diese Prüfung könnte der
@@ -99,4 +116,20 @@ impl Directory {
 pub fn header_digest(header: &[u8]) -> String {
     let digest = Sha256::digest(&header[..HEADER_LEN.min(header.len())]);
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Relativ, `/` als Trenner, keine leeren, `.`- oder `..`-Segmente, kein `\\` und kein NUL.
+fn is_safe_path(path: &str) -> bool {
+    !path.contains(['\\', '\0'])
+        && path
+            .split('/')
+            .all(|segment| !matches!(segment, "" | "." | ".."))
+}
+
+/// Wie im Vertrag: `^[A-Za-z0-9_-]{16,64}$`.
+fn is_blob_id(id: &str) -> bool {
+    (16..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }

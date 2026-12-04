@@ -261,7 +261,52 @@ fn oversized_directory_is_refused() {
     let vault = Key::random().unwrap();
     let mut directory = Directory::default();
     // ~17 MB JSON, verschlüsselt etwas mehr.
-    let file = sample_file(&"x".repeat(1000), b"");
-    directory.files = vec![file; 17 * 1024];
+    directory.files = (0..17 * 1024)
+        .map(|i| sample_file(&format!("{i:0>1000}"), b""))
+        .collect();
     assert_eq!(directory.seal(&vault).unwrap_err(), Error::InvalidInput);
+}
+
+#[test]
+fn directory_with_unsafe_paths_or_blob_ids_is_refused() {
+    let vault = Key::random().unwrap();
+    let open = |folders: &[&str], files: &[(&str, &str)]| {
+        let files: Vec<_> = files
+            .iter()
+            .map(|(path, blob)| {
+                serde_json::json!({"path": path, "blob": blob, "size": 0, "modified": 0,
+                                   "blake3": "", "header": ""})
+            })
+            .collect();
+        let raw = serde_json::json!({"version": 1, "folders": folders, "files": files});
+        Directory::open(
+            &vault,
+            &encrypt_file(&vault, raw.to_string().as_bytes()).unwrap(),
+        )
+    };
+    let blob = "a".repeat(16);
+    assert!(open(&["A", "A/B"], &[("A/b.txt", &blob)]).is_ok());
+    for bad in [
+        "../x", "a/../x", "./x", "a//b", "/x", "x/", "", "a\\b", "a\0b", "..",
+    ] {
+        assert_eq!(
+            open(&[], &[(bad, &blob)]).unwrap_err(),
+            Error::InvalidInput,
+            "{bad:?}"
+        );
+        assert_eq!(
+            open(&[bad], &[]).unwrap_err(),
+            Error::InvalidInput,
+            "{bad:?}"
+        );
+    }
+    assert!(open(&[], &[("a", &blob), ("a", &blob)]).is_err());
+    assert!(open(&["a"], &[("a", &blob)]).is_err());
+    for bad_blob in ["kurz", "../../../../etc/pass", &"a".repeat(65)] {
+        assert!(open(&[], &[("a", bad_blob)]).is_err(), "{bad_blob:?}");
+    }
+
+    let mut unsafe_dir = Directory::default();
+    unsafe_dir.folders.push("../raus".into());
+    assert_eq!(unsafe_dir.seal(&vault).unwrap_err(), Error::InvalidInput);
 }
