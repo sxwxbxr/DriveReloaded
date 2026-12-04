@@ -102,6 +102,15 @@ pub trait Remote {
 
     /// Verschiebt die Datei in den Papierkorb des Servers, falls sie noch `expected` hat.
     fn delete(&self, path: &SyncPath, expected: &Revision) -> Result<(), RemoteError>;
+
+    /// Benennt um, falls `from` noch `expected` hat und `to` frei ist.
+    /// id, Revision und Versionen bleiben erhalten.
+    fn move_file(
+        &self,
+        from: &SyncPath,
+        to: &SyncPath,
+        expected: &Revision,
+    ) -> Result<RemoteFile, RemoteError>;
 }
 
 impl<R: Remote + ?Sized> Remote for Arc<R> {
@@ -124,5 +133,14 @@ impl<R: Remote + ?Sized> Remote for Arc<R> {
 
     fn delete(&self, path: &SyncPath, expected: &Revision) -> Result<(), RemoteError> {
         (**self).delete(path, expected)
+    }
+
+    fn move_file(
+        &self,
+        from: &SyncPath,
+        to: &SyncPath,
+        expected: &Revision,
+    ) -> Result<RemoteFile, RemoteError> {
+        (**self).move_file(from, to, expected)
     }
 }

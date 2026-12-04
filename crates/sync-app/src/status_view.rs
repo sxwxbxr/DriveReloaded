@@ -124,6 +124,7 @@ impl RecentChanges {
             ("Heruntergeladen", &report.downloaded),
             ("Hier gelöscht", &report.deleted_local),
             ("Auf dem Server gelöscht", &report.deleted_remote),
+            ("Umbenannt", &report.moved),
             ("Konfliktkopie", &report.conflict_copies),
         ];
         for (label, paths) in labelled {

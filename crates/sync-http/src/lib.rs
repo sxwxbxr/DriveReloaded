@@ -179,12 +179,47 @@ impl Remote for HttpRemote {
         );
         self.send(builder).map(drop)
     }
+
+    fn move_file(
+        &self,
+        from: &SyncPath,
+        to: &SyncPath,
+        expected: &Revision,
+    ) -> Result<RemoteFile, RemoteError> {
+        let request = || {
+            self.request(Method::POST, "/files/move")
+                .json(&serde_json::json!({
+                    "from": from.as_str(),
+                    "to": to.as_str(),
+                    "if_match": expected.0,
+                }))
+        };
+        // Wie beim Hochladen: Zielordner erst bei 404 anlegen.
+        let response = match self.send(request()) {
+            Err(RemoteError::NotFound) if to.as_str().contains('/') => {
+                self.create_parents(to)?;
+                self.send(request())?
+            }
+            result => result?,
+        };
+        let moved: Written = response.json().map_err(unavailable)?;
+        Ok(RemoteFile {
+            path: to.clone(),
+            rev: Revision(moved.rev),
+            size: moved.size,
+            hash: moved.blake3.as_deref().and_then(ContentHash::from_hex),
+        })
+    }
 }
 
-/// Das Nötige aus `Entry` in der Antwort auf PUT /files.
+/// Das Nötige aus `Entry` in der Antwort auf PUT /files und POST /files/move.
 #[derive(Deserialize)]
 struct Written {
     rev: String,
+    #[serde(default)]
+    size: u64,
+    #[serde(default)]
+    blake3: Option<String>,
 }
 
 fn with_if_match(builder: RequestBuilder, expected: Option<&Revision>) -> RequestBuilder {

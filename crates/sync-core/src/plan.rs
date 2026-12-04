@@ -9,9 +9,13 @@
 //!   geändert, entsteht eine Konfliktkopie.
 //! - Ändern schlägt Löschen: Wurde eine Datei auf einer Seite gelöscht und auf
 //!   der anderen geändert, bleibt die geänderte Fassung.
+//! - Verschwindet eine Datei an einem Pfad und taucht derselbe Inhalt neu an
+//!   einem anderen auf, ist das ein Umbenennen: Auf dem Server bleiben so id
+//!   und Versionen erhalten, lokal muss nichts neu geladen werden.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use crate::hash::ContentHash;
 use crate::path::SyncPath;
 use crate::remote::{RemoteFile, Revision};
 use crate::scan::LocalFile;
@@ -39,11 +43,25 @@ pub enum Action {
     },
     /// Beide Seiten haben gelöscht, den Pfad vergessen.
     Forget,
+    /// Lokal von `from` hierher umbenannt: auf dem Server verschieben, falls
+    /// `from` dort noch `expected` hat.
+    MoveRemote { from: SyncPath, expected: Revision },
+    /// Auf dem Server von `from` hierher umbenannt: die lokale Datei
+    /// verschieben, falls sie noch `expected` ist.
+    MoveLocal { from: SyncPath, expected: LocalFile },
 }
 
 impl Action {
     pub fn is_deletion(&self) -> bool {
         matches!(self, Self::DeleteLocal { .. } | Self::DeleteRemote { .. })
+    }
+
+    /// Alter Pfad bei einem Umbenennen.
+    pub fn moved_from(&self) -> Option<&SyncPath> {
+        match self {
+            Self::MoveRemote { from, .. } | Self::MoveLocal { from, .. } => Some(from),
+            _ => None,
+        }
     }
 }
 
@@ -146,7 +164,7 @@ pub fn plan(
         .chain(local.keys())
         .chain(remote.keys())
         .collect();
-    paths
+    let actions = paths
         .into_iter()
         .filter(|path| !path.is_reserved())
         .filter_map(|path| {
@@ -155,6 +173,69 @@ pub fn plan(
                 action,
             })
         })
+        .collect();
+    pair_moves(actions, base, local, remote)
+}
+
+/// Fasst Löschen am alten und Neuanlegen am neuen Pfad mit gleichem Inhalt
+/// zu einem Umbenennen zusammen. Gibt es denselben Inhalt mehrfach, ist die
+/// Zuordnung beliebig; das Ergebnis ist dasselbe.
+fn pair_moves(
+    mut actions: Vec<PlannedAction>,
+    base: &BTreeMap<SyncPath, SyncedFile>,
+    local: &BTreeMap<SyncPath, LocalFile>,
+    remote: &BTreeMap<SyncPath, RemoteFile>,
+) -> Vec<PlannedAction> {
+    // Schlüssel: (lokal umbenannt, Inhalt)
+    let mut vanished: HashMap<(bool, ContentHash), Vec<usize>> = HashMap::new();
+    for (index, planned) in actions.iter().enumerate() {
+        let key = match (&planned.action, base.get(&planned.path)) {
+            (Action::DeleteRemote { .. }, Some(base)) => (true, base.hash),
+            (Action::DeleteLocal { expected }, _) => (false, expected.hash),
+            _ => continue,
+        };
+        vanished.entry(key).or_default().push(index);
+    }
+    let mut moved_away = BTreeSet::new();
+    for index in 0..actions.len() {
+        let path = &actions[index].path;
+        if base.contains_key(path) {
+            continue;
+        }
+        let key = match (&actions[index].action, local.get(path), remote.get(path)) {
+            (Action::Upload { expected: None }, Some(local), _) => (true, local.hash),
+            (
+                Action::Download { replaces: None },
+                _,
+                Some(RemoteFile {
+                    hash: Some(hash), ..
+                }),
+            ) => (false, *hash),
+            _ => continue,
+        };
+        let Some(source) = vanished.get_mut(&key).and_then(Vec::pop) else {
+            continue;
+        };
+        let from = actions[source].path.clone();
+        let action = match &actions[source].action {
+            Action::DeleteRemote { expected } => Action::MoveRemote {
+                from,
+                expected: expected.clone(),
+            },
+            Action::DeleteLocal { expected } => Action::MoveLocal {
+                from,
+                expected: *expected,
+            },
+            _ => unreachable!("vanished enthält nur Löschungen"),
+        };
+        actions[index].action = action;
+        moved_away.insert(source);
+    }
+    actions
+        .into_iter()
+        .enumerate()
+        .filter(|(index, _)| !moved_away.contains(index))
+        .map(|(_, planned)| planned)
         .collect()
 }
 
@@ -347,6 +428,79 @@ mod tests {
         )]);
 
         assert!(plan(&BTreeMap::new(), &BTreeMap::new(), &remote_files).is_empty());
+    }
+
+    fn at(raw: &str, file: SyncedFile) -> (SyncPath, SyncedFile) {
+        let path = SyncPath::new(raw).unwrap();
+        (path.clone(), SyncedFile { path, ..file })
+    }
+
+    #[test]
+    fn local_rename_becomes_a_move_on_the_server() {
+        let (old, synced) = at("alt.txt", base("x", "1"));
+        let new = SyncPath::new("neu.txt").unwrap();
+        let base_files = BTreeMap::from([(old.clone(), synced.clone())]);
+        let remote_files = BTreeMap::from([(old.clone(), synced.as_remote())]);
+        let local_files = BTreeMap::from([(new.clone(), local("x"))]);
+
+        assert_eq!(
+            plan(&base_files, &local_files, &remote_files),
+            vec![PlannedAction {
+                path: new,
+                action: Action::MoveRemote {
+                    from: old,
+                    expected: rev("1")
+                }
+            }]
+        );
+    }
+
+    #[test]
+    fn server_rename_becomes_a_local_move() {
+        let (old, synced) = at("Ordner/a.txt", base("x", "1"));
+        let new = SyncPath::new("Neu/a.txt").unwrap();
+        let base_files = BTreeMap::from([(old.clone(), synced)]);
+        let local_files = BTreeMap::from([(old.clone(), local("x"))]);
+        let remote_files = BTreeMap::from([(
+            new.clone(),
+            RemoteFile {
+                path: new.clone(),
+                ..remote("x", "1")
+            },
+        )]);
+
+        assert_eq!(
+            plan(&base_files, &local_files, &remote_files),
+            vec![PlannedAction {
+                path: new,
+                action: Action::MoveLocal {
+                    from: old,
+                    expected: local("x")
+                }
+            }]
+        );
+    }
+
+    #[test]
+    fn different_content_is_never_paired() {
+        let (old, synced) = at("alt.txt", base("x", "1"));
+        let new = SyncPath::new("neu.txt").unwrap();
+        let base_files = BTreeMap::from([(old.clone(), synced.clone())]);
+        let remote_files = BTreeMap::from([(old.clone(), synced.as_remote())]);
+        let local_files = BTreeMap::from([(new.clone(), local("y"))]);
+
+        let actions: Vec<_> = plan(&base_files, &local_files, &remote_files)
+            .into_iter()
+            .map(|planned| planned.action)
+            .collect();
+
+        assert_eq!(
+            actions,
+            vec![
+                Action::DeleteRemote { expected: rev("1") },
+                Action::Upload { expected: None }
+            ]
+        );
     }
 
     #[test]
