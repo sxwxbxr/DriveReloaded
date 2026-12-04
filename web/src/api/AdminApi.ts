@@ -19,8 +19,8 @@ export interface AdminApi {
   users(): Promise<AdminUser[]>
   /** GET /admin/libraries */
   libraries(): Promise<AdminLibrary[]>
-  /** POST /admin/libraries; der anlegende Admin wird Mitglied mit `write` */
-  createLibrary(name: string): Promise<AdminLibrary>
+  /** POST /admin/libraries; der anlegende Admin wird Mitglied mit `write`. Mit `from` wird dieser eigene Ordner zur Bibliothek. */
+  createLibrary(name: string, from?: string): Promise<AdminLibrary>
   /** PUT /admin/libraries/{id}/members/{user}, `user` ist der Nutzername */
   setMember(libraryId: string, user: string, permission: LibraryPermission): Promise<void>
   /** DELETE /admin/libraries/{id}/members/{user} */

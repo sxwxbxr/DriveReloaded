@@ -2,6 +2,7 @@ import type { AdminApi } from '../AdminApi'
 import type { AdminAction, AdminLibrary, LibraryPermission, AdminStatus, ErrorWindow, Invite, NewInvite, Session } from '../adminTypes'
 import { ACTIVITY_PAGE_SIZE, ApiError } from '../types'
 import { activityFixture } from './fixtures'
+import type { MockDriveApi } from './MockDriveApi'
 import { LIBRARIES_FIXTURE, STATUS_FIXTURE, USERS_FIXTURE, USAGE_FIXTURE, errorsFixture, sessionsFixture } from './adminFixtures'
 
 const LIBRARY_NAME = /^[A-Za-z0-9._-]{1,32}$/
@@ -15,9 +16,12 @@ export class MockAdminApi implements AdminApi {
   private nextLibrary = 1
   private libraryList: AdminLibrary[] = structuredClone(LIBRARIES_FIXTURE)
   private readonly now: () => number
+  /** Nur zum Umwandeln eines Ordners nötig; ohne sie scheitert `createLibrary` mit `from`. */
+  private readonly drive?: MockDriveApi
 
-  constructor(now: () => number = () => Math.floor(Date.now() / 1000)) {
+  constructor(now: () => number = () => Math.floor(Date.now() / 1000), drive?: MockDriveApi) {
     this.now = now
+    this.drive = drive
     this.sessionList = sessionsFixture(now())
   }
 
@@ -66,9 +70,13 @@ export class MockAdminApi implements AdminApi {
   }
 
   /** Prüft den Namen wie der Server: 1–32 Zeichen, eindeutig ohne Gross/klein. */
-  async createLibrary(name: string) {
+  async createLibrary(name: string, from?: string) {
     if (!LIBRARY_NAME.test(name)) throw new ApiError('invalid_input', 'Ungültiger Name')
     if (this.libraryList.some((l) => l.name.toLowerCase() === name.toLowerCase())) throw new ApiError('conflict', 'Name vergeben')
+    if (from !== undefined) {
+      if (!this.drive) throw new ApiError('internal', 'Mock ohne Ablage')
+      await this.drive.convertToLibrary(from, name)
+    }
     const library: AdminLibrary = { id: `l${this.nextLibrary++}`, name, path: `@${name}`, members: [{ user: 'Seya', permission: 'write' }] }
     this.libraryList = [...this.libraryList, library]
     return structuredClone(library)

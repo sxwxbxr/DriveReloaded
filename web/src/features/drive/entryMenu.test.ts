@@ -22,6 +22,17 @@ describe('entryMenu', () => {
     expect(labels(entry('Geheim.txt', true))).not.toContain('Teilen')
   })
 
+  it('offers turning own folders into a library only to admins', () => {
+    const folder = (path: string, vault = false): DriveEntry => ({ ...entry(path, vault), isDir: true })
+    const admin = { ...commands, toLibrary: vi.fn() }
+    const adminLabels = (e: DriveEntry) => entryMenu(sectionById('drive'), e, admin).flatMap((i) => (i === 'separator' ? [] : [i.label]))
+    expect(adminLabels(folder('Belege'))).toContain('In Bibliothek umwandeln')
+    expect(adminLabels(entry('Notizen.txt'))).not.toContain('In Bibliothek umwandeln')
+    expect(adminLabels(folder('@Familie/Fotos'))).not.toContain('In Bibliothek umwandeln')
+    expect(adminLabels(folder('Geheim', true))).not.toContain('In Bibliothek umwandeln')
+    expect(labels(folder('Belege'))).not.toContain('In Bibliothek umwandeln')
+  })
+
   it('offers downloading folders too', () => {
     expect(labels({ ...entry('Belege'), isDir: true })).toEqual(['Öffnen', 'Herunterladen', 'Zu Favoriten', 'Teilen', 'Umbenennen', 'Verschieben', 'In den Papierkorb'])
   })

@@ -40,6 +40,22 @@ describe('Nutzerseite', () => {
     ])
   })
 
+  it('turns an own folder into a library and asks who may see it', async () => {
+    const { api } = renderApp()
+    fireEvent.contextMenu(await rowOf('Steuern 2026'), { clientX: 10, clientY: 10 })
+    await userEvent.click(screen.getByRole('menuitem', { name: 'In Bibliothek umwandeln' }))
+    const confirm = screen.getByRole('dialog', { name: '„Steuern 2026“ in Bibliothek umwandeln?' })
+    expect(within(confirm).getByText(/verschwindet aus deiner Ablage und von deinen synchronisierten Rechnern/)).toBeInTheDocument()
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Weiter' }))
+    const nameDialog = screen.getByRole('dialog', { name: 'In Bibliothek umwandeln' })
+    expect(within(nameDialog).getByRole('textbox', { name: 'Name' })).toHaveValue('Steuern-2026')
+    await userEvent.click(within(nameDialog).getByRole('button', { name: 'Umwandeln' }))
+
+    expect(await screen.findByRole('dialog', { name: 'Mitglieder von Steuern-2026' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Steuern 2026' })).not.toBeInTheDocument())
+    expect((await api.listLibraries()).map((l) => l.path)).toContain('@Steuern-2026')
+  })
+
   it('names and restores an earlier version', async () => {
     renderApp()
     fireEvent.contextMenu(await rowOf('Notizen.txt'), { clientX: 10, clientY: 10 })

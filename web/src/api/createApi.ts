@@ -22,5 +22,5 @@ export function createApis(): Apis {
   const http = import.meta.env.MODE !== 'mock'
   if (http) return { drive: new HttpDriveApi(), admin: new HttpAdminApi(), auth: new HttpAuthApi() }
   const drive = new MockDriveApi({ latencyMs: 120 })
-  return { drive, admin: new MockAdminApi(), auth: new MockAuthApi(drive) }
+  return { drive, admin: new MockAdminApi(undefined, drive), auth: new MockAuthApi(drive) }
 }

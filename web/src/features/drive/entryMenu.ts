@@ -12,6 +12,8 @@ export interface EntryCommands {
   restore: (entry: DriveEntry) => void
   versions: (entry: DriveEntry) => void
   favorite: (entry: DriveEntry, on: boolean) => void
+  /** Nur für Admins gesetzt. */
+  toLibrary?: (entry: DriveEntry) => void
 }
 
 /** Menüeinträge für einen Eintrag, abhängig davon, was der Bereich erlaubt. */
@@ -25,6 +27,8 @@ export function entryMenu(section: Section, entry: DriveEntry, commands: EntryCo
   const favorites = section.id === 'favorites'
   items.push({ label: favorites ? 'Aus Favoriten entfernen' : 'Zu Favoriten', icon: 'star', onSelect: () => commands.favorite(entry, !favorites) })
   if (edit && isOwn(entry)) items.push({ label: 'Teilen', icon: 'shared', onSelect: () => commands.share(entry) })
+  const { toLibrary } = commands
+  if (toLibrary && edit && entry.isDir && isOwn(entry)) items.push({ label: 'In Bibliothek umwandeln', icon: 'libraries', onSelect: () => toLibrary(entry) })
   if (edit) {
     items.push({ label: 'Umbenennen', icon: 'edit', onSelect: () => commands.rename(entry) })
     items.push({ label: 'Verschieben', icon: 'folder', onSelect: () => commands.move(entry) })
