@@ -671,8 +671,8 @@ paths:
   # ---------- Tresor (Ende-zu-Ende verschlüsselt) ----------
   # Der Server speichert nur Chiffrat und sieht nur Grössen, Anzahl und Zeitpunkte. Ver- und
   # Entschlüsseln, das Format von Hüllen, Verzeichnis und Blobs gehören der Crate `vault-crypto`.
-  # Tresor-Inhalt liegt nicht unter /files: keine Suche, Vorschaubilder, Versionen, Papierkorb,
-  # Freigaben, kein Samba. Tokens mit `kind: mcp` → GET /vaults leer, alles andere 403 `vault_locked`.
+  # Tresor-Inhalt liegt nicht unter /files: keine Suche, Vorschaubilder, Freigaben, kein Samba.
+  # Eigene Sicherheitsnetze: frühere Verzeichnisstände und ein Blob-Papierkorb (30 Tage). Tokens mit `kind: mcp` → GET /vaults leer, alles andere 403 `vault_locked`.
   # Blobs und Verzeichnis zählen zu `used_bytes` und zum Kontingent (507).
   # Neues Verzeichnis meldet /sync/events als `{"type":"vault",…}` mit `directory_rev`.
   /vaults:
@@ -764,7 +764,11 @@ paths:
     get:
       x-status: planned
       summary: Verschlüsseltes Verzeichnis (Namen, Ordner, Blob-IDs, Dateischlüssel) als ein Blob
-      description: "`ETag` = `directory_rev`. Mit `If-None-Match` und gleichem Stand 304. Noch keins → 404."
+      description: |
+        `ETag` = Stand. Mit `If-None-Match` und gleichem Stand 304. Noch keins → 404.
+        Mit `rev` ein früherer Stand aus …/directory/versions (404, wenn er schon weg ist).
+      parameters:
+        - { name: rev, in: query, schema: { type: string } }
       responses:
         "200":
           description: Chiffrat
@@ -779,6 +783,8 @@ paths:
         Ganzes Verzeichnis je Änderung, höchstens 16 MB (413). Ohne `if_match` nur, wenn noch keins
         existiert (sonst 409 `conflict`); mit `if_match` nur über genau diesen Stand (sonst 412).
         So überschreiben Browser und Sync-Client einander nie: bei 412 neu laden, zusammenführen, wiederholen.
+        Der alte Stand bleibt als Version. Wiederherstellen: alten Stand mit `rev` lesen und mit
+        `if_match` = aktueller Stand wieder hochladen.
       parameters: [{ $ref: "#/components/parameters/IfMatch" }]
       requestBody:
         required: true
@@ -789,6 +795,22 @@ paths:
           description: Gespeichert
           content:
             application/json: { schema: { $ref: "#/components/schemas/Vault" } }
+        default: { $ref: "#/components/responses/Error" }
+
+  /vaults/{id}/directory/versions:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    get:
+      x-status: planned
+      summary: Verzeichnisstände, neuster (aktueller) zuerst
+      description: |
+        Der Server behält alle Stände der letzten 30 Tage, höchstens 200, immer mindestens die letzten 10.
+        Frühere Stände zählen zu `trash_bytes`, nicht zu `used_bytes`.
+      responses:
+        "200":
+          description: Stände
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/VaultBlob" } }
         default: { $ref: "#/components/responses/Error" }
 
   /vaults/{id}/blobs:
@@ -830,8 +852,8 @@ paths:
       x-status: planned
       summary: Blob ablegen (bis `max_upload_bytes`; grössere per /uploads mit `vault` und `blob`)
       description: |
-        Blobs sind unveränderlich: gibt es die ID schon → 409 `conflict`. Geänderte Datei = neuer Blob,
-        neues Verzeichnis, dann den alten Blob löschen.
+        Blobs sind unveränderlich: gibt es die ID schon, auch im Papierkorb → 409 `conflict`.
+        Geänderte Datei = neuer Blob, neues Verzeichnis, dann den alten Blob löschen.
       requestBody:
         required: true
         content:
@@ -844,9 +866,37 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       x-status: planned
-      summary: Blob endgültig löschen (kein Papierkorb)
+      summary: Blob in den Papierkorb des Tresors legen; nach 30 Tagen endgültig weg
       responses:
-        "204": { description: Gelöscht }
+        "204": { description: Im Papierkorb }
+        default: { $ref: "#/components/responses/Error" }
+
+  /vaults/{id}/trash:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    get:
+      x-status: planned
+      summary: Gelöschte Blobs, zuletzt gelöschte zuerst
+      description: "`created_at` ist hier der Löschzeitpunkt. Zählt zu `trash_bytes`."
+      responses:
+        "200":
+          description: Blobs im Papierkorb
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/VaultBlob" } }
+        default: { $ref: "#/components/responses/Error" }
+  /vaults/{id}/trash/{blob}/restore:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: blob, in: path, required: true, schema: { type: string } }
+    post:
+      x-status: planned
+      summary: Blob zurückholen
+      description: "`created_at` wird jetzt, damit kein Client ihn gleich wieder als verwaist aufräumt."
+      responses:
+        "200":
+          description: Wieder da
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/VaultBlob" } }
         default: { $ref: "#/components/responses/Error" }
 
   # ---------- Anmeldung (Passkey) und Einladung annehmen ----------
@@ -1756,7 +1806,7 @@ components:
             permission: { $ref: "#/components/schemas/Scope" }
     Vault:
       type: object
-      required: [id, name, created_at, directory_rev, used_bytes, blobs]
+      required: [id, name, created_at, directory_rev, used_bytes, blobs, trash_bytes]
       properties:
         id: { type: string }
         name: { type: string }
@@ -1764,6 +1814,7 @@ components:
         directory_rev: { type: [string, "null"], description: "null, solange es kein Verzeichnis gibt" }
         used_bytes: { type: integer, description: "Blobs plus Verzeichnis" }
         blobs: { type: integer, description: Anzahl Blobs }
+        trash_bytes: { type: integer, description: "Papierkorb plus frühere Verzeichnisstände" }
     NewWrapping:
       type: object
       required: [kind, data]
@@ -1784,6 +1835,7 @@ components:
       enum: [passkey, passphrase, recovery]
     VaultBlob:
       type: object
+      description: "Blob, Papierkorb-Eintrag oder Verzeichnisstand (dann ist `id` der Stand)"
       required: [id, size, created_at]
       properties:
         id: { type: string }

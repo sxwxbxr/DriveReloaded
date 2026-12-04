@@ -1844,11 +1844,14 @@ export interface paths {
         };
         /**
          * Verschlüsseltes Verzeichnis (Namen, Ordner, Blob-IDs, Dateischlüssel) als ein Blob
-         * @description `ETag` = `directory_rev`. Mit `If-None-Match` und gleichem Stand 304. Noch keins → 404.
+         * @description `ETag` = Stand. Mit `If-None-Match` und gleichem Stand 304. Noch keins → 404.
+         *     Mit `rev` ein früherer Stand aus …/directory/versions (404, wenn er schon weg ist).
          */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    rev?: string;
+                };
                 header?: never;
                 path: {
                     id: string;
@@ -1881,6 +1884,8 @@ export interface paths {
          * @description Ganzes Verzeichnis je Änderung, höchstens 16 MB (413). Ohne `if_match` nur, wenn noch keins
          *     existiert (sonst 409 `conflict`); mit `if_match` nur über genau diesen Stand (sonst 412).
          *     So überschreiben Browser und Sync-Client einander nie: bei 412 neu laden, zusammenführen, wiederholen.
+         *     Der alte Stand bleibt als Version. Wiederherstellen: alten Stand mit `rev` lesen und mit
+         *     `if_match` = aktueller Stand wieder hochladen.
          */
         put: {
             parameters: {
@@ -1912,6 +1917,51 @@ export interface paths {
                 default: components["responses"]["Error"];
             };
         };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vaults/{id}/directory/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Verzeichnisstände, neuster (aktueller) zuerst
+         * @description Der Server behält alle Stände der letzten 30 Tage, höchstens 200, immer mindestens die letzten 10.
+         *     Frühere Stände zählen zu `trash_bytes`, nicht zu `used_bytes`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Stände */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["VaultBlob"][];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2014,8 +2064,8 @@ export interface paths {
         };
         /**
          * Blob ablegen (bis `max_upload_bytes`; grössere per /uploads mit `vault` und `blob`)
-         * @description Blobs sind unveränderlich: gibt es die ID schon → 409 `conflict`. Geänderte Datei = neuer Blob,
-         *     neues Verzeichnis, dann den alten Blob löschen.
+         * @description Blobs sind unveränderlich: gibt es die ID schon, auch im Papierkorb → 409 `conflict`.
+         *     Geänderte Datei = neuer Blob, neues Verzeichnis, dann den alten Blob löschen.
          */
         put: {
             parameters: {
@@ -2047,7 +2097,7 @@ export interface paths {
             };
         };
         post?: never;
-        /** Blob endgültig löschen (kein Papierkorb) */
+        /** Blob in den Papierkorb des Tresors legen; nach 30 Tagen endgültig weg */
         delete: {
             parameters: {
                 query?: never;
@@ -2061,7 +2111,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Gelöscht */
+                /** @description Im Papierkorb */
                 204: {
                     headers: {
                         [name: string]: unknown;
@@ -2071,6 +2121,96 @@ export interface paths {
                 default: components["responses"]["Error"];
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vaults/{id}/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Gelöschte Blobs, zuletzt gelöschte zuerst
+         * @description `created_at` ist hier der Löschzeitpunkt. Zählt zu `trash_bytes`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Blobs im Papierkorb */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["VaultBlob"][];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vaults/{id}/trash/{blob}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                blob: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Blob zurückholen
+         * @description `created_at` wird jetzt, damit kein Client ihn gleich wieder als verwaist aufräumt.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    blob: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Wieder da */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["VaultBlob"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3784,6 +3924,8 @@ export interface components {
             used_bytes: number;
             /** @description Anzahl Blobs */
             blobs: number;
+            /** @description Papierkorb plus frühere Verzeichnisstände */
+            trash_bytes: number;
         };
         NewWrapping: {
             kind: components["schemas"]["WrappingKind"];
@@ -3798,6 +3940,7 @@ export interface components {
         };
         /** @enum {string} */
         WrappingKind: "passkey" | "passphrase" | "recovery";
+        /** @description Blob, Papierkorb-Eintrag oder Verzeichnisstand (dann ist `id` der Stand) */
         VaultBlob: {
             id: string;
             size: number;
