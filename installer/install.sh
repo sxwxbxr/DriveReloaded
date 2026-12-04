@@ -178,7 +178,8 @@ dienst_einrichten() {
 
 # HTTPS im Heimnetz: Caddy mit eigener Zertifizierungsstelle; das Wurzelzertifikat gibt es unter /zertifikat.
 caddy_einrichten() {
-  local host=$1 cf=/etc/caddy/Caddyfile
+  local host=$1 mcp=$2 cf=/etc/caddy/Caddyfile mcp_route=""
+  if [ "$mcp" = 1 ]; then mcp_route=$'\treverse_proxy /mcp* 127.0.0.1:8091'; fi
   cat >/etc/caddy/drivereloaded.caddy <<EOF
 (dr_zertifikat) {
 	handle /zertifikat {
@@ -198,6 +199,7 @@ http://$host {
 https://$host {
 	tls internal
 	import dr_zertifikat
+$mcp_route
 	reverse_proxy 127.0.0.1:8080
 }
 EOF
@@ -235,6 +237,7 @@ zurueck_zur_alten_version() {
   info "Neue Version startet nicht, alte Version wird wieder eingesetzt"
   rm -rf "$OPT" && mv "$OPT.vorher" "$OPT"
   systemctl restart drivereloaded
+  systemctl try-restart drivereloaded-mcp
   warte_auf_dienst "$host" ||
     fehler "auch die alte Version startet nicht. Kontensicherungen: $daten/meta/accounts.db.bak-*; Log: journalctl -u drivereloaded"
   fehler "Update fehlgeschlagen, die alte Version läuft wieder. Log: journalctl -u drivereloaded"
@@ -248,8 +251,9 @@ entfernen() {
   if [ -z "${DR_JA:-}" ]; then
     whiptail --title "$TITEL" --yesno "DriveReloaded entfernen?\n\nDie Daten in $daten bleiben erhalten." 12 78 || fehler "abgebrochen"
   fi
-  systemctl disable -q --now drivereloaded 2>/dev/null || true
-  rm -f /etc/systemd/system/drivereloaded.service
+  systemctl disable -q --now drivereloaded drivereloaded-mcp drivereloaded-smart.timer drivereloaded-smart-test.path 2>/dev/null || true
+  rm -f /etc/systemd/system/drivereloaded{,-mcp,-smart,-smart-test}.service \
+    /etc/systemd/system/drivereloaded-smart.timer /etc/systemd/system/drivereloaded-smart-test.path
   systemctl daemon-reload
   sed -i '\#^import /etc/caddy/drivereloaded.caddy$#d' /etc/caddy/Caddyfile
   rm -f /etc/caddy/drivereloaded.caddy
@@ -285,16 +289,78 @@ admin_link() {
   journalctl -u drivereloaded --no-pager -o cat | grep -o 'https://[^ ]*/einladung/[A-Za-z0-9_-]*' | tail -1 || true
 }
 
+# Platte unter dem Datenordner als stabiler Name und smartctl-Typ ("" oder "-d sat"); leer, wenn SMART dort nicht geht
+smart_geraet() {
+  local einh=$1 src disk id typ rc
+  src=$(findmnt -nvo SOURCE --target "$einh") || return 0
+  disk=$(lsblk -npo PKNAME "$src" 2>/dev/null | head -1 || true)
+  disk=${disk:-$src}
+  [ -b "$disk" ] || return 0
+  # sdX kann beim Booten wechseln; wwn- ist am stabilsten
+  for id in /dev/disk/by-id/wwn-* /dev/disk/by-id/ata-* /dev/disk/by-id/nvme-* /dev/disk/by-id/usb-*; do
+    [ -e "$id" ] && [ "$(readlink -f "$id")" = "$disk" ] && break
+    id=""
+  done
+  [ -n "$id" ] || return 0
+  for typ in "" "-d sat"; do
+    rc=0
+    # shellcheck disable=SC2086
+    smartctl -i $typ "$id" >/dev/null 2>&1 || rc=$?
+    # Bits 0/1: Aufruf falsch oder Gerät nicht lesbar; höhere Bits sind Plattenwarnungen, kein Hindernis
+    if [ $((rc & 3)) = 0 ]; then echo "$id|$typ"; return 0; fi
+  done
+}
+
+extras_waehlen() {
+  local einh=$1 wahl
+  apt-get install -y -qq smartmontools >/dev/null
+  smart=$(smart_geraet "$einh")
+  if [ -n "${DR_ORDNER:-}" ]; then
+    mcp=${DR_MCP:-1}
+    [ "${DR_SMART:-1}" = 1 ] || smart=""
+    return
+  fi
+  local liste=(mcp "KI-Zugang (MCP) für Claude, ChatGPT und andere" ON)
+  if [ -n "$smart" ]; then liste+=(smart "Plattenüberwachung (SMART), Anzeige in der Verwaltung" ON); fi
+  wahl=$(whiptail --title "$TITEL" --checklist "Zusätzliche Teile (Leertaste wählt ab):" 14 78 4 "${liste[@]}" 3>&1 1>&2 2>&3) || fehler "abgebrochen"
+  if [[ "$wahl" == *'"mcp"'* ]]; then mcp=1; else mcp=0; fi
+  [[ "$wahl" == *'"smart"'* ]] || smart=""
+}
+
+mcp_einrichten() {
+  if [ "$1" = 1 ]; then
+    install -m 644 "$OPT/deploy/drivereloaded-mcp.service" /etc/systemd/system/
+    systemctl daemon-reload
+    systemctl enable -q drivereloaded-mcp && systemctl restart drivereloaded-mcp
+  elif [ -f /etc/systemd/system/drivereloaded-mcp.service ]; then
+    systemctl disable -q --now drivereloaded-mcp
+    rm -f /etc/systemd/system/drivereloaded-mcp.service
+  fi
+}
+
+# Die SMART-Units aus dem Repo, nur Platte und Typ angepasst (dort steht Seyas Pi-Platte)
+smart_einrichten() {
+  local id=${1%%|*} typ=${1#*|} u
+  [ -n "$1" ] || return 0
+  for u in drivereloaded-smart.service drivereloaded-smart.timer drivereloaded-smart-test.service drivereloaded-smart-test.path; do
+    sed -e "s#/dev/disk/by-id/wwn-0x50014ee26c696802#$id#g" -e "s#-d sat #${typ:+$typ }#g" "$OPT/deploy/$u" >"/etc/systemd/system/$u"
+  done
+  systemctl daemon-reload
+  systemctl enable -q --now drivereloaded-smart.timer drivereloaded-smart-test.path
+  systemctl start drivereloaded-smart.service
+}
+
 # Neuestes Paket für diesen Prozessor von GitHub Releases, mit Prüfsumme gegen Übertragungsfehler
+# shortcut: Prüfsumme kommt aus derselben Quelle, schützt nicht gegen Fälschung; bei Bedarf Ed25519-Signatur wie beim Sync-Client
 paket_laden() {
   local name tmp
   name=drivereloaded-$(uname -m).tar.gz
   tmp=$(mktemp -d)
   info "Lade $name"
   if ! curl -fsSL -o "$tmp/$name" "$QUELLE/$name" || ! curl -fsSL -o "$tmp/$name.sha256" "$QUELLE/$name.sha256"; then
-    fehler "Download von $QUELLE fehlgeschlagen"
+    rm -rf "$tmp"; fehler "Download von $QUELLE fehlgeschlagen"
   fi
-  (cd "$tmp" && sha256sum -c --quiet "$name.sha256" >&2) || fehler "Paket beschädigt (Prüfsumme falsch)"
+  (cd "$tmp" && sha256sum -c --quiet "$name.sha256" >&2) || { rm -rf "$tmp"; fehler "Paket beschädigt (Prüfsumme falsch)"; }
   echo "$tmp/$name"
 }
 
@@ -313,10 +379,11 @@ main() {
   # Vor apt prüfen, damit bei belegtem Port nichts installiert wird; ss fehlt nur auf Minimalsystemen
   if command -v ss >/dev/null; then pruefe_ports; fi
   pakete_installieren
-  if [ -z "$paket" ]; then paket=$(paket_laden); fi
+  local geladen=""
+  if [ -z "$paket" ]; then paket=$(paket_laden) && geladen=1; fi
   pruefe_ports
 
-  local einh daten host origin neu=""
+  local einh daten host origin neu="" mcp=1 smart=""
   if [ -f "$CONF" ]; then
     # shellcheck disable=SC1090
     . "$CONF"
@@ -330,6 +397,7 @@ main() {
     [[ "$daten" =~ ^/[A-Za-z0-9/_.-]+$ ]] || fehler "Pfad $daten enthält Sonderzeichen, bitte eine Platte mit einfachem Einhängepunkt wählen"
     host=$(hostname -s | tr '[:upper:]' '[:lower:]').local
     origin=https://$host
+    extras_waehlen "$einh"
   fi
   datenordner_anlegen "$daten"
   konten_sichern "$daten"
@@ -337,12 +405,15 @@ main() {
   rm -rf "$OPT.vorher"
   if [ -d "$OPT" ]; then cp -a "$OPT" "$OPT.vorher"; fi
   programme_installieren "$paket"
+  if [ -n "$geladen" ]; then rm -rf "$(dirname "$paket")"; fi
   # Für späteres --entfernen; nicht beim Lauf aus /opt selbst oder per Pipe
   if [ -f "$0" ] && ! [ "$0" -ef "$OPT/install.sh" ]; then install -m 755 "$0" "$OPT/install.sh"; fi
-  caddy_einrichten "$host"
+  caddy_einrichten "$host" "$mcp"
   dienst_einrichten "$einh" "$daten" "$origin"
+  mcp_einrichten "$mcp"
+  smart_einrichten "$smart"
   install -d -m 755 /etc/drivereloaded
-  printf 'einh=%q\ndaten=%q\nhost=%q\norigin=%q\n' "$einh" "$daten" "$host" "$origin" >"$CONF"
+  printf 'einh=%q\ndaten=%q\nhost=%q\norigin=%q\nmcp=%q\nsmart=%q\n' "$einh" "$daten" "$host" "$origin" "$mcp" "$smart" >"$CONF"
   warte_auf_dienst "$host" || zurueck_zur_alten_version "$host"
   rm -rf "$OPT.vorher"
 

@@ -31,12 +31,15 @@ pruefe "Zertifikat per http, Oberfläche und API per https" \
    curl -fsS --resolve $H:80:127.0.0.1 http://$H/zertifikat -o /tmp/ca.crt && grep -q "BEGIN CERTIFICATE" /tmp/ca.crt &&
    curl -fsS --cacert /tmp/ca.crt --resolve $H:443:127.0.0.1 https://$H/ | grep -qi "<html" &&
    curl -fsS --cacert /tmp/ca.crt --resolve $H:443:127.0.0.1 https://$H/api/health | grep -q "\"ok\""'
+pruefe "KI-Zugang läuft und ist unter /mcp erreichbar" \
+  'systemctl is-active -q drivereloaded-mcp && H=$(. /etc/drivereloaded/install.conf; echo $host) &&
+   ! curl -s --cacert /tmp/ca.crt --resolve $H:443:127.0.0.1 https://$H/mcp | grep -qi "<html"'
 pruefe "Beschädigtes Paket aus dem Download wird abgelehnt" \
   'mkdir -p /root/dl && cp /root/paket.tar.gz /root/dl/drivereloaded-$(uname -m).tar.gz && echo "0000  drivereloaded-$(uname -m).tar.gz" >/root/dl/drivereloaded-$(uname -m).tar.gz.sha256 &&
    cd /root && ! DR_QUELLE=file:///root/dl bash install.sh >/tmp/aus4 2>&1 && grep -q "Prüfsumme falsch" /tmp/aus4'
 pruefe "Zweiter Lauf lädt das Paket, behält Einstellungen und sichert die Konten" \
   'cd /root/dl && sha256sum drivereloaded-$(uname -m).tar.gz >drivereloaded-$(uname -m).tar.gz.sha256 &&
-   cd /root && DR_QUELLE=file:///root/dl bash install.sh >/tmp/aus2 2>&1 && grep -q "Bestehende Einrichtung" /tmp/aus2 && ! grep -q "/einladung/" /tmp/aus2 && ls /srv/drivereloaded/meta | grep -q "accounts.db.bak-"'
+   cd /root && DR_QUELLE=file:///root/dl bash install.sh >/tmp/aus2 2>&1 && grep -q "Bestehende Einrichtung" /tmp/aus2 && [ -z "$(ls -d /tmp/tmp.* 2>/dev/null | xargs -r -I{} find {} -name "drivereloaded-*.tar.gz")" ] && ! grep -q "/einladung/" /tmp/aus2 && ls /srv/drivereloaded/meta | grep -q "accounts.db.bak-"'
 pruefe "Ungültige Caddy-Konfiguration: Abbruch, alte Datei bleibt" \
   'cp /etc/caddy/Caddyfile /tmp/gut && printf "kaputt {\n" >/etc/caddy/Caddyfile && cp /etc/caddy/Caddyfile /tmp/vorher && cd /root &&
    ! bash install.sh --paket paket.tar.gz >/dev/null 2>&1 && cmp -s /etc/caddy/Caddyfile /tmp/vorher; r=$?; cp /tmp/gut /etc/caddy/Caddyfile; exit $r'
@@ -58,6 +61,8 @@ pruefe "Check: Heimnetz-Adresse ohne Fehler" 'bash /opt/drivereloaded/check.sh >
 pruefe "Check: fremde Domain zeigt jeden offenen Punkt mit Hinweis" \
   '! bash /opt/drivereloaded/check.sh https://drive.example.invalid >/tmp/c2 && grep -q "nicht auflösbar" /tmp/c2 && grep -q "cloudflared ist nicht installiert" /tmp/c2 &&
    grep -q "nicht erreichbar" /tmp/c2 && grep -q "nicht auf https://drive.example.invalid" /tmp/c2 && grep -q "4 Punkt" /tmp/c2'
+pruefe "Check: Wartungsmodus wird als solcher gemeldet" \
+  'source /opt/drivereloaded/check.sh && curl() { echo "{\"status\":\"maintenance\"}"; } && pruefe_https https://x.example | grep -q Wartungsmodus'
 pruefe "Check: lehnt unsinnige Adresse ab" 'bash /opt/drivereloaded/check.sh "https://x;rm -rf /" 2>/dev/null; [ $? = 2 ]'
 pruefe "Update mit defektem Server fällt auf die alte Version zurück" \
   'mkdir -p /tmp/kaputt && tar -C /tmp/kaputt -xzf /root/paket.tar.gz && printf "#!/bin/sh\nexit 1\n" >/tmp/kaputt/drivereloaded-server &&

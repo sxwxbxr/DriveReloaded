@@ -54,6 +54,8 @@ pruefe_https() {
     esac
   elif [[ "$antwort" == *'"status":"ok"'* ]]; then
     gut "$url antwortet über HTTPS"
+  elif [[ "$antwort" == *'"status":"maintenance"'* ]]; then
+    schlecht "$url ist erreichbar, aber im Wartungsmodus" "Wartungsmodus in der Verwaltung beenden"
   else
     schlecht "$url antwortet, aber nicht DriveReloaded" "Im Tunnel muss der Public Hostname auf http://localhost:8080 zeigen"
   fi
