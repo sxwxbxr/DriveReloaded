@@ -80,6 +80,14 @@ describe('HttpDriveApi', () => {
     expect(fetchMock.mock.calls[0]![0]).toBe('/api/search/content?q=velo')
   })
 
+  it('reports a missing client release as null and other errors as errors', async () => {
+    const fetchMock = respond(404, { error: { code: 'not_found', message: 'kein Release' } })
+    expect(await api.latestClient('macos-aarch64')).toBeNull()
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/client/latest?platform=macos-aarch64')
+    respond(500, { error: { code: 'internal', message: 'kaputt' } })
+    await expect(api.latestClient('windows-x86_64')).rejects.toMatchObject({ code: 'internal' })
+  })
+
   it('shows libraries as folders without a modification time', async () => {
     const fetchMock = respond(200, [{ id: 'l1', name: 'Documents', path: '@Documents', permission: 'read' }])
     expect(await api.listLibraries()).toEqual([{ id: 'l1', name: 'Documents', path: '@Documents', isDir: true, size: 0, modified: 0 }])

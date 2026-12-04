@@ -1,7 +1,7 @@
 import { joinPath, parentOf } from '../../shared/lib/paths'
 import type { DriveApi } from '../DriveApi'
 import type { components } from '../schema.gen'
-import { ACTIVITY_PAGE_SIZE, ApiError, NetworkError, type Account, type Activity, type DriveEntry, type EntryId, type FileVersion, type OutgoingShare, type TokenScope, type TrashedEntry, type UploadProgress } from '../types'
+import { ACTIVITY_PAGE_SIZE, ApiError, isApiError, NetworkError, type Account, type ClientPlatform, type ClientRelease, type Activity, type DriveEntry, type EntryId, type FileVersion, type OutgoingShare, type TokenScope, type TrashedEntry, type UploadProgress } from '../types'
 import { apiUrl, parseXhrError, requestJson } from './request'
 import { TUS_FROM_BYTES, tusSupported, tusUpload } from './tus'
 
@@ -184,6 +184,16 @@ export class HttpDriveApi implements DriveApi {
 
   contentUrl(entry: DriveEntry): string {
     return apiUrl(entry.isDir ? '/files/zip' : '/files/content', { path: entry.path })
+  }
+
+  async latestClient(platform: ClientPlatform): Promise<ClientRelease | null> {
+    try {
+      const { version, size, url } = await requestJson<ClientRelease>('GET', apiUrl('/client/latest', { platform }))
+      return { version, size, url }
+    } catch (error) {
+      if (isApiError(error, 'not_found')) return null
+      throw error
+    }
   }
 }
 

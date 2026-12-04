@@ -1,4 +1,4 @@
-import type { Account, Activity, DriveEntry, EntryId, FileVersion, OutgoingShare, TokenScope, TrashedEntry, UploadProgress } from './types'
+import type { Account, Activity, ClientPlatform, ClientRelease, DriveEntry, EntryId, FileVersion, OutgoingShare, TokenScope, TrashedEntry, UploadProgress } from './types'
 
 /**
  * Alles, was die Nutzerseite vom Server braucht. Die Oberfläche kennt nur diese
@@ -62,4 +62,6 @@ export interface DriveApi {
   thumbnailUrl(entry: DriveEntry, size: 256 | 1024): string | null
   /** GET /files/content, bei Ordnern /files/zip; taugt direkt als Download-Link */
   contentUrl(entry: DriveEntry): string
+  /** GET /client/latest; `null`, solange für die Plattform kein Release liegt (404) */
+  latestClient(platform: ClientPlatform): Promise<ClientRelease | null>
 }
