@@ -13,10 +13,12 @@ use tempfile::TempDir;
 const WAIT: Duration = Duration::from_secs(10);
 
 struct Setup {
-    dir: TempDir,
     remote: Arc<FakeRemote>,
     statuses: Receiver<Status>,
     agent: AgentHandle,
+    /// Nach dem Dienst freigeben, der die state.db offen hält (sonst bleibt
+    /// der Ordner unter Windows liegen).
+    dir: TempDir,
 }
 
 fn setup() -> Setup {

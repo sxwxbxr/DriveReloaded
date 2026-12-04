@@ -12,10 +12,12 @@ use tempfile::TempDir;
 
 /// Ein Rechner mit Sync-Ordner, Zustandsdatenbank und Papierkorb.
 pub struct Client {
-    _dir: TempDir,
     pub root: PathBuf,
     pub trash: PathBuf,
     pub engine: SyncEngine<Arc<FakeRemote>>,
+    /// Zuletzt freigeben: Unter Windows lässt sich der Ordner mit der noch
+    /// offenen state.db nicht löschen, und er bliebe in %TEMP% liegen.
+    _dir: TempDir,
 }
 
 impl Client {

@@ -74,6 +74,8 @@ fn placeholder_is_filled_on_first_read_and_only_with_the_expected_version() {
         .unwrap();
     remote.put("b.txt", b"neu");
     assert!(fs::read(&b).is_err());
+    // Ein leerer Platzhalter lässt sich nach dem Abmelden nicht mehr löschen.
+    fs::remove_file(&b).unwrap();
 }
 
 #[test]
