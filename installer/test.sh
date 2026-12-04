@@ -20,8 +20,9 @@ docker cp "$HIER/install.sh" $C:/root/install.sh
 
 pruefe() { echo "• $1"; docker exec $C bash -c "$2" || { echo "FEHLGESCHLAGEN: $1" >&2; exit 1; }; }
 
-pruefe "Erstinstallation auf der Systemplatte zeigt den Admin-Link" \
-  'cd /root && DR_ORDNER=/ bash install.sh --paket paket.tar.gz | tee /tmp/aus && grep -q "/einladung/" /tmp/aus'
+pruefe "Erstinstallation auf der Systemplatte zeigt den Admin-Link und den Schlüssel der Sicherung" \
+  'mkdir -p /mnt/sich && mount -t tmpfs tmpfs /mnt/sich && cd /root && DR_ORDNER=/ DR_BACKUP=/mnt/sich bash install.sh --paket paket.tar.gz | tee /tmp/aus &&
+   grep -q "/einladung/" /tmp/aus && grep -q "Schlüssel der Sicherung" /tmp/aus'
 pruefe "Datenordner gehört nur dem Dienst" \
   '[ "$(stat -c %U:%a /srv/drivereloaded)" = drivereloaded:700 ]'
 pruefe "Unit zeigt auf den gewählten Ordner" \
@@ -31,15 +32,25 @@ pruefe "Zertifikat per http, Oberfläche und API per https" \
    curl -fsS --resolve $H:80:127.0.0.1 http://$H/zertifikat -o /tmp/ca.crt && grep -q "BEGIN CERTIFICATE" /tmp/ca.crt &&
    curl -fsS --cacert /tmp/ca.crt --resolve $H:443:127.0.0.1 https://$H/ | grep -qi "<html" &&
    curl -fsS --cacert /tmp/ca.crt --resolve $H:443:127.0.0.1 https://$H/api/health | grep -q "\"ok\""'
-pruefe "KI-Zugang läuft und ist unter /mcp erreichbar" \
+pruefe "KI-Zugang läuft und verlangt unter /mcp ein Token" \
   'systemctl is-active -q drivereloaded-mcp && H=$(. /etc/drivereloaded/install.conf; echo $host) &&
-   ! curl -s --cacert /tmp/ca.crt --resolve $H:443:127.0.0.1 https://$H/mcp | grep -qi "<html"'
+   [ "$(curl -s -o /dev/null -w "%{http_code}" --cacert /tmp/ca.crt --resolve $H:443:127.0.0.1 https://$H/mcp)" = 401 ]'
+pruefe "Fremdes Programm auf dem MCP-Port bricht die Einrichtung ab" \
+  'systemctl stop drivereloaded-mcp && { perl -MIO::Socket::INET -e "\$s=IO::Socket::INET->new(LocalAddr=>q(127.0.0.1:8091),Listen=>1,ReuseAddr=>1) or die; sleep 20" & p=$!; } && sleep 1 &&
+   source /root/install.sh && ! (mcp_einrichten 1) 2>/dev/null; r=$?; kill $p; wait $p || true; systemctl start drivereloaded-mcp; exit $r'
+pruefe "Sicherung läuft und legt einen Stand an" \
+  '[ "$(stat -c %a /etc/drivereloaded/restic.env)" = 600 ] && systemctl is-active -q drivereloaded-backup.timer &&
+   systemctl start drivereloaded-backup && (set -a; . /etc/drivereloaded/restic.env; restic snapshots --json | grep -q "\"id\"")'
+pruefe "Sicherung auf derselben Platte wie die Daten wird abgelehnt" \
+  'source /root/install.sh && ! (DR_ORDNER=/ DR_BACKUP=/var backup_waehlen /srv/drivereloaded) 2>/dev/null'
+pruefe "Fehlt die Sicherungsplatte, legt die Sicherung nichts auf der Systemplatte an" \
+  'umount /mnt/sich && ! systemctl start drivereloaded-backup 2>/dev/null && [ -z "$(ls -A /mnt/sich)" ]'
 pruefe "Beschädigtes Paket aus dem Download wird abgelehnt" \
   'mkdir -p /root/dl && cp /root/paket.tar.gz /root/dl/drivereloaded-$(uname -m).tar.gz && echo "0000  drivereloaded-$(uname -m).tar.gz" >/root/dl/drivereloaded-$(uname -m).tar.gz.sha256 &&
    cd /root && ! DR_QUELLE=file:///root/dl bash install.sh >/tmp/aus4 2>&1 && grep -q "Prüfsumme falsch" /tmp/aus4'
 pruefe "Zweiter Lauf lädt das Paket, behält Einstellungen und sichert die Konten" \
   'cd /root/dl && sha256sum drivereloaded-$(uname -m).tar.gz >drivereloaded-$(uname -m).tar.gz.sha256 &&
-   cd /root && DR_QUELLE=file:///root/dl bash install.sh >/tmp/aus2 2>&1 && grep -q "Bestehende Einrichtung" /tmp/aus2 && [ -z "$(ls -d /tmp/tmp.* 2>/dev/null | xargs -r -I{} find {} -name "drivereloaded-*.tar.gz")" ] && ! grep -q "/einladung/" /tmp/aus2 && ls /srv/drivereloaded/meta | grep -q "accounts.db.bak-"'
+   cd /root && DR_QUELLE=file:///root/dl bash install.sh >/tmp/aus2 2>&1 && grep -q "Bestehende Einrichtung" /tmp/aus2 && [ -z "$(ls -d /tmp/tmp.* 2>/dev/null | xargs -r -I{} find {} -name "drivereloaded-*.tar.gz")" ] && ! grep -q "/einladung/" /tmp/aus2 && ls /srv/drivereloaded/meta | grep -q "accounts.db.bak-" && [ -z "$(ls -A /mnt/sich)" ]'
 pruefe "Ungültige Caddy-Konfiguration: Abbruch, alte Datei bleibt" \
   'cp /etc/caddy/Caddyfile /tmp/gut && printf "kaputt {\n" >/etc/caddy/Caddyfile && cp /etc/caddy/Caddyfile /tmp/vorher && cd /root &&
    ! bash install.sh --paket paket.tar.gz >/dev/null 2>&1 && cmp -s /etc/caddy/Caddyfile /tmp/vorher; r=$?; cp /tmp/gut /etc/caddy/Caddyfile; exit $r'

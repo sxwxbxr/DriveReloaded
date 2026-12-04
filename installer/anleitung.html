@@ -22,7 +22,7 @@ nav a,.tabs button{border:1px solid var(--line);border-radius:999px;padding:6px 
 </style></head><body><main>
 <h1>DriveReloaded installieren</h1>
 <p class="muted">Eigener Dateispeicher wie Google Drive, auf einem Rechner bei dir zu Hause. Diese Anleitung führt dich vom leeren Rechner bis zur ersten Anmeldung.</p>
-<nav aria-label="Abschnitte"><a href="#rechner">1. Rechner</a><a href="#installieren">2. Installieren</a><a href="#zertifikat">3. Geräte vorbereiten</a><a href="#konto">4. Erstes Konto</a><a href="#aussen">Zugang von aussen</a><a href="#pflege">Update und Entfernen</a></nav>
+<nav aria-label="Abschnitte"><a href="#rechner">1. Rechner</a><a href="#installieren">2. Installieren</a><a href="#zertifikat">3. Geräte vorbereiten</a><a href="#konto">4. Erstes Konto</a><a href="#aussen">Zugang von aussen</a><a href="#sicherung">Sicherung</a><a href="#pflege">Update und Entfernen</a></nav>
 
 <h2 id="rechner">1. Rechner vorbereiten</h2>
 <p>Du brauchst einen Rechner, der dauerhaft läuft, und eine Festplatte für die Dateien. Unterstützt werden Raspberry Pi 4 oder 5 und normale PCs mit Debian 12 oder Ubuntu 24.04.</p>
@@ -107,6 +107,17 @@ Jeder rote Punkt sagt, was zu tun ist.</li>
 <pre>sudo systemd-run --pipe --wait --quiet -p User=drivereloaded -p EnvironmentFile=/etc/drivereloaded.env \
   /opt/drivereloaded/drivereloaded-server passkey-einladung &lt;nutzername&gt;</pre></li>
 </ol>
+
+<h2 id="sicherung">Sicherung</h2>
+<p>Bei der Installation kannst du eine stündliche Sicherung wählen. Sie ist verschlüsselt und behält ältere Stände.</p>
+<ul>
+<li><b>Ordner auf einer anderen Platte:</b> z. B. eine zweite USB-Platte, die dauerhaft eingebunden ist. Dieselbe Platte wie die Daten wird abgelehnt, denn fällt sie aus, wären beide weg.</li>
+<li><b>Anderer Rechner:</b> dort läuft <a href="https://github.com/restic/rest-server">rest-server</a>, am besten mit <code>--append-only</code>. Du gibst seine Adresse an, z. B. <code>rest:http://nutzer:passwort@rechner.local:8000/drivereloaded</code>. Ist der Rechner gerade aus, holt der nächste Lauf die Sicherung nach.</li>
+</ul>
+<p>Am Ende zeigt das Programm den <b>Schlüssel der Sicherung</b>. Schreib ihn auf und bewahre ihn getrennt vom Rechner auf: Ohne ihn lässt sich nichts wiederherstellen.</p>
+<p>Stände ansehen und eine Datei zurückholen:</p>
+<pre>sudo bash -c 'set -a; . /etc/drivereloaded/restic.env; restic snapshots'
+sudo bash -c 'set -a; . /etc/drivereloaded/restic.env; restic restore latest --target /tmp/zurueck --include "&lt;pfad&gt;"'</pre>
 
 <h2 id="pflege">Update und Entfernen</h2>
 <p><b>Update:</b> Die Installationsbefehle von oben nochmal ausführen. Deine Einstellungen bleiben, die Konten werden vorher gesichert. Startet die neue Version nicht, läuft automatisch wieder die alte. Sie arbeitet dann mit der Datenbank weiter, wie die neue Version sie hinterlassen hat; die Sicherung der Konten liegt daneben.</p>

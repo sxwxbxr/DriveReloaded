@@ -1,15 +1,23 @@
 #!/usr/bin/env bash
-# Sichert /mnt/media/drive per restic auf den Home-PC (rest-server, append-only). Läuft als root per Timer.
-# Ist der PC aus, scheitert der Lauf still und der nächste holt nach. Zugang in /etc/drivereloaded/restic.env.
+# Sichert den Datenordner per restic auf den Home-PC (rest-server, append-only) oder eine andere Platte. Läuft als root per Timer.
+# Ist der PC aus, scheitert der Lauf still und der nächste holt nach. Zugang in /etc/drivereloaded/restic.env
+# (RESTIC_HOST nur beim rest-server; DR_DATA_DIR setzt der Installer, auf dem Pi gilt der Standard).
 set -euo pipefail
-DATA=/mnt/media/drive
 STAGE=/var/lib/drivereloaded/backup-db
-# shellcheck disable=SC1091
-set -a; . /etc/drivereloaded/restic.env; set +a
+set -a
+# shellcheck source=/dev/null
+. /etc/drivereloaded/restic.env
+set +a
+DATA=${DR_DATA_DIR:-/mnt/media/drive}
 
-# PC nicht erreichbar: kein Fehler, nur ein Hinweis im Journal
-if ! curl -s -m 10 -o /dev/null "http://${RESTIC_HOST}/"; then
-  echo "Home-PC nicht erreichbar, nächster Versuch beim nächsten Lauf"; exit 0
+if [ -n "${RESTIC_HOST:-}" ]; then
+  # PC nicht erreichbar: kein Fehler, nur ein Hinweis im Journal
+  if ! curl -s -m 10 -o /dev/null "http://${RESTIC_HOST}/"; then
+    echo "Home-PC nicht erreichbar, nächster Versuch beim nächsten Lauf"; exit 0
+  fi
+elif [ ! -f "$RESTIC_REPOSITORY/config" ]; then
+  # Sonst legte restic init die Sicherung auf der Systemplatte an, wenn die Sicherungsplatte fehlt
+  echo "Sicherung $RESTIC_REPOSITORY nicht gefunden, ist die Platte eingebunden?" >&2; exit 1
 fi
 restic cat config >/dev/null 2>&1 || restic init
 
