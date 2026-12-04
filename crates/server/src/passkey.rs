@@ -138,7 +138,7 @@ fn is_fresh(started: i64, now: i64) -> bool {
 }
 
 /// Ein erbeutetes Sitzungs-Cookie soll keinen eigenen Passkey anlegen oder fremde entfernen können.
-fn require_fresh_login(s: &AppState, auth: &Auth) -> ApiResult<()> {
+pub(crate) fn require_fresh_login(s: &AppState, auth: &Auth) -> ApiResult<()> {
     let started = match &auth.via {
         Via::Session { id } => s.accounts.session_started(id)?,
         Via::Token { .. } => None,

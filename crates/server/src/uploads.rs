@@ -243,7 +243,7 @@ async fn create(
     let s2 = s.clone();
     let (id, expires) = tokio::task::spawn_blocking(move || {
         t.store.check_write_at(&t.rel, if_match.as_deref())?;
-        if let Some(room) = room(&auth, &t)
+        if let Some(room) = room(&s2, &auth, &t)
             && length > room
         {
             return Err(no_room(room));
@@ -326,8 +326,9 @@ async fn append(
     }
     // Platz und Kontingent je Stück; parallele Uploads fängt die Nachprüfung in append_to ab
     let t = drive.at(&rec.path)?.writable()?;
-    let a = auth.clone();
-    let (room, files) = tokio::task::spawn_blocking(move || (room(&a, &t), t.store.files.clone()))
+    let (a, st) = (auth.clone(), s.clone());
+    let (room, files) =
+        tokio::task::spawn_blocking(move || (room(&st, &a, &t), t.store.files.clone()))
         .await
         .map_err(io::Error::other)?;
     let stream = req
@@ -391,9 +392,10 @@ async fn append(
     };
     let t = drive.at(&rec.path)?.writable()?;
     let a = auth.clone();
+    let st = s.clone();
     let entry = tokio::task::spawn_blocking(move || {
         // Kontingent erneut: andere Uploads können inzwischen fertig geworden sein
-        if let Some(left) = quota_left(&a, &t)
+        if let Some(left) = quota_left(&st, &a, &t)
             && offset > left
         {
             return Err(no_room(left));

@@ -1,6 +1,7 @@
 //! S8: Push bei neuen Journal-Einträgen (`GET /api/sync/events`, WebSocket).
 //! Weckt den Client nur auf; was sich geändert hat, holt er über `/sync/changes`.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -56,13 +57,16 @@ async fn events(
         )
     })?;
     let store = s.store_for(&auth.user.id)?;
+    // MCP-Tokens erfahren nichts über Tresore
+    let vault_user = (!matches!(&auth.via, Via::Token { kind, .. } if kind == "mcp"))
+        .then(|| auth.user.id.clone());
     Ok(ws
         .max_message_size(1024)
         .max_frame_size(1024)
-        .on_upgrade(move |socket| serve(s, store, socket)))
+        .on_upgrade(move |socket| serve(s, store, vault_user, socket)))
 }
 
-async fn serve(s: Arc<AppState>, store: Arc<Store>, mut socket: WebSocket) {
+async fn serve(s: Arc<AppState>, store: Arc<Store>, vault_user: Option<String>, mut socket: WebSocket) {
     if s.push_conns.fetch_add(1, Ordering::SeqCst) >= MAX_CONNS {
         let close = CloseFrame {
             code: 1013,
@@ -71,7 +75,7 @@ async fn serve(s: Arc<AppState>, store: Arc<Store>, mut socket: WebSocket) {
         let _ = socket.send(Message::Close(Some(close))).await;
     } else {
         // Abbruch durch den Client ist der normale Weg hinaus
-        let _ = run(&s, store, &mut socket).await;
+        let _ = run(&s, store, vault_user, &mut socket).await;
     }
     s.push_conns.fetch_sub(1, Ordering::SeqCst);
 }
@@ -80,9 +84,19 @@ fn text(e: SyncEvent) -> Message {
     Message::Text(serde_json::to_string(&e).unwrap_or_default().into())
 }
 
+/// Stand je Tresor des Nutzers; leer ohne Tresor-Zugang.
+async fn vault_revs(s: &Arc<AppState>, user: &Option<String>) -> std::io::Result<HashMap<String, Option<String>>> {
+    let Some(user) = user.clone() else {
+        return Ok(HashMap::new());
+    };
+    let s = s.clone();
+    blocking(move || Ok(s.vaults.list(&user)?.into_iter().map(|v| (v.id, v.directory_rev)).collect())).await
+}
+
 async fn run(
-    s: &AppState,
+    s: &Arc<AppState>,
     store: Arc<Store>,
+    vault_user: Option<String>,
     socket: &mut WebSocket,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let cursor = |store: &Arc<Store>| {
@@ -92,6 +106,9 @@ async fn run(
     let mut wake = s.push_wake.subscribe();
     let mut sent = cursor(&store).await?;
     socket.send(text(SyncEvent::Hello { cursor: sent })).await?;
+    // anfangs leer: so meldet der erste Abgleich jeden Tresor einmal
+    let mut vaults = HashMap::new();
+    send_vaults(s, &vault_user, &mut vaults, socket).await?;
     let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + PING, PING);
     let check = tokio::time::sleep(FALLBACK);
     tokio::pin!(check);
@@ -112,15 +129,42 @@ async fn run(
         }
         check.as_mut().reset(tokio::time::Instant::now() + FALLBACK);
         let now = cursor(&store).await?;
+        let mut any = send_vaults(s, &vault_user, &mut vaults, socket).await?;
         if now != sent {
             socket
                 .send(text(SyncEvent::Changed { cursor: now }))
                 .await?;
             sent = now;
+            any = true;
+        }
+        if any {
             // höchstens eins pro Sekunde: Weckrufe in dieser Zeit fasst `watch` zu einem zusammen
             tokio::time::sleep(TICK).await;
         }
     }
+}
+
+/// Meldet jeden Tresor, dessen Stand sich gegenüber `known` geändert hat (gelöschte mit `None`).
+async fn send_vaults(
+    s: &Arc<AppState>,
+    user: &Option<String>,
+    known: &mut HashMap<String, Option<String>>,
+    socket: &mut WebSocket,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    let now = vault_revs(s, user).await?;
+    let gone = known.keys().filter(|id| !now.contains_key(*id)).map(|id| (id.clone(), None));
+    let changed: Vec<_> = now
+        .iter()
+        .filter(|(id, rev)| known.get(*id) != Some(rev))
+        .map(|(id, rev)| (id.clone(), rev.clone()))
+        .chain(gone)
+        .collect();
+    for (id, directory_rev) in &changed {
+        let e = SyncEvent::Vault { id: id.clone(), directory_rev: directory_rev.clone() };
+        socket.send(text(e)).await?;
+    }
+    *known = now;
+    Ok(!changed.is_empty())
 }
 
 #[cfg(test)]
@@ -188,5 +232,29 @@ mod tests {
             .unwrap();
         assert_eq!(changed["type"], "changed");
         assert!(changed["cursor"].as_i64().unwrap() > 0);
+
+        // neuer Verzeichnisstand eines Tresors kommt als eigener Typ
+        let new_vault = Request::post("/api/vaults")
+            .header(header::COOKIE, &cookie)
+            .header(header::ORIGIN, &s.origin)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                r#"{"name":"T","wrappings":[{"kind":"recovery","data":"eA=="}]}"#,
+            ))
+            .unwrap();
+        let id = call(&s, new_vault).await.1["id"].as_str().unwrap().to_owned();
+        let put = Request::put(format!("/api/vaults/{id}/directory"))
+            .header(header::COOKIE, &cookie)
+            .header(header::ORIGIN, &s.origin)
+            .body(Body::from("chiffrat"))
+            .unwrap();
+        let rev = call(&s, put).await.1["directory_rev"].clone();
+        let mut last = serde_json::Value::Null;
+        while last["directory_rev"] != rev {
+            last = tokio::time::timeout(std::time::Duration::from_secs(3), next(&mut ws))
+                .await
+                .unwrap();
+            assert_eq!((last["type"].as_str(), last["id"].as_str()), (Some("vault"), Some(id.as_str())));
+        }
     }
 }

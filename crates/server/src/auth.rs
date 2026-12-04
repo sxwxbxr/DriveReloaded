@@ -152,11 +152,12 @@ async fn me(
 ) -> ApiResult<Json<Value>> {
     let mut body = me_body(&auth.user, s.max_upload);
     let files = s.store_for(&auth.user.id)?.files.clone();
-    let st = s.clone();
-    body["used_bytes"] = tokio::task::spawn_blocking(move || st.sizes.size(&files))
-        .await
-        .map_err(io::Error::other)?
-        .into();
+    let (st, id) = (s.clone(), auth.user.id.clone());
+    body["used_bytes"] =
+        tokio::task::spawn_blocking(move || Ok::<_, io::Error>(st.sizes.size(&files) + st.vaults.used_bytes(&id)?))
+            .await
+            .map_err(io::Error::other)??
+            .into();
     body["auth"] = match &auth.via {
         Via::Session { .. } => "session",
         Via::Token { kind, .. } => kind.as_str(),

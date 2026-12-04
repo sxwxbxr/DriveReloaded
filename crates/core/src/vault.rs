@@ -439,6 +439,12 @@ impl Vaults {
         files_in(&self.dir(user_id, id).join("blobs"))
     }
 
+    pub fn directory_path(&self, user_id: &str, id: &str, rev: &str) -> io::Result<PathBuf> {
+        check_blob_id(rev)?;
+        self.check(user_id, id)?;
+        Ok(self.dir(user_id, id).join("directory").join(rev))
+    }
+
     pub fn blob_path(&self, user_id: &str, id: &str, blob: &str) -> io::Result<PathBuf> {
         check_blob_id(blob)?;
         self.check(user_id, id)?;
