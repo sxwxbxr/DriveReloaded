@@ -131,7 +131,7 @@ export class HttpDriveApi implements DriveApi {
   }
 
   contentUrl(entry: DriveEntry): string {
-    return apiUrl('/files/content', { path: entry.path })
+    return apiUrl(entry.isDir ? '/files/zip' : '/files/content', { path: entry.path })
   }
 }
 

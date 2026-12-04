@@ -6,8 +6,10 @@
 //! - `remote_pending`: Server-Änderungen, die schon aus dem Journal geholt,
 //!   aber noch nicht verarbeitet sind. Sie werden zusammen mit dem Cursor
 //!   gespeichert, damit nach einem Abbruch keine Änderung verloren geht.
+//! - `synced_dirs` und `remote_dirs`: Ordner im letzten gemeinsamen Stand und
+//!   auf dem Server laut Journal, damit auch leere Ordner abgeglichen werden.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -17,7 +19,7 @@ use crate::hash::ContentHash;
 use crate::path::SyncPath;
 use crate::remote::{RemoteChange, RemoteChanges, RemoteFile, Revision};
 
-const SCHEMA_VERSION: i32 = 1;
+const SCHEMA_VERSION: i32 = 2;
 
 const SCHEMA: &str = "
     CREATE TABLE synced (
@@ -37,6 +39,14 @@ const SCHEMA: &str = "
         key   TEXT PRIMARY KEY,
         value TEXT NOT NULL
     );
+";
+
+/// Version 2: Ordner. Der Cursor wird verworfen, damit der nächste Abgleich
+/// den Vollstand samt aller Server-Ordner holt.
+const MIGRATE_TO_2: &str = "
+    CREATE TABLE synced_dirs (path TEXT PRIMARY KEY);
+    CREATE TABLE remote_dirs (path TEXT PRIMARY KEY);
+    DELETE FROM meta WHERE key = 'cursor';
 ";
 
 const CURSOR_KEY: &str = "cursor";
@@ -86,6 +96,9 @@ impl StateDb {
         let version: i32 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if version == 0 {
             conn.execute_batch(SCHEMA)?;
+        }
+        if version < 2 {
+            conn.execute_batch(MIGRATE_TO_2)?;
             conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
         Ok(Self { conn })
@@ -116,6 +129,44 @@ impl StateDb {
         Ok(files)
     }
 
+    pub fn synced_dirs(&self) -> SyncResult<BTreeSet<SyncPath>> {
+        self.dirs("SELECT path FROM synced_dirs")
+    }
+
+    pub fn remote_dirs(&self) -> SyncResult<BTreeSet<SyncPath>> {
+        self.dirs("SELECT path FROM remote_dirs")
+    }
+
+    fn dirs(&self, query: &str) -> SyncResult<BTreeSet<SyncPath>> {
+        let mut statement = self.conn.prepare(query)?;
+        let rows = statement.query_map([], |row| parse_path(row.get(0)?))?;
+        rows.collect::<Result<_, _>>().map_err(Into::into)
+    }
+
+    /// Der Ordner gibt es auf beiden Seiten.
+    pub fn record_dir(&mut self, path: &SyncPath) -> SyncResult<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT OR IGNORE INTO synced_dirs (path) VALUES (?1)",
+            [path.as_str()],
+        )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO remote_dirs (path) VALUES (?1)",
+            [path.as_str()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Den Ordner gibt es auf keiner Seite mehr.
+    pub fn forget_dir(&mut self, path: &SyncPath) -> SyncResult<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM synced_dirs WHERE path = ?1", [path.as_str()])?;
+        tx.execute("DELETE FROM remote_dirs WHERE path = ?1", [path.as_str()])?;
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn pending_remote(&self) -> SyncResult<PendingRemote> {
         let mut statement = self
             .conn
@@ -134,6 +185,7 @@ impl StateDb {
                 "INSERT INTO remote_pending (path) SELECT path FROM synced",
                 [],
             )?;
+            tx.execute("DELETE FROM remote_dirs", [])?;
         }
         for change in &remote.changes {
             match change {
@@ -142,7 +194,14 @@ impl StateDb {
                     params![file.path.as_str(), file.rev.0, file.hash.map(ContentHash::to_hex), to_sql_size(file.size)],
                 )?,
                 // Ein gelöschter Ordner nimmt alle Dateien darunter mit.
+                RemoteChange::Folder(path) => tx.execute(
+                    "INSERT OR IGNORE INTO remote_dirs (path) VALUES (?1)",
+                    [path.as_str()],
+                )?,
                 RemoteChange::Delete(path) => tx.execute(
+                    "DELETE FROM remote_dirs WHERE path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || '/'",
+                    [path.as_str()],
+                )? + tx.execute(
                     "INSERT OR REPLACE INTO remote_pending (path, rev, hash, size)
                      SELECT ?1, NULL, NULL, NULL
                      UNION SELECT path, NULL, NULL, NULL FROM synced
@@ -263,6 +322,47 @@ mod tests {
 
     fn upsert(raw: &str, rev: &str) -> RemoteChange {
         RemoteChange::Upsert(synced(raw, rev).as_remote())
+    }
+
+    #[test]
+    fn remote_folders_follow_the_journal() {
+        let mut db = StateDb::open_in_memory().unwrap();
+        db.store_remote_changes(&RemoteChanges {
+            cursor: 1,
+            changes: vec![
+                RemoteChange::Folder(path("A")),
+                RemoteChange::Folder(path("A/B")),
+                RemoteChange::Folder(path("AB")),
+            ],
+            is_full_listing: false,
+        })
+        .unwrap();
+        db.store_remote_changes(&RemoteChanges {
+            cursor: 2,
+            changes: vec![RemoteChange::Delete(path("A"))],
+            is_full_listing: false,
+        })
+        .unwrap();
+
+        assert_eq!(db.remote_dirs().unwrap(), BTreeSet::from([path("AB")]));
+    }
+
+    #[test]
+    fn upgrade_from_version_1_fetches_the_full_listing_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("state.db");
+        let conn = Connection::open(&file).unwrap();
+        conn.execute_batch(SCHEMA).unwrap();
+        conn.execute("INSERT INTO meta (key, value) VALUES ('cursor', '7')", [])
+            .unwrap();
+        conn.pragma_update(None, "user_version", 1).unwrap();
+        drop(conn);
+
+        let mut db = StateDb::open(&file).unwrap();
+
+        assert_eq!(db.cursor().unwrap(), None);
+        db.record_dir(&path("A")).unwrap();
+        assert_eq!(db.synced_dirs().unwrap(), BTreeSet::from([path("A")]));
     }
 
     #[test]

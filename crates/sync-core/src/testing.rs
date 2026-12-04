@@ -1,7 +1,7 @@
 //! Server-Attrappe für Tests: hält Dateien im Speicher, führt ein Journal
 //! und kann Netzfehler vortäuschen.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::sync::Mutex;
 
@@ -17,6 +17,7 @@ pub struct FakeRemote {
 #[derive(Default)]
 struct Inner {
     files: BTreeMap<SyncPath, (RemoteFile, Vec<u8>)>,
+    folders: BTreeSet<SyncPath>,
     journal: Vec<RemoteChange>,
     next_rev: u64,
     failures: Option<FailureInjection>,
@@ -106,6 +107,62 @@ impl FakeRemote {
         );
     }
 
+    /// Alle Ordner auf dem Server.
+    pub fn folders(&self) -> BTreeSet<SyncPath> {
+        self.lock().folders.clone()
+    }
+
+    /// Legt einen Ordner direkt auf dem Server an, etwa über das Webinterface.
+    pub fn mkdir(&self, path: &str) {
+        self.lock()
+            .add_folders(&SyncPath::new(path).expect("gültiger Testpfad"), true);
+    }
+
+    /// Benennt einen Ordner direkt auf dem Server um. Das Journal meldet es
+    /// wie der Server: Löschen des alten Pfads, dann alles unter dem neuen.
+    pub fn rename_folder(&self, from: &str, to: &str) {
+        let mut inner = self.lock();
+        let below = |path: &SyncPath| path.as_str().starts_with(&format!("{from}/"));
+        let moved = |path: &SyncPath| {
+            SyncPath::new(format!("{to}{}", &path.as_str()[from.len()..]))
+                .expect("gültiger Testpfad")
+        };
+        let folders: Vec<_> = inner.folders.iter().filter(|p| below(p)).cloned().collect();
+        let files: Vec<_> = inner
+            .files
+            .iter()
+            .filter(|(p, _)| below(p))
+            .map(|(_, entry)| entry.clone())
+            .collect();
+        let from = SyncPath::new(from).expect("gültiger Testpfad");
+        inner.remove_below(&from);
+        inner.journal.push(RemoteChange::Delete(from));
+        inner.add_folders(&SyncPath::new(to).expect("gültiger Testpfad"), true);
+        for folder in folders {
+            inner.add_folders(&moved(&folder), true);
+        }
+        for (mut file, bytes) in files {
+            file.path = moved(&file.path);
+            inner.files.insert(file.path.clone(), (file.clone(), bytes));
+            inner.journal.push(RemoteChange::Upsert(file));
+        }
+    }
+
+    /// Löscht eine Datei an der API vorbei (Samba): Das Journal erfährt nichts davon.
+    pub fn remove_unjournaled(&self, path: &str) {
+        let path = SyncPath::new(path).expect("gültiger Testpfad");
+        self.lock().files.remove(&path);
+    }
+
+    /// Benennt eine Datei direkt auf dem Server um, etwa über das Webinterface.
+    pub fn rename(&self, from: &str, to: &str) {
+        let from = SyncPath::new(from).expect("gültiger Testpfad");
+        let to = SyncPath::new(to).expect("gültiger Testpfad");
+        self.lock()
+            .rename(&from, &to)
+            .expect("Datei liegt auf dem Server");
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().expect("FakeRemote-Mutex vergiftet")
     }
@@ -128,7 +185,31 @@ impl Inner {
         }
     }
 
+    /// Legt `path` (mit `include_self`) und fehlende Elternordner an, wie
+    /// der Client es vor dem Hochladen tut.
+    fn add_folders(&mut self, path: &SyncPath, include_self: bool) {
+        let raw = path.as_str();
+        let mut ends: Vec<usize> = raw.match_indices('/').map(|(end, _)| end).collect();
+        if include_self {
+            ends.push(raw.len());
+        }
+        for end in ends {
+            let folder = SyncPath::new(&raw[..end]).expect("Teil eines gültigen Pfads");
+            if self.folders.insert(folder.clone()) {
+                self.journal.push(RemoteChange::Folder(folder));
+            }
+        }
+    }
+
+    fn remove_below(&mut self, folder: &SyncPath) {
+        let prefix = format!("{folder}/");
+        self.folders
+            .retain(|p| p != folder && !p.as_str().starts_with(&prefix));
+        self.files.retain(|p, _| !p.as_str().starts_with(&prefix));
+    }
+
     fn store(&mut self, path: SyncPath, bytes: Vec<u8>) -> RemoteFile {
+        self.add_folders(&path, false);
         self.next_rev += 1;
         let file = RemoteFile {
             path: path.clone(),
@@ -139,6 +220,17 @@ impl Inner {
         self.files.insert(path, (file.clone(), bytes));
         self.journal.push(RemoteChange::Upsert(file.clone()));
         file
+    }
+
+    /// Wie der Server: Löschen am alten, Anlegen am neuen Pfad, Revision bleibt.
+    fn rename(&mut self, from: &SyncPath, to: &SyncPath) -> Result<RemoteFile, RemoteError> {
+        let (mut file, bytes) = self.files.remove(from).ok_or(RemoteError::NotFound)?;
+        self.add_folders(to, false);
+        file.path = to.clone();
+        self.files.insert(to.clone(), (file.clone(), bytes));
+        self.journal.push(RemoteChange::Delete(from.clone()));
+        self.journal.push(RemoteChange::Upsert(file.clone()));
+        Ok(file)
     }
 }
 
@@ -168,9 +260,15 @@ impl Remote for FakeRemote {
             None => RemoteChanges {
                 cursor: end,
                 changes: inner
-                    .files
-                    .values()
-                    .map(|(file, _)| RemoteChange::Upsert(file.clone()))
+                    .folders
+                    .iter()
+                    .map(|folder| RemoteChange::Folder(folder.clone()))
+                    .chain(
+                        inner
+                            .files
+                            .values()
+                            .map(|(file, _)| RemoteChange::Upsert(file.clone())),
+                    )
                     .collect(),
                 is_full_listing: true,
             },
@@ -256,5 +354,57 @@ impl Remote for FakeRemote {
         } else {
             Ok(())
         }
+    }
+
+    fn move_file(
+        &self,
+        from: &SyncPath,
+        to: &SyncPath,
+        expected: &Revision,
+    ) -> Result<RemoteFile, RemoteError> {
+        let mut inner = self.lock();
+        let failure = inner.roll_failure();
+        if matches!(failure, Some(FailurePoint::Before)) {
+            return Err(unavailable());
+        }
+        let (file, _) = inner.files.get(from).ok_or(RemoteError::NotFound)?;
+        if &file.rev != expected || inner.files.contains_key(to) {
+            return Err(RemoteError::Conflict);
+        }
+        let moved = inner.rename(from, to)?;
+        if failure.is_some() {
+            Err(unavailable())
+        } else {
+            Ok(moved)
+        }
+    }
+
+    fn create_folder(&self, path: &SyncPath) -> Result<(), RemoteError> {
+        let mut inner = self.lock();
+        if inner.roll_failure().is_some() {
+            return Err(unavailable());
+        }
+        let parent = path.as_str().rsplit_once('/').map(|(parent, _)| parent);
+        if parent.is_some_and(|p| !inner.folders.iter().any(|f| f.as_str() == p)) {
+            return Err(RemoteError::NotFound);
+        }
+        if inner.folders.contains(path) || inner.files.contains_key(path) {
+            return Err(RemoteError::Conflict);
+        }
+        inner.add_folders(path, true);
+        Ok(())
+    }
+
+    fn delete_folder(&self, path: &SyncPath) -> Result<(), RemoteError> {
+        let mut inner = self.lock();
+        if inner.roll_failure().is_some() {
+            return Err(unavailable());
+        }
+        if !inner.folders.contains(path) {
+            return Err(RemoteError::NotFound);
+        }
+        inner.remove_below(path);
+        inner.journal.push(RemoteChange::Delete(path.clone()));
+        Ok(())
     }
 }

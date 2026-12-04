@@ -14,6 +14,12 @@ pub fn status_line(status: &Status) -> String {
         Status::Incomplete(report) if report.storage_full => {
             "Speicher auf dem Server voll, Hochladen pausiert".into()
         }
+        Status::Incomplete(report) if report.failed.is_empty() && report.too_large.is_empty() => {
+            format!(
+                "{} nicht abgelegt, Name gibt es schon in anderer Gross-/Kleinschreibung",
+                files(report.case_conflicts.len())
+            )
+        }
         Status::Incomplete(report) if report.failed.is_empty() => {
             format!("{} zu gross für den Server", files(report.too_large.len()))
         }
@@ -124,6 +130,7 @@ impl RecentChanges {
             ("Heruntergeladen", &report.downloaded),
             ("Hier gelöscht", &report.deleted_local),
             ("Auf dem Server gelöscht", &report.deleted_remote),
+            ("Umbenannt", &report.moved),
             ("Konfliktkopie", &report.conflict_copies),
         ];
         for (label, paths) in labelled {
@@ -164,6 +171,14 @@ mod tests {
         assert_eq!(
             status_line(&Status::Incomplete(too_large)),
             "2 Dateien zu gross für den Server"
+        );
+        let case = SyncReport {
+            case_conflicts: vec![path("a")],
+            ..SyncReport::default()
+        };
+        assert_eq!(
+            status_line(&Status::Incomplete(case)),
+            "1 Datei nicht abgelegt, Name gibt es schon in anderer Gross-/Kleinschreibung"
         );
         let full = SyncReport {
             storage_full: true,

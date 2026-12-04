@@ -14,7 +14,7 @@ use crate::ignore::TEMP_PREFIX;
 use crate::local_fs::checked_target;
 use crate::path::SyncPath;
 use crate::placeholder::Placeholders;
-use crate::plan::{self, Action, PlannedAction};
+use crate::plan::{self, Action, FolderAction, PlannedAction};
 use crate::remote::{Remote, RemoteError, RemoteFile, Revision};
 use crate::scan::{self, FileStat, LocalFile};
 use crate::state::{StateDb, SyncedFile};
@@ -32,6 +32,9 @@ pub struct SyncOptions {
     pub max_passes: usize,
     /// So lange ruhen Uploads, nachdem der Server „Speicher voll“ meldete.
     pub storage_full_pause: Duration,
+    /// Das lokale Dateisystem unterscheidet nicht nach Gross/Klein (Windows,
+    /// macOS): Server-Pfade, die sich nur darin unterscheiden, bleiben liegen.
+    pub case_insensitive: bool,
 }
 
 impl SyncOptions {
@@ -42,6 +45,7 @@ impl SyncOptions {
             allow_mass_deletion: None,
             max_passes: 5,
             storage_full_pause: Duration::from_secs(60 * 60),
+            case_insensitive: cfg!(any(windows, target_os = "macos")),
         }
     }
 }
@@ -52,12 +56,19 @@ pub struct SyncReport {
     pub downloaded: Vec<SyncPath>,
     pub deleted_local: Vec<SyncPath>,
     pub deleted_remote: Vec<SyncPath>,
+    /// Umbenannt oder verschoben, mit neuem Pfad.
+    pub moved: Vec<SyncPath>,
+    /// Ordner, die angelegt oder entfernt wurden.
+    pub folders: Vec<SyncPath>,
     /// Konfliktkopien, die angelegt wurden.
     pub conflict_copies: Vec<SyncPath>,
     /// Aktionen, die fehlschlugen und im nächsten Abgleich erneut versucht werden.
     pub failed: Vec<(SyncPath, String)>,
     /// Zu gross für den Server; erst eine geänderte Grösse wird erneut hochgeladen.
     pub too_large: Vec<SyncPath>,
+    /// Auf dem Server, aber hier nicht ablegbar, weil sich der Name nur in
+    /// Gross/Klein von einem anderen unterscheidet.
+    pub case_conflicts: Vec<SyncPath>,
     /// Uploads ruhen, weil der Speicher auf dem Server voll ist.
     pub storage_full: bool,
     /// Gesetzt, wenn Löschungen wegen des Schutzes zurückgehalten wurden.
@@ -70,6 +81,8 @@ impl SyncReport {
             + self.downloaded.len()
             + self.deleted_local.len()
             + self.deleted_remote.len()
+            + self.moved.len()
+            + self.folders.len()
             + self.conflict_copies.len()
     }
 }
@@ -156,15 +169,43 @@ impl<R: Remote> SyncEngine<R> {
     /// Ein Durchlauf; gibt die Zahl der geplanten Aktionen zurück.
     fn pass(&mut self, report: &mut SyncReport) -> SyncResult<usize> {
         self.fetch_remote_changes()?;
-        let base = self.state.synced_files()?;
+        let mut base = self.state.synced_files()?;
         let pending = self.state.pending_remote()?;
-        let remote = plan::remote_view(&base, &pending);
-        let local = scan::scan(&self.root, &base)?;
+        let mut remote = plan::remote_view(&base, &pending);
+        let mut tree = scan::scan(&self.root, &base)?;
+        let mut base_dirs = self.state.synced_dirs()?;
+        let mut remote_dirs = self.state.remote_dirs()?;
+        let mut collisions = BTreeSet::new();
+        if self.options.case_insensitive {
+            collisions = plan::case_collisions(
+                base.keys()
+                    .chain(&base_dirs)
+                    .chain(tree.files.keys())
+                    .chain(&tree.dirs),
+                remote.keys().chain(&remote_dirs),
+            );
+            base.retain(|path, _| !collisions.contains(path));
+            remote.retain(|path, _| !collisions.contains(path));
+            tree.files.retain(|path, _| !collisions.contains(path));
+            base_dirs.retain(|path| !collisions.contains(path));
+            remote_dirs.retain(|path| !collisions.contains(path));
+            tree.dirs.retain(|path| !collisions.contains(path));
+        }
+        report.case_conflicts = collisions.iter().cloned().collect();
+        let local = tree.files;
         let actions = plan::plan(&base, &local, &remote);
+        let folders = plan::plan_folders(&base_dirs, &tree.dirs, &remote_dirs, &remote);
 
-        let planned_paths: BTreeSet<&SyncPath> =
-            actions.iter().map(|planned| &planned.path).collect();
-        for path in pending.keys().filter(|path| !planned_paths.contains(path)) {
+        let planned_paths: BTreeSet<&SyncPath> = actions
+            .iter()
+            .flat_map(|planned| [Some(&planned.path), planned.action.moved_from()])
+            .flatten()
+            .collect();
+        // Kollisionen behalten ihre vorgemerkte Server-Änderung für später.
+        for path in pending
+            .keys()
+            .filter(|path| !planned_paths.contains(path) && !collisions.contains(*path))
+        {
             self.state.clear_pending(path)?;
         }
 
@@ -190,6 +231,15 @@ impl<R: Remote> SyncEngine<R> {
             }
         };
 
+        let (folder_deletions, folder_rest): (Vec<_>, Vec<_>) =
+            folders.iter().partition(|(_, action)| {
+                matches!(
+                    action,
+                    FolderAction::DeleteLocal | FolderAction::DeleteRemote
+                )
+            });
+        // Ordner vor ihren Dateien anlegen, erst nach ihnen entfernen (tiefste zuerst).
+        self.execute_folders(folder_rest, report)?;
         for planned in &actions {
             if planned.action.is_deletion() && !allow_deletions {
                 continue;
@@ -218,7 +268,88 @@ impl<R: Remote> SyncEngine<R> {
                 }
             }
         }
-        Ok(actions.len())
+        if allow_deletions {
+            self.execute_folders(folder_deletions.into_iter().rev().collect(), report)?;
+        }
+        Ok(actions.len() + folders.len())
+    }
+
+    fn execute_folders(
+        &mut self,
+        folders: Vec<&(SyncPath, FolderAction)>,
+        report: &mut SyncReport,
+    ) -> SyncResult<()> {
+        for (path, action) in folders {
+            match self.execute_folder(path, *action) {
+                Ok(true) => report.folders.push(path.clone()),
+                Ok(false) => {}
+                Err(SyncError::Remote(
+                    error @ (RemoteError::Unavailable(_) | RemoteError::Unauthorized),
+                )) => return Err(SyncError::Remote(error)),
+                Err(error) => {
+                    tracing::warn!(%path, %error, "Ordner-Aktion fehlgeschlagen");
+                    report.failed.push((path.clone(), error.to_string()));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Gibt zurück, ob sich auf einer Seite etwas geändert hat.
+    fn execute_folder(&mut self, path: &SyncPath, action: FolderAction) -> SyncResult<bool> {
+        let changed = match action {
+            FolderAction::CreateLocal => {
+                let target = checked_target(&self.root, path, true)?;
+                match std::fs::create_dir(&target) {
+                    Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e.into()),
+                    _ => {}
+                }
+                if !std::fs::symlink_metadata(&target)?.is_dir() {
+                    return Err(io::Error::other(format!("{path} ist lokal eine Datei")).into());
+                }
+                self.state.record_dir(path)?;
+                true
+            }
+            FolderAction::CreateRemote => {
+                match self.remote.create_folder(path) {
+                    Ok(()) | Err(RemoteError::Conflict) => {}
+                    Err(e) => return Err(e.into()),
+                }
+                self.state.record_dir(path)?;
+                true
+            }
+            FolderAction::Record => {
+                self.state.record_dir(path)?;
+                false
+            }
+            FolderAction::DeleteLocal => {
+                let target = checked_target(&self.root, path, false)?;
+                // Nur leere Ordner: Was noch darin liegt, ist neu oder wird
+                // gerade abgeglichen und darf nicht verschwinden.
+                match std::fs::remove_dir(&target) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => return Ok(false),
+                    Err(e) => return Err(e.into()),
+                }
+                self.state.forget_dir(path)?;
+                true
+            }
+            FolderAction::DeleteRemote => {
+                // shortcut: Legt jemand zwischen Journal-Abruf und Löschen eine Datei hinein, landet sie im Server-Papierkorb (wiederherstellbar); schliessen erst mit if_match auf Ordner.
+                match self.remote.delete_folder(path) {
+                    Ok(()) | Err(RemoteError::NotFound) => {}
+                    Err(e) => return Err(e.into()),
+                }
+                self.state.forget_dir(path)?;
+                true
+            }
+            FolderAction::Forget => {
+                self.state.forget_dir(path)?;
+                false
+            }
+        };
+        Ok(changed)
     }
 
     fn fetch_remote_changes(&mut self) -> SyncResult<()> {
@@ -258,7 +389,82 @@ impl<R: Remote> SyncEngine<R> {
                 self.state.forget(path)?;
                 Ok(Outcome::Done)
             }
+            Action::MoveRemote { from, expected } => {
+                self.move_remote(from, path, expected, &local[path])
+            }
+            Action::MoveLocal { from, expected } => {
+                self.move_local(from, path, expected, &remote[path])
+            }
         }
+    }
+
+    fn move_remote(
+        &mut self,
+        from: &SyncPath,
+        to: &SyncPath,
+        expected: &Revision,
+        scanned: &LocalFile,
+    ) -> SyncResult<Outcome> {
+        let moved = match self.remote.move_file(from, to, expected) {
+            Err(RemoteError::Conflict) => return Ok(Outcome::Superseded),
+            // An der API vorbei gelöscht (Samba): vergessen, dann lädt der
+            // nächste Durchlauf die Datei neu hoch, statt ewig zu verschieben.
+            Err(RemoteError::NotFound) => {
+                self.state.forget(from)?;
+                return Ok(Outcome::Superseded);
+            }
+            result => result?,
+        };
+        // Zeit aus dem Scan: Wurde die Datei inzwischen geändert, liest der
+        // nächste Scan sie neu ein und lädt die Änderung hoch.
+        self.state.forget(from)?;
+        self.state.record_synced(&synced_file(
+            to,
+            &moved.rev,
+            scanned.hash,
+            scanned.size,
+            scanned.mtime_ns,
+        ))?;
+        Ok(Outcome::Done)
+    }
+
+    fn move_local(
+        &mut self,
+        from: &SyncPath,
+        to: &SyncPath,
+        expected: &LocalFile,
+        remote: &RemoteFile,
+    ) -> SyncResult<Outcome> {
+        let source = checked_target(&self.root, from, false)?;
+        if local_hash(&source, Some(expected.hash))? != Some(expected.hash) {
+            return Ok(Outcome::Superseded);
+        }
+        if is_placeholder(&source)? {
+            // Die Kennung im Platzhalter nennt den alten Server-Pfad; ein
+            // neuer Platzhalter kostet keinen Download.
+            std::fs::remove_file(&source)?;
+            self.state.forget(from)?;
+            return self.download(to, None, remote);
+        }
+        let target = checked_target(&self.root, to, true)?;
+        // Nur Gross/Klein geändert: Auf Windows und macOS ist das Ziel
+        // dieselbe Datei. Sonst nie etwas überschreiben, das inzwischen da ist.
+        // shortcut: Zwischen Prüfung und Umbenennen bleibt ein Zeitfenster von Millisekunden, wie beim Herunterladen.
+        let case_only = from.as_str().to_lowercase() == to.as_str().to_lowercase();
+        if !case_only && std::fs::symlink_metadata(&target).is_ok() {
+            return Ok(Outcome::Superseded);
+        }
+        std::fs::rename(&source, &target)?;
+        let stat = FileStat::read(&target)?;
+        self.state.forget(from)?;
+        self.state.record_synced(&synced_file(
+            to,
+            &remote.rev,
+            expected.hash,
+            stat.size,
+            stat.mtime_ns,
+        ))?;
+        Ok(Outcome::Done)
     }
 
     fn upload(
@@ -469,6 +675,7 @@ fn record(report: &mut SyncReport, planned: &PlannedAction) {
         Action::DeleteLocal { .. } => report.deleted_local.push(path),
         Action::DeleteRemote { .. } => report.deleted_remote.push(path),
         Action::Conflict { .. } => report.conflict_copies.push(path),
+        Action::MoveRemote { .. } | Action::MoveLocal { .. } => report.moved.push(path),
         Action::RecordSynced { .. } | Action::Forget => {}
     }
 }

@@ -21,4 +21,8 @@ describe('entryMenu', () => {
     expect(labels(entry('~mia/Plan.pdf'))).not.toContain('Teilen')
     expect(labels(entry('Geheim.txt', true))).not.toContain('Teilen')
   })
+
+  it('offers downloading folders too', () => {
+    expect(labels({ ...entry('Belege'), isDir: true })).toEqual(['Öffnen', 'Herunterladen', 'Zu Favoriten', 'Teilen', 'Umbenennen', 'Verschieben', 'In den Papierkorb'])
+  })
 })

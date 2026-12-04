@@ -99,6 +99,12 @@ describe('HttpDriveApi', () => {
     expect(entry).toMatchObject({ path: 'Belege/Scan.pdf', size: 4, mime: 'application/pdf' })
   })
 
+  it('downloads folders as ZIP', () => {
+    const folder = { id: 'f', name: 'Belege', path: 'A/Belege', isDir: true, size: 0, modified: 0 }
+    expect(api.contentUrl(folder)).toBe('/api/files/zip?path=A%2FBelege')
+    expect(api.contentUrl({ ...folder, name: 'x.pdf', path: 'x.pdf', isDir: false })).toBe('/api/files/content?path=x.pdf')
+  })
+
   it('rejects instead of hanging on an unreadable upload answer', async () => {
     class BrokenXhr {
       status = 200

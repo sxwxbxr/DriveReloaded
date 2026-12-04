@@ -44,6 +44,6 @@ export interface DriveApi {
   listShares(): Promise<OutgoingShare[]>
   /** DELETE /shares/{id} */
   endShare(id: string): Promise<void>
-  /** GET /files/content, taugt direkt als Download-Link */
+  /** GET /files/content, bei Ordnern /files/zip; taugt direkt als Download-Link */
   contentUrl(entry: DriveEntry): string
 }

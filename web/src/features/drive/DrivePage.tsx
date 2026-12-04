@@ -71,7 +71,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
       if (entry.isDir && section.capabilities.browse) navigate(folderHref(entry.path))
       else if (!entry.isDir) setPreview({ entry, src: api.contentUrl(entry) })
     },
-    download: (entry) => startDownload(api.contentUrl(entry), entry.name),
+    download: (entry) => startDownload(api.contentUrl(entry), entry.isDir ? `${entry.name}.zip` : entry.name),
     rename: (entry) => setRenaming({ entry }),
     move: (entry) => setMoving(targetsOf(entry)),
     share: (entry) => setSharing(entry),
@@ -138,14 +138,12 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
     }
   }
 
-  const downloadAll = (targets: DriveEntry[]) => targets.filter((e) => !e.isDir).forEach(commands.download)
-
   /** Was mit mehreren Einträgen zugleich geht; Umbenennen und Teilen bleiben beim einzelnen. */
   const selectionMenu = (targets: DriveEntry[]): MenuItem[] => {
     const { edit, restore } = section.capabilities
     if (restore) return [{ label: `${targets.length} wiederherstellen`, icon: 'recent', onSelect: () => restoreAll(targets) }]
     const items: MenuItem[] = []
-    if (targets.some((e) => !e.isDir)) items.push({ label: 'Herunterladen', icon: 'download', onSelect: () => downloadAll(targets) })
+    items.push({ label: 'Herunterladen', icon: 'download', onSelect: () => targets.forEach(commands.download) })
     if (edit) {
       items.push({ label: 'Verschieben', icon: 'folder', onSelect: () => setMoving(targets) })
       items.push({ label: `${targets.length} in den Papierkorb`, icon: 'trash', onSelect: () => trashAll(targets) })
