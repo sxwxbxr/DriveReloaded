@@ -3,6 +3,8 @@
 
 use std::sync::Arc;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD_PAD_INDIFFERENT;
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{Implementation, ServerCapabilities, ServerConfig};
@@ -15,8 +17,9 @@ use crate::policy::{Denied, DrivePath, Policy, Scope};
 use crate::text::{self, TextPage};
 
 /// Werkzeuge, die nur ein Zugang mit Scope `write` angeboten bekommt.
-pub const WRITE_TOOLS: [&str; 5] = [
+pub const WRITE_TOOLS: [&str; 6] = [
     "write_text_file",
+    "write_file",
     "create_folder",
     "move_item",
     "move_to_trash",
@@ -83,6 +86,16 @@ pub struct WriteArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct WriteFileArgs {
+    /// Pfad der Datei. Der Ordner muss existieren.
+    pub path: String,
+    /// Inhalt als Base64 (Standard-Alphabet, mit oder ohne `=` am Ende).
+    pub content_base64: String,
+    /// Zum Überschreiben die `rev` aus file_info. Ohne `if_match` wird nur eine neue Datei angelegt.
+    pub if_match: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct MoveArgs {
     /// Bisheriger Pfad.
     pub from: String,
@@ -137,6 +150,23 @@ impl<A: DriveApi> DriveTools<A> {
             policy: Arc::new(policy),
             tool_router,
         }
+    }
+
+    /// Gemeinsamer Weg aller Schreibwerkzeuge: Pfad prüfen, dann PUT (Überschreiben nur mit `if_match`).
+    async fn store(
+        &self,
+        path: &str,
+        content: Vec<u8>,
+        if_match: Option<&str>,
+    ) -> ToolResult<Done> {
+        let path = self.policy.writable(path).map_err(fail)?;
+        self.api
+            .write(path.as_str(), content, if_match)
+            .await
+            .map_err(fail)?;
+        Ok(Json(Done {
+            path: path.as_str().to_owned(),
+        }))
     }
 
     /// Lässt nur Einträge durch, die der Client sehen darf, und ergänzt fehlende Pfade.
@@ -266,15 +296,24 @@ impl<A: DriveApi> DriveTools<A> {
         annotations(read_only_hint = false, destructive_hint = false)
     )]
     async fn write_text_file(&self, Parameters(args): Parameters<WriteArgs>) -> ToolResult<Done> {
-        let path = self.policy.writable(&args.path).map_err(fail)?;
-        let content = args.content.into_bytes();
-        self.api
-            .write(path.as_str(), content, args.if_match.as_deref())
+        self.store(
+            &args.path,
+            args.content.into_bytes(),
+            args.if_match.as_deref(),
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Legt eine beliebige Datei an (PDF, Bild, Office …), Inhalt als Base64. Zum Überschreiben if_match = rev aus file_info; die alte Fassung bleibt als Version.",
+        annotations(read_only_hint = false, destructive_hint = false)
+    )]
+    async fn write_file(&self, Parameters(args): Parameters<WriteFileArgs>) -> ToolResult<Done> {
+        let content = STANDARD_PAD_INDIFFERENT
+            .decode(args.content_base64.trim())
+            .map_err(|e| format!("content_base64 ist kein gültiges Base64: {e}"))?;
+        self.store(&args.path, content, args.if_match.as_deref())
             .await
-            .map_err(fail)?;
-        Ok(Json(Done {
-            path: path.as_str().to_owned(),
-        }))
     }
 
     #[tool(
@@ -590,6 +629,40 @@ mod tests {
                 .err()
                 .unwrap()
                 .contains("inzwischen geändert")
+        );
+    }
+
+    #[tokio::test]
+    async fn write_file_stores_any_bytes_and_rejects_bad_base64() {
+        let t = tools_with(Scope::ReadWrite);
+        let args = |b64: &str| {
+            Parameters(WriteFileArgs {
+                path: "Notizen/bericht.pdf".into(),
+                content_base64: b64.into(),
+                if_match: None,
+            })
+        };
+        // %PDF, Nullbyte und 0xFF: kein gültiges UTF-8, muss unverändert ankommen.
+        t.write_file(args("JVBERgD/")).await.unwrap();
+        assert_eq!(
+            t.api.read("Notizen/bericht.pdf").await.unwrap(),
+            b"%PDF\0\xff"
+        );
+        assert!(
+            t.write_file(args("kein base64!"))
+                .await
+                .err()
+                .unwrap()
+                .contains("Base64")
+        );
+        assert!(
+            t.write_file(Parameters(WriteFileArgs {
+                path: "Tresor/x.bin".into(),
+                content_base64: "AA==".into(),
+                if_match: None,
+            }))
+            .await
+            .is_err()
         );
     }
 

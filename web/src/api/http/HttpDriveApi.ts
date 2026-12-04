@@ -2,7 +2,8 @@ import { joinPath, parentOf } from '../../shared/lib/paths'
 import type { DriveApi } from '../DriveApi'
 import type { components } from '../schema.gen'
 import { ApiError, NetworkError, type Account, type DriveEntry, type EntryId, type OutgoingShare, type TokenScope, type TrashedEntry, type UploadProgress } from '../types'
-import { apiUrl, errorFromStatus, requestJson } from './request'
+import { apiUrl, parseXhrError, requestJson } from './request'
+import { TUS_FROM_BYTES, tusSupported, tusUpload } from './tus'
 
 type WireEntry = components['schemas']['Entry']
 type WireTrashEntry = components['schemas']['TrashEntry']
@@ -85,7 +86,15 @@ export class HttpDriveApi implements DriveApi {
     return (await requestJson<{ path: string }>('POST', apiUrl(`/trash/${encodeURIComponent(trashId)}/restore`))).path
   }
 
-  upload(parentPath: string, file: File, onProgress?: (progress: UploadProgress) => void, ifMatch?: string, signal?: AbortSignal): Promise<DriveEntry> {
+  async upload(parentPath: string, file: File, onProgress?: (progress: UploadProgress) => void, ifMatch?: string, signal?: AbortSignal): Promise<DriveEntry> {
+    // Über Cloudflare gehen höchstens 100 MB je Anfrage; Grösseres in Stücken, die nach Abbruch weiterlaufen.
+    if (file.size > TUS_FROM_BYTES && (await tusSupported())) {
+      return toEntry(await tusUpload(joinPath(parentPath, file.name), file, onProgress, ifMatch, signal), parentPath)
+    }
+    return this.putFile(parentPath, file, onProgress, ifMatch, signal)
+  }
+
+  private putFile(parentPath: string, file: File, onProgress?: (progress: UploadProgress) => void, ifMatch?: string, signal?: AbortSignal): Promise<DriveEntry> {
     const path = joinPath(parentPath, file.name)
     // XMLHttpRequest statt fetch, weil nur er Upload-Fortschritt meldet.
     return new Promise((resolve, reject) => {
@@ -161,12 +170,3 @@ export function toTrashed(wire: WireTrashEntry): TrashedEntry {
   }
 }
 
-function parseXhrError(xhr: XMLHttpRequest): ApiError {
-  let body: unknown = null
-  try {
-    body = JSON.parse(xhr.responseText)
-  } catch {
-    // Kein JSON, etwa eine Fehlerseite eines Proxys: bleibt `internal`.
-  }
-  return errorFromStatus(xhr.status, body, xhr.statusText)
-}

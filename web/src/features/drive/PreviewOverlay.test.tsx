@@ -21,6 +21,7 @@ describe('previewKind', () => {
     expect(previewKind('application/pdf')).toBe('pdf')
     expect(previewKind('text/markdown')).toBe('text')
     expect(previewKind('application/json')).toBe('text')
+    expect(previewKind('application/vnd.openxmlformats-officedocument.wordprocessingml.document')).toBe('word')
     expect(previewKind('application/zip')).toBe('none')
     expect(previewKind(undefined)).toBe('none')
   })
@@ -107,5 +108,19 @@ describe('PreviewOverlay', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Schliessen' }))
     expect(confirm).toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('shows Word documents in a sandboxed frame', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('docx')))
+    vi.doMock('docx-preview', () => ({
+      renderAsync: async (_blob: Blob, body: HTMLElement, styles: HTMLElement) => {
+        styles.innerHTML = '<style>p{}</style>'
+        body.innerHTML = '<section><p>Hallo</p></section>'
+      },
+    }))
+    show(entry('Brief.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'))
+    const frame = await screen.findByTitle('Brief.docx')
+    expect(frame).toHaveAttribute('sandbox', '')
+    expect(frame.getAttribute('srcdoc')).toContain('<p>Hallo</p>')
   })
 })

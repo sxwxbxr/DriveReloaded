@@ -507,6 +507,43 @@ impl Store {
         self.install(&target, &tmp, &hash, |t| check_write(t, if_match))
     }
 
+    /// Prüft vorab, ob `write` an `rel` gelingen würde (Elternordner, Name, kein Ordner, `if_match`).
+    /// Für Uploads in Stücken, damit ein Fehler vor dem ersten Byte kommt statt nach 50 GB.
+    pub fn check_write_at(&self, rel: &str, if_match: Option<&str>) -> io::Result<()> {
+        let target = self.new_target(rel)?;
+        if target.is_dir() {
+            return Err(io::Error::new(
+                io::ErrorKind::IsADirectory,
+                "Ziel ist ein Ordner",
+            ));
+        }
+        check_write(&target, if_match)
+    }
+
+    /// Wie `write`, übernimmt aber die fertige Datei `src` (gleiche Platte) per rename statt zu kopieren.
+    /// Scheitert die Prüfung (`if_match`, Ordner), bleibt `src` unberührt liegen.
+    pub fn adopt(
+        &self,
+        rel: &str,
+        src: &Path,
+        hash: &str,
+        if_match: Option<&str>,
+    ) -> io::Result<fs::Entry> {
+        let target = self.new_target(rel)?;
+        let tmp = self.tmp_path();
+        self.install(&target, &tmp, hash, |t| {
+            if t.is_dir() {
+                return Err(io::Error::new(
+                    io::ErrorKind::IsADirectory,
+                    "Ziel ist ein Ordner",
+                ));
+            }
+            check_write(t, if_match)?;
+            // erst nach bestandener Prüfung und unter der Sperre: sonst ginge der Upload bei 409 verloren
+            std::fs::rename(src, &tmp)
+        })
+    }
+
     fn tmp_path(&self) -> PathBuf {
         let seq = self.tmp_seq.fetch_add(1, Ordering::Relaxed);
         self.meta.join("tmp").join(seq.to_string())
@@ -1152,6 +1189,27 @@ mod tests {
         }
         // nur oberste Ebene ist reserviert
         s.create_folder("Fotos/@ok").unwrap();
+    }
+
+    #[test]
+    fn adopt_keeps_the_upload_when_the_check_fails() {
+        let s = store("adopt");
+        let src = s.files.parent().unwrap().join("upload.bin");
+        std::fs::write(&src, b"gross").unwrap();
+        let hash = blake3::hash(b"gross").to_hex().to_string();
+        s.write("a.bin", b"alt", None).unwrap();
+
+        // ohne if_match auf bestehende Datei: 409, der Upload bleibt liegen
+        assert!(s.check_write_at("a.bin", None).is_err());
+        assert!(s.adopt("a.bin", &src, &hash, None).is_err());
+        assert!(src.exists());
+
+        let rev = s.entry("a.bin").unwrap().rev;
+        let e = s.adopt("a.bin", &src, &hash, Some(&rev)).unwrap();
+        assert!(!src.exists());
+        assert_eq!(e.blake3.as_deref(), Some(hash.as_str()));
+        assert_eq!(std::fs::read(s.files.join("a.bin")).unwrap(), b"gross");
+        assert_eq!(s.versions("a.bin").unwrap().len(), 1);
     }
 
     #[test]

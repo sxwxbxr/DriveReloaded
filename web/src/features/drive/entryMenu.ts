@@ -6,6 +6,7 @@ export interface EntryCommands {
   open: (entry: DriveEntry) => void
   download: (entry: DriveEntry) => void
   rename: (entry: DriveEntry) => void
+  move: (entry: DriveEntry) => void
   share: (entry: DriveEntry) => void
   trash: (entry: DriveEntry) => void
   restore: (entry: DriveEntry) => void
@@ -22,6 +23,7 @@ export function entryMenu(section: Section, entry: DriveEntry, commands: EntryCo
   if (edit && isOwn(entry)) items.push({ label: 'Teilen', icon: 'shared', onSelect: () => commands.share(entry) })
   if (edit) {
     items.push({ label: 'Umbenennen', icon: 'edit', onSelect: () => commands.rename(entry) })
+    items.push({ label: 'Verschieben', icon: 'folder', onSelect: () => commands.move(entry) })
     items.push('separator', { label: 'In den Papierkorb', icon: 'trash', onSelect: () => commands.trash(entry) })
   }
   return items

@@ -1,10 +1,13 @@
 import type { KeyboardEvent, MouseEvent } from 'react'
 import type { DriveEntry } from '../../api/types'
 import type { Point } from '../../shared/ui/menuPosition'
+import type { SelectMode } from './selection'
 
 /** Was Liste und Raster an die Seite melden. Beide Ansichten teilen sich diese Handler. */
 export interface EntryHandlers {
-  onSelect: (entry: DriveEntry) => void
+  onSelect: (entry: DriveEntry, mode: SelectMode) => void
+  onSelectAll: () => void
+  onSelectNone: () => void
   onOpen: (entry: DriveEntry) => void
   onMenu: (entry: DriveEntry, at: Point) => void
   onDelete: (entry: DriveEntry) => void
@@ -26,9 +29,15 @@ export function belowElement(element: HTMLElement): Point {
 }
 
 /** Auf Touch-Geräten gibt es keinen Doppelklick, dort öffnet ein Tippen wie in Google Drive. */
-export function entryClick(entry: DriveEntry, handlers: EntryHandlers): void {
-  if (window.matchMedia?.('(pointer: coarse)').matches) handlers.onOpen(entry)
-  else handlers.onSelect(entry)
+export function entryClick(event: MouseEvent, entry: DriveEntry, handlers: EntryHandlers): void {
+  const mode = selectMode(event)
+  if (mode === 'single' && window.matchMedia?.('(pointer: coarse)').matches) handlers.onOpen(entry)
+  else handlers.onSelect(entry, mode)
+}
+
+function selectMode(event: MouseEvent | KeyboardEvent): SelectMode {
+  if (event.shiftKey) return 'range'
+  return event.ctrlKey || event.metaKey ? 'toggle' : 'single'
 }
 
 export function entryKeyDown(event: KeyboardEvent, entry: DriveEntry, handlers: EntryHandlers): void {
@@ -38,5 +47,13 @@ export function entryKeyDown(event: KeyboardEvent, entry: DriveEntry, handlers: 
   } else if (event.key === 'Delete') {
     event.preventDefault()
     handlers.onDelete(entry)
+  } else if (event.key === ' ' && (event.ctrlKey || event.metaKey || event.shiftKey)) {
+    // Tastatur-Gegenstück zu Strg- und Umschalt-Klick; Leertaste allein klickt wie gewohnt.
+    event.preventDefault()
+    handlers.onSelect(entry, selectMode(event))
+  } else if (event.key === 'a' && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault()
+    handlers.onSelectAll()  } else if (event.key === 'Escape') {
+    handlers.onSelectNone()
   }
 }

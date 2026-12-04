@@ -1,0 +1,20 @@
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 4px 8px;
+  border-radius: var(--radius-l);
+  background: var(--color-hover-row);
+}
+
+.count {
+  margin-right: auto;
+  font-weight: 500;
+}
+
+.action {
+  height: 36px;
+  padding: 0 12px;
+}

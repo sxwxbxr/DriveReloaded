@@ -6,20 +6,20 @@ import styles from './FileGrid.module.css'
 
 interface FileGridProps extends EntryHandlers {
   entries: DriveEntry[]
-  selectedId: EntryId | null
+  selectedIds: ReadonlySet<EntryId>
   hasActions: boolean
 }
 
-export function FileGrid({ entries, selectedId, hasActions, ...handlers }: FileGridProps) {
+export function FileGrid({ entries, selectedIds, hasActions, ...handlers }: FileGridProps) {
   return (
     <ul className={styles.grid} aria-label="Dateien">
       {entries.map((entry) => (
         <li key={entry.id} className={styles.item}>
           <button
             type="button"
-            aria-pressed={entry.id === selectedId}
+            aria-pressed={selectedIds.has(entry.id)}
             className={styles.card}
-            onClick={() => entryClick(entry, handlers)}
+            onClick={(event) => entryClick(event, entry, handlers)}
             onDoubleClick={() => handlers.onOpen(entry)}
             onKeyDown={(event) => entryKeyDown(event, entry, handlers)}
             onContextMenu={(event) => {

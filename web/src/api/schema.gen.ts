@@ -90,7 +90,7 @@ export interface paths {
          *     Bricht der Upload ab, bleibt die bisherige Fassung unverändert.
          *     Reicht der Platz nicht (Platte abzüglich 1 GB Reserve, oder `quota_bytes` in der eigenen Ablage)
          *     → 507 `insufficient_storage`, mit Content-Length schon vor dem Hochladen.
-         *     Über Cloudflare (öffentliche Adresse, später) gelten höchstens 100 MB je Anfrage; dafür kommt tus (/uploads).
+         *     Über Cloudflare (öffentliche Adresse) gelten höchstens 100 MB je Anfrage; grössere Dateien über /uploads (in Stücken).
          */
         put: {
             parameters: {
@@ -165,6 +165,201 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload in Stücken anlegen (tus 1.0.0, Erweiterungen creation und termination)
+         * @description Für Dateien, die nicht in eine Anfrage passen (über Cloudflare höchstens 100 MB je Anfrage)
+         *     oder nach einem Abbruch fortgesetzt werden sollen. Protokoll: tus 1.0.0 (https://tus.io/protocols/resumable-upload),
+         *     also auch mit tus-js-client nutzbar. Ablauf: POST legt an → PATCH je Stück → nach dem letzten
+         *     Stück setzt der Server die Datei wie PUT /files ein (alte Fassung wird Version).
+         *     Prüft schon beim Anlegen: Pfad und Elternordner (404), Schreibrecht (403), `if_match`/Neuanlage
+         *     (409/412), Grösse gegen `max_upload_bytes` (413), Platz und Kontingent (507). Beim Abschluss
+         *     prüft der Server alles noch einmal, denn in der Zwischenzeit kann sich die Ablage ändern.
+         *     Ein angelegter Upload gehört dem anlegenden Nutzer; andere bekommen 404.
+         *     Verfällt 24 h nach dem letzten Stück (`Upload-Expires`), dann 404; angefangene Daten werden gelöscht.
+         *     Empfohlene Stückgrösse: 50 MB.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "Tus-Resumable": "1.0.0";
+                    "Upload-Length": number;
+                    /**
+                     * @description tus-Format: kommagetrennte Paare `schlüssel base64(wert)`. Pflicht: `path` (wie bei PUT /files).
+                     *     Optional: `if_match` (rev, wie bei PUT /files). Andere Schlüssel (z. B. `filename`) ignoriert der Server.
+                     */
+                    "Upload-Metadata": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Angelegt */
+                201: {
+                    headers: {
+                        /** @description URL des Uploads, z. B. `/api/uploads/<id>` */
+                        Location?: string;
+                        "Tus-Resumable"?: string;
+                        /** @description RFC 7231-Datum */
+                        "Upload-Expires"?: string;
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        /** Fähigkeiten (tus) */
+        options: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description `Tus-Version: 1.0.0`, `Tus-Extension: creation,termination,expiration`, `Tus-Max-Size` = `max_upload_bytes`. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/uploads/{id}": {
+        parameters: {
+            query?: never;
+            header: {
+                "Tus-Resumable": "1.0.0";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Upload verwerfen (tus termination) */
+        delete: {
+            parameters: {
+                query?: never;
+                header: {
+                    "Tus-Resumable": "1.0.0";
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Verworfen */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        /** Stand abfragen, um fortzusetzen */
+        head: {
+            parameters: {
+                query?: never;
+                header: {
+                    "Tus-Resumable": "1.0.0";
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description `Upload-Offset` (so viele Bytes sind sicher auf der Platte), `Upload-Length`, `Upload-Expires`, `Cache-Control: no-store` */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Unbekannt */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        /**
+         * Nächstes Stück anhängen
+         * @description `Upload-Offset` muss dem Stand auf dem Server entsprechen, sonst 409 `conflict` (dann mit HEAD
+         *     neu aufsetzen). Mehr als bis `Upload-Length` → 400 `invalid_input`.
+         *     Das Stück ist erst nach der Antwort sicher; bricht es ab, zählt nur, was HEAD danach meldet.
+         *     Letztes Stück: der Server setzt die Datei ein und antwortet 200 mit dem neuen `Entry`
+         *     (tus-Clients werten jede 2xx-Antwort als Erfolg). Scheitert das Einsetzen (409/412, 403, 507),
+         *     bleibt der Upload bestehen, bis er verfällt oder per DELETE verworfen wird.
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header: {
+                    "Tus-Resumable": "1.0.0";
+                    "Upload-Offset": number;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/offset+octet-stream": string;
+                };
+            };
+            responses: {
+                /** @description Letztes Stück, Datei eingesetzt */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Entry"];
+                    };
+                };
+                /** @description Angehängt; `Upload-Offset` = neuer Stand, `Upload-Expires` */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
         trace?: never;
     };
     "/files/content": {
@@ -421,6 +616,52 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["Entry"][];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Eigene Änderungen, neueste zuerst
+         * @description Protokolliert werden nur Änderungen über die API: `upload` (PUT /files und Abschluss von /uploads),
+         *     `create_folder`, `move`, `delete`, `restore` (Papierkorb), `restore_version`, `share`, `unshare`.
+         *     Was über Samba oder direkt auf dem Pi geschieht, fehlt. Einträge bleiben 90 Tage.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Nur Einträge mit kleinerer id (nächste Seite: id des letzten Eintrags) */
+                    before?: number;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Einträge */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Activity"][];
                     };
                 };
                 default: components["responses"]["Error"];
@@ -1984,6 +2225,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Änderungen aller Nutzer (nur Admin) */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Nur Einträge mit kleinerer id (nächste Seite: id des letzten Eintrags) */
+                    before?: number;
+                    limit?: number;
+                    /** @description Nur dieser Nutzername; unbekannt → 404 */
+                    user?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Einträge */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Activity"][];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/invites": {
         parameters: {
             query?: never;
@@ -2367,6 +2651,25 @@ export interface components {
             blake3?: string | null;
             /** @description Liegt im Tresor. (planned) */
             vault?: boolean;
+        };
+        Activity: {
+            id: number;
+            at: number;
+            /** @description Nutzername */
+            user: string;
+            /**
+             * @description Zugang: Web-Sitzung oder Token-Art
+             * @enum {string}
+             */
+            via: "session" | "mcp" | "device";
+            /** @description id der Sitzung bzw. des Tokens (Namen über /sessions, /tokens) */
+            client_id: string;
+            /** @enum {string} */
+            action: "upload" | "create_folder" | "move" | "delete" | "restore" | "restore_version" | "share" | "unshare";
+            /** @description Pfad wie der Handelnde ihn sah; bei move die Quelle */
+            path: string;
+            /** @description move: neuer Pfad; share/unshare: Nutzername des Empfängers */
+            to: string | null;
         };
         TrashEntry: {
             id: number;
