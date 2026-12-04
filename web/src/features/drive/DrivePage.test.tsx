@@ -201,6 +201,14 @@ describe('Nutzerseite', () => {
     expect(screen.getByRole('button', { name: 'Belege' }).closest('tr')!.querySelector('p')).toBeNull()
   })
 
+  it('still finds files by name when the content search fails', async () => {
+    const failing = vi.spyOn(MockDriveApi.prototype, 'searchContent').mockRejectedValue(new ApiError('internal', 'Index kaputt'))
+    renderApp('/ablage?q=velo')
+    expect(await screen.findByRole('button', { name: 'Quittung Velo.pdf' })).toBeInTheDocument()
+    expect(failing).toHaveBeenCalled()
+    failing.mockRestore()
+  })
+
   it('creates a folder in the open folder', async () => {
     renderApp('/ablage/Belege')
     await userEvent.click(await screen.findByRole('button', { name: 'Neu' }))
