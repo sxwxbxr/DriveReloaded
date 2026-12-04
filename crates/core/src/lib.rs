@@ -2,6 +2,7 @@
 //! Server, MCP und Sync-Client bauen darauf auf; nichts hier kennt axum.
 
 pub mod accounts;
+pub mod activity;
 pub mod favorites;
 pub mod fs;
 pub mod store;

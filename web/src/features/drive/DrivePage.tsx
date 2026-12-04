@@ -79,6 +79,14 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
     restore: (entry) => restoreAll([entry]),
   }
 
+  /** Speichern mit `if_match`: hat jemand die Datei inzwischen geändert, kommt 412 statt Überschreiben. */
+  const saveText = async (entry: DriveEntry, text: string) => {
+    const file = new File([text], entry.name, { type: entry.mime ?? 'text/plain' })
+    const saved = await api.upload(parentOf(entry.path), file, undefined, entry.rev)
+    setPreview({ entry: saved, src: api.contentUrl(saved) })
+    refresh()
+  }
+
   /** Nacheinander, damit ein Fehler die übrigen nicht aufhält; „Rückgängig“ holt alle zurück. */
   const trashAll = (targets: DriveEntry[]) =>
     run(async () => {
@@ -89,18 +97,27 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
         : back.length
           ? 'In den Papierkorb verschoben'
           : 'Gelöscht'
-      setNotice({ message, undo: back.length ? () => run(() => settle(back, (id) => api.restore(id))) : undefined })
+      setNotice({ message, undo: back.length ? () => undoAll(back, (id) => api.restore(id)) : undefined })
       setSelection(EMPTY_SELECTION)
     })
 
   /** „Rückgängig“ schiebt jeden verschobenen Eintrag an seinen alten Ort zurück. */
-  const moveAll = (targets: DriveEntry[], folder: string) =>
+  const moveAll = (selected: DriveEntry[], folder: string) =>
     run(async () => {
       setMoving(null)
+      // Aus „Zuletzt“ oder der Suche kann ein Teil schon dort liegen; der bleibt einfach, wo er ist.
+      const targets = selected.filter((entry) => parentOf(entry.path) !== folder)
       const moved = await settle(targets, async (entry) => ({ from: parentOf(entry.path), entry: await api.move(entry, joinPath(folder, entry.name)) }))
-      const undo = () => run(() => settle(moved.done, ({ from, entry }) => api.move(entry, joinPath(from, entry.name))))
+      const undo = () => undoAll(moved.done, ({ from, entry }) => api.move(entry, joinPath(from, entry.name)))
       setNotice({ message: moved.errors.length ? failure(moved.errors, targets.length, 'nicht verschoben') : 'Verschoben', undo: moved.done.length ? undo : undefined })
       setSelection(EMPTY_SELECTION)
+    })
+
+  /** „Rückgängig“ für mehrere Einträge; meldet, was nicht zurückkam. */
+  const undoAll = <T,>(items: T[], action: (item: T) => Promise<unknown>) =>
+    run(async () => {
+      const undone = await settle(items, action)
+      if (undone.errors.length) setNotice({ message: failure(undone.errors, items.length, 'nicht zurückgeholt') })
     })
 
   const restoreAll = (targets: DriveEntry[]) =>
@@ -151,6 +168,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
   const handlers = {
     onSelect: (entry: DriveEntry, mode: SelectMode) => setSelection((current) => nextSelection(entries, current, entry.id, mode)),
     onSelectAll: () => setSelection({ ids: new Set(entries.map((e) => e.id)), anchor: null }),
+    onSelectNone: () => setSelection(EMPTY_SELECTION),
     onOpen: commands.open,
     onMenu: (entry: DriveEntry, at: Point) => {
       if (!selection.ids.has(entry.id)) setSelection({ ids: new Set([entry.id]), anchor: entry.id })
@@ -213,6 +231,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
           src={preview.src}
           onDownload={() => commands.download(preview.entry)}
           onClose={() => setPreview(null)}
+          onSave={section.capabilities.edit && !preview.entry.vault ? (text) => saveText(preview.entry, text) : undefined}
         />
       )}
       {notice && (

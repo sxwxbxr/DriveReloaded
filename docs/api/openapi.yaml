@@ -108,7 +108,7 @@ paths:
 
   /uploads:
     post:
-      x-status: planned
+      x-status: implemented
       summary: Upload in Stücken anlegen (tus 1.0.0, Erweiterungen creation und termination)
       description: |
         Für Dateien, die nicht in eine Anfrage passen (über Cloudflare höchstens 100 MB je Anfrage)
@@ -140,7 +140,7 @@ paths:
             Upload-Expires: { description: "RFC 7231-Datum", schema: { type: string } }
         default: { $ref: "#/components/responses/Error" }
     options:
-      x-status: planned
+      x-status: implemented
       summary: Fähigkeiten (tus)
       security: []
       responses:
@@ -152,14 +152,14 @@ paths:
       - { name: id, in: path, required: true, schema: { type: string } }
       - { name: Tus-Resumable, in: header, required: true, schema: { type: string, enum: ["1.0.0"] } }
     head:
-      x-status: planned
+      x-status: implemented
       summary: Stand abfragen, um fortzusetzen
       responses:
         "200":
           description: "`Upload-Offset` (so viele Bytes sind sicher auf der Platte), `Upload-Length`, `Upload-Expires`, `Cache-Control: no-store`"
         "404": { description: Unbekannt, verfallen oder fremd (ohne Körper, wie HEAD) }
     patch:
-      x-status: planned
+      x-status: implemented
       summary: Nächstes Stück anhängen
       description: |
         `Upload-Offset` muss dem Stand auf dem Server entsprechen, sonst 409 `conflict` (dann mit HEAD
@@ -182,7 +182,7 @@ paths:
             application/json: { schema: { $ref: "#/components/schemas/Entry" } }
         default: { $ref: "#/components/responses/Error" }
     delete:
-      x-status: planned
+      x-status: implemented
       summary: Upload verwerfen (tus termination)
       responses:
         "204": { description: Verworfen }
@@ -338,6 +338,24 @@ paths:
         default: { $ref: "#/components/responses/Error" }
 
   # ---------- Papierkorb und Versionen ----------
+  /activity:
+    get:
+      x-status: implemented
+      summary: Eigene Änderungen, neueste zuerst
+      description: |
+        Protokolliert werden nur Änderungen über die API: `upload` (PUT /files und Abschluss von /uploads),
+        `create_folder`, `move`, `delete`, `restore` (Papierkorb), `restore_version`, `share`, `unshare`.
+        Was über Samba oder direkt auf dem Pi geschieht, fehlt. Einträge bleiben 90 Tage.
+      parameters:
+        - { name: before, in: query, schema: { type: integer }, description: "Nur Einträge mit kleinerer id (nächste Seite: id des letzten Eintrags)" }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+      responses:
+        "200":
+          description: Einträge
+          content:
+            application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Activity" } } }
+        default: { $ref: "#/components/responses/Error" }
+
   /trash:
     get:
       x-status: implemented
@@ -1045,6 +1063,20 @@ paths:
                     bytes: { type: integer }
         default: { $ref: "#/components/responses/Error" }
 
+  /admin/activity:
+    get:
+      x-status: implemented
+      summary: Änderungen aller Nutzer (nur Admin)
+      parameters:
+        - { name: before, in: query, schema: { type: integer }, description: "Nur Einträge mit kleinerer id (nächste Seite: id des letzten Eintrags)" }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+        - { name: user, in: query, schema: { type: string }, description: "Nur dieser Nutzername; unbekannt → 404" }
+      responses:
+        "200":
+          description: Einträge
+          content:
+            application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Activity" } } }
+        default: { $ref: "#/components/responses/Error" }
   /admin/invites:
     get:
       x-status: planned
@@ -1285,6 +1317,20 @@ components:
         mime: { type: [string, "null"], description: "null bei Ordnern" }
         blake3: { type: [string, "null"], description: "BLAKE3 des Inhalts (Hex). null bei Ordnern und solange noch nicht berechnet (z. B. Datei kam über Samba)." }
         vault: { type: boolean, description: "Liegt im Tresor. (planned)" }
+    Activity:
+      type: object
+      required: [id, at, user, via, client_id, action, path, to]
+      properties:
+        id: { type: integer }
+        at: { type: integer }
+        user: { type: string, description: Nutzername }
+        via: { type: string, enum: [session, mcp, device], description: "Zugang: Web-Sitzung oder Token-Art" }
+        client_id: { type: string, description: "id der Sitzung bzw. des Tokens (Namen über /sessions, /tokens)" }
+        action:
+          type: string
+          enum: [upload, create_folder, move, delete, restore, restore_version, share, unshare]
+        path: { type: string, description: "Pfad wie der Handelnde ihn sah; bei move die Quelle" }
+        to: { type: [string, "null"], description: "move: neuer Pfad; share/unshare: Nutzername des Empfängers" }
     TrashEntry:
       type: object
       required: [id, path, is_dir, deleted_at]

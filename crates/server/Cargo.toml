@@ -19,6 +19,8 @@ tokio-util = { version = "0.7.20", features = ["io", "io-util"] }
 futures-util = "0.3.34"
 zip = { version = "9", default-features = false, features = ["time"] }
 time = "0.3.55"
+blake3 = "1.8.9"
+httpdate = "1.0.3"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

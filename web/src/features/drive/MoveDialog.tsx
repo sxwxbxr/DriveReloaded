@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { DriveEntry } from '../../api/types'
 import { useApi } from '../../app/ApiContext'
 import { errorMessage } from '../../shared/lib/errorMessage'
@@ -22,19 +22,26 @@ export function MoveDialog({ targets, onMove, onClose }: MoveDialogProps) {
   const [listing] = useLoad(() => api.listFolder(folder), folder)
   const folders = listing.status === 'ready' ? listing.data.filter((e) => e.isDir) : []
   const blocked = blockReason(targets, folder)
+  // Nach einem Ordnerwechsel ist der geklickte Knopf weg; der Fokus geht auf die neue Liste.
+  const list = useRef<HTMLUListElement>(null)
+  const first = useRef(true)
+  useEffect(() => {
+    if (first.current) first.current = false
+    else list.current?.focus()
+  }, [folder])
   const title = targets.length === 1 ? `„${targets[0]!.name}“ verschieben` : `${targets.length} Einträge verschieben`
 
   return (
     <Dialog title={title} onClose={onClose}>
       <div className={styles.where}>
         {folder && (
-          <Button className={styles.up} aria-label="Übergeordneter Ordner" onClick={() => setFolder(parentOf(folder))}>
-            ←
+          <Button className={styles.up} onClick={() => setFolder(parentOf(folder))}>
+            ← {folderName(parentOf(folder))}
           </Button>
         )}
-        <span className={styles.current}>{segmentsOf(folder).at(-1) ?? 'Meine Ablage'}</span>
+        <span className={styles.current}>{folderName(folder)}</span>
       </div>
-      <ul className={styles.list} aria-label="Ordner" aria-busy={listing.status === 'loading'}>
+      <ul ref={list} tabIndex={-1} className={styles.list} aria-label={`Ordner in ${folderName(folder)}`} aria-busy={listing.status === 'loading'}>
         {listing.status === 'error' && <li className={styles.note}>{errorMessage(listing.error, 'Ordner nicht lesbar')}</li>}
         {listing.status === 'ready' && folders.length === 0 && <li className={styles.note}>Keine Unterordner</li>}
         {folders.map((entry) => (
@@ -60,6 +67,10 @@ export function MoveDialog({ targets, onMove, onClose }: MoveDialogProps) {
       </DialogActions>
     </Dialog>
   )
+}
+
+function folderName(path: string): string {
+  return segmentsOf(path).at(-1) ?? 'Meine Ablage'
 }
 
 /** Ein Ordner kann nicht in sich selbst oder einen seiner Unterordner. */

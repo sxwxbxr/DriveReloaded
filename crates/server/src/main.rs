@@ -3,11 +3,13 @@ mod archive;
 mod auth;
 mod drive;
 mod favorites;
+mod history;
 mod oauth;
 mod passkey;
 mod sharing;
 mod stats;
 mod sysinfo;
+mod uploads;
 
 use std::collections::HashMap;
 use std::io;
@@ -32,7 +34,8 @@ use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
 
 use drive::Drive;
-use drivereloaded_core::accounts::{self, Accounts, Auth};
+use drivereloaded_core::accounts::{self, Accounts, Auth, Via};
+use drivereloaded_core::activity;
 use drivereloaded_core::fs;
 use drivereloaded_core::store::{self, Store};
 use drivereloaded_protocol::ErrorBody;
@@ -54,6 +57,9 @@ struct AppState {
     /// Grösste Datei für PUT /files in Bytes (`DR_MAX_UPLOAD`); steht in GET /me, damit Clients vorab warnen.
     max_upload: u64,
     favorites: drivereloaded_core::favorites::Favorites,
+    /// Laufende Prüfsummen der Uploads in Stücken
+    uploads: uploads::Hashers,
+    activity: activity::Log,
 }
 
 /// 50 GB: deckt Videos ab, der Upload geht gestreamt auf die Platte, nie in den Speicher.
@@ -77,6 +83,7 @@ impl AppState {
         Ok(Self {
             accounts: Accounts::open(&data_dir)?,
             favorites: drivereloaded_core::favorites::Favorites::open(&data_dir)?,
+            activity: activity::Log::open(&data_dir)?,
             data_dir,
             stores: Mutex::default(),
             webauthn: passkey::webauthn(&origin)?,
@@ -87,6 +94,7 @@ impl AppState {
             sizes: Default::default(),
             started: Instant::now(),
             max_upload: DEFAULT_MAX_UPLOAD,
+            uploads: Default::default(),
         })
     }
 
@@ -242,11 +250,14 @@ fn router(state: Arc<AppState>) -> Router {
         .merge(sharing::routes())
         .merge(favorites::routes())
         .merge(archive::routes())
+        .merge(uploads::routes())
+        .merge(history::routes())
         // Alles oberhalb braucht eine Anmeldung, alles darunter nicht.
         // Innen zählt `stats` (sieht schon die Anmeldung), aussen prüft `auth::require`.
         .route_layer(middleware::from_fn_with_state(state.clone(), stats::record))
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::require))
         .route("/api/health", get(health))
+        .route("/api/uploads", axum::routing::options(uploads::options))
         .merge(passkey::routes())
         .merge(oauth::routes())
         // Gilt nur für JSON; PUT /files liest den Körper selbst als Strom und prüft `max_upload`.
@@ -304,17 +315,7 @@ async fn put_file(
     let body = SyncIoBridge::new(StreamReader::new(stream));
     let e = tokio::task::spawn_blocking(move || {
         // Platz vor dem ersten Byte prüfen: eine volle Platte gibt 507 statt eines halben Uploads
-        let disk = sysinfo::disk_avail(&t.store.files).map(|a| a.saturating_sub(DISK_RESERVE));
-        // shortcut: Kontingent nur in der eigenen Ablage und ohne Versionen/Papierkorb; Geteiltes zählt beim Besitzer nicht
-        let quota = match auth.user.quota_bytes {
-            Some(q) if t.is_own() => Some(
-                u64::try_from(q)
-                    .unwrap_or(0)
-                    .saturating_sub(admin::dir_size(&t.store.files)),
-            ),
-            _ => None,
-        };
-        let room = disk.into_iter().chain(quota).min();
+        let room = room(&auth, &t);
         if let (Some(n), Some(room)) = (announced, room)
             && n > room
         {
@@ -339,7 +340,47 @@ async fn put_file(
     })
     .await
     .map_err(io::Error::other)??;
+    drive.record("upload", &e.path, None);
     Ok(Json(e))
+}
+
+/// Ins Aktivitätsprotokoll; ein Fehler dort lässt die Änderung selbst nie scheitern.
+fn record(s: &AppState, auth: &Auth, action: &str, path: &str, to: Option<&str>) {
+    let (via, client_id) = match &auth.via {
+        Via::Session { id } => ("session", id.as_str()),
+        Via::Token { id, kind, .. } => (kind.as_str(), id.as_str()),
+    };
+    let entry = activity::New {
+        user_id: &auth.user.id,
+        via,
+        client_id,
+        action,
+        path,
+        to,
+    };
+    if let Err(e) = s.activity.record(&entry) {
+        tracing::warn!("Aktivität nicht protokolliert: {e}");
+    }
+}
+
+/// Freier Platz für ein Schreiben nach `t`: Platte abzüglich Reserve, in der eigenen Ablage auch das Kontingent.
+/// Blockiert (df, Ordner zählen), also nur in `spawn_blocking`.
+fn room(auth: &Auth, t: &drive::Target) -> Option<u64> {
+    let disk = sysinfo::disk_avail(&t.store.files).map(|a| a.saturating_sub(DISK_RESERVE));
+    disk.into_iter().chain(quota_left(auth, t)).min()
+}
+
+/// Rest des Kontingents, `None` ohne Kontingent.
+fn quota_left(auth: &Auth, t: &drive::Target) -> Option<u64> {
+    // shortcut: Kontingent nur in der eigenen Ablage und ohne Versionen/Papierkorb; Geteiltes zählt beim Besitzer nicht
+    match auth.user.quota_bytes {
+        Some(q) if t.is_own() => Some(
+            u64::try_from(q)
+                .unwrap_or(0)
+                .saturating_sub(admin::dir_size(&t.store.files)),
+        ),
+        _ => None,
+    }
 }
 
 fn no_room(room: u64) -> io::Error {
@@ -482,6 +523,7 @@ async fn move_entry(
     let e = to.entry(e);
     // shortcut: nur die Favoriten dessen, der verschiebt; andere (Geteiltes, Samba) finden den alten Pfad nicht mehr
     drive.favorite_moved(&b.from, &e.path)?;
+    drive.record("move", &b.from, Some(&e.path));
     Ok(Json(e))
 }
 
@@ -496,8 +538,9 @@ async fn create_folder(
 ) -> ApiResult<(StatusCode, Json<fs::Entry>)> {
     let Json(b) = body?;
     let t = drive.at(&b.path)?.writable()?;
-    let e = t.store.create_folder(&t.rel)?;
-    Ok((StatusCode::CREATED, Json(t.entry(e))))
+    let e = t.entry(t.store.create_folder(&t.rel)?);
+    drive.record("create_folder", &e.path, None);
+    Ok((StatusCode::CREATED, Json(e)))
 }
 
 #[derive(Deserialize)]
@@ -564,10 +607,13 @@ async fn sync_changes(
 }
 
 async fn restore_version(
+    drive: Drive,
     UserStore(store): UserStore,
     Path(id): Path<i64>,
 ) -> ApiResult<Json<fs::Entry>> {
-    Ok(Json(store.restore_version(id)?))
+    let e = store.restore_version(id)?;
+    drive.record("restore_version", &e.path, None);
+    Ok(Json(e))
 }
 
 #[derive(Deserialize)]
@@ -605,6 +651,7 @@ async fn delete_file(drive: Drive, Query(q): Query<PathQuery>) -> ApiResult<Resp
         .into());
     }
     let e = t.store.trash(&t.rel, q.if_match.as_deref())?;
+    drive.record("delete", &q.path, None);
     // Die Papierkorb-id gilt nur in der fremden Ablage; /trash/{id}/restore arbeitet in der eigenen
     if !t.is_own() {
         return Ok(StatusCode::NO_CONTENT.into_response());
@@ -616,8 +663,13 @@ async fn list_trash(UserStore(store): UserStore) -> ApiResult<Json<Vec<store::Tr
     Ok(Json(store.list_trash()?))
 }
 
-async fn restore(UserStore(store): UserStore, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+async fn restore(
+    drive: Drive,
+    UserStore(store): UserStore,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<Value>> {
     let path = store.restore(id)?;
+    drive.record("restore", &path, None);
     Ok(Json(json!({ "path": path })))
 }
 
