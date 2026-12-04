@@ -65,6 +65,8 @@ export interface OutgoingShare {
 export interface Activity {
   id: number
   at: number
+  /** Nutzername des Handelnden. */
+  user: string
   /** Web-Sitzung, KI-Zugang (MCP) oder Gerät (Sync). */
   via: 'session' | 'mcp' | 'device'
   action: 'upload' | 'create_folder' | 'move' | 'delete' | 'restore' | 'restore_version' | 'share' | 'unshare'

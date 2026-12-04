@@ -4,9 +4,10 @@ import { isApiError } from '../../api/types'
 import { loginHref, ROUTES } from '../../app/routes'
 import type { AdminAction } from '../../api/adminTypes'
 import { useAdminApi } from '../../app/AdminApiContext'
+import { ActivityList } from '../account/ActivityPage'
 import { Logo } from '../../app/layout/Logo'
 import { useLoad } from '../../shared/lib/useLoad'
-import { Badge } from '../../shared/ui/Card'
+import { Badge, Card } from '../../shared/ui/Card'
 import { Toast } from '../../shared/ui/Toast'
 import { ActionsCard } from './ActionsCard'
 import styles from './AdminPage.module.css'
@@ -63,6 +64,9 @@ export function AdminPage() {
         <SessionsCard />
         <InvitesCard />
         <LibrariesCard />
+        <Card title="Aktivität" wide>
+          <ActivityList load={(before) => api.activity(before)} showUser />
+        </Card>
       </main>
       {notice && <Toast message={notice} onClose={() => setNotice(null)} />}
     </div>

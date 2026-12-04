@@ -26,6 +26,13 @@ describe('HttpAdminApi', () => {
     expect(status.system.undervoltage).toBe(false)
   })
 
+  it('pages the activity of all users', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(json(200, [{ id: 3, at: 1, user: 'mia', via: 'session', client_id: 's', action: 'delete', path: 'x', to: null }]))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await new HttpAdminApi().activity(4)).toEqual([{ id: 3, at: 1, user: 'mia', via: 'session', action: 'delete', path: 'x', to: null }])
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/admin/activity?before=4&limit=50')
+  })
+
   it('accepts 202 without a body for actions', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 202 }))
     vi.stubGlobal('fetch', fetchMock)

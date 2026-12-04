@@ -138,7 +138,7 @@ export class HttpDriveApi implements DriveApi {
 
   async listActivity(before?: number): Promise<Activity[]> {
     const wire = await requestJson<WireActivity[]>('GET', apiUrl('/activity', { before, limit: ACTIVITY_PAGE_SIZE }))
-    return wire.map(({ id, at, via, action, path, to }) => ({ id, at, via, action, path, to }))
+    return wire.map(toActivity)
   }
 
   async listVersions(entry: DriveEntry) {
@@ -206,3 +206,6 @@ export function toTrashed(wire: WireTrashEntry): TrashedEntry {
   }
 }
 
+export function toActivity({ id, at, user, via, action, path, to }: WireActivity): Activity {
+  return { id, at, user, via, action, path, to }
+}

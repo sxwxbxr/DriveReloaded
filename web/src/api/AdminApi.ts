@@ -1,3 +1,4 @@
+import type { Activity } from './types'
 import type { AdminAction, AdminLibrary, AdminUser, LibraryPermission, AdminErrors, AdminStatus, ErrorWindow, Invite, NewInvite, Session, UsageItem } from './adminTypes'
 
 /** Alles, was die Admin-Seite vom Server braucht. Getrennt von `DriveApi`, nur für Admins. */
@@ -28,6 +29,8 @@ export interface AdminApi {
   sessions(): Promise<Session[]>
   /** DELETE /sessions/{id} */
   endSession(id: string): Promise<void>
+  /** GET /admin/activity, alle Nutzer, neueste zuerst; `before` ist die id des letzten Eintrags */
+  activity(before?: number): Promise<Activity[]>
   /** POST /admin/actions/{action} */
   runAction(action: AdminAction): Promise<void>
 }
