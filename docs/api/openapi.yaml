@@ -1300,6 +1300,8 @@ paths:
         oder darin werden entfernt, Favoriten darin wandern nach `@<name>/…`. Der Papierkorb bleibt in der
         eigenen Ablage. Kein Ordner, Wurzel oder Pfad mit `@`/`~` → 400 `invalid_input`;
         nicht gefunden → 404 `not_found`. Gleiche Platte, also kein Kopieren und kein Platzbedarf.
+        Die Einträge bekommen in der Bibliothek neue `id`s (Ausnahme von „stabil bei Verschieben“); Clients
+        holen die Bibliothek wie jede neue über `since=0`. Scheitert der Umzug, gibt es die Bibliothek nicht.
         Danach berechtigen über PUT /admin/libraries/{id}/members/{user}, neue Leute über /admin/invites.
       requestBody:
         required: true

@@ -157,18 +157,31 @@ async fn create_library(
     };
     let lib = s.accounts.create_library(&b.name, &auth.user.id)?;
     if let Some(t) = from {
-        // Freigaben im Ordner enden: dort entscheidet jetzt die Mitgliedschaft
+        // Freigaben im Ordner vorher bestimmen (danach kennt die eigene Ablage die ids nicht mehr),
+        // aber erst nach geglücktem Umzug beenden
+        let mut inside = Vec::new();
         for share in s.accounts.shares(&auth.user.id, true)? {
-            let inside = t.store.path_of(&share.entry_id)?.is_some_and(|p| {
+            if t.store.path_of(&share.entry_id)?.is_some_and(|p| {
                 p == t.rel || p.strip_prefix(&t.rel).is_some_and(|r| r.starts_with('/'))
-            });
-            if inside {
-                s.accounts.delete_share(&auth.user.id, &share.id)?;
+            }) {
+                inside.push(share.id);
             }
         }
-        let target = s.store_at("libraries", &lib.id)?;
         let (own, rel) = (t.store.clone(), t.rel.clone());
-        crate::blocking(move || own.move_into(&rel, &target)).await?;
+        // shortcut: ein tus-Upload, der nach dem Umzug in den alten Ordner abschliesst, legt ihn in der eigenen Ablage neu an
+        let moved = match s.store_at("libraries", &lib.id) {
+            Ok(target) => crate::blocking(move || own.move_into(&rel, &target)).await,
+            Err(e) => Err(e),
+        };
+        if let Err(e) = moved {
+            // die Bibliothek ist noch leer: weg damit, sonst ist der Name für einen zweiten Versuch belegt
+            s.accounts.delete_library(&lib.id)?;
+            return Err(e.into());
+        }
+        // dort entscheidet jetzt die Mitgliedschaft
+        for id in inside {
+            s.accounts.delete_share(&auth.user.id, &id)?;
+        }
         drive.favorite_moved(&t.rel, &lib.path)?;
         drive.record("move", &t.rel, Some(&lib.path));
     }
@@ -563,6 +576,27 @@ mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::NOT_FOUND);
+
+        // Umzug scheitert (Bibliotheksordner nicht anlegbar): Freigabe bleibt, keine Bibliothek, Name frei
+        let blocker = s.data_dir.join("libraries");
+        std::fs::write(&blocker, b"").unwrap();
+        let (st, _) = call(
+            &s,
+            req(
+                "POST",
+                "/api/admin/libraries",
+                &admin,
+                r#"{"name":"Verein","from":"Verein"}"#,
+            ),
+        )
+        .await;
+        assert!(!st.is_success(), "{st}");
+        let (_, shared) = call(&s, req("GET", "/api/shared", &gast, "")).await;
+        assert_eq!(shared.as_array().unwrap().len(), 1, "Freigabe noch da");
+        let (_, libs) = call(&s, req("GET", "/api/admin/libraries", &admin, "")).await;
+        assert_eq!(libs, serde_json::json!([]));
+        std::fs::remove_file(&blocker).unwrap();
+
         let (st, lib) = call(
             &s,
             req(
