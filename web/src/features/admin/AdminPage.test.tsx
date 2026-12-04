@@ -17,6 +17,14 @@ describe('Admin-Seite', () => {
     expect(await screen.findByRole('heading', { name: 'Verwaltung' })).toBeInTheDocument()
   })
 
+  it('shows the activity of all users with their name', async () => {
+    renderApp('/verwaltung')
+    const activity = await screen.findByRole('region', { name: 'Aktivität' })
+    expect(await within(activity).findByRole('columnheader', { name: 'Nutzer' })).toBeInTheDocument()
+    expect(within(activity).getByRole('row', { name: /Ferien\.jpg/ })).toHaveTextContent(/^Mia/)
+    expect(within(activity).getByRole('row', { name: /Notizen\.txt/ })).toHaveTextContent(/^Seya/)
+  })
+
   it('shows disk health and system values', async () => {
     renderApp('/verwaltung')
     await screen.findByRole('region', { name: 'Plattenzustand' })

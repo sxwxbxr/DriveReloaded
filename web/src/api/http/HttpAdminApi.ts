@@ -1,7 +1,8 @@
 import type { AdminApi } from '../AdminApi'
 import type { AdminAction, AdminLibrary, AdminUser, LibraryPermission, AdminErrors, AdminStatus, ErrorWindow, Invite, NewInvite, Session, UsageItem } from '../adminTypes'
 import type { components } from '../schema.gen'
-import { ApiError } from '../types'
+import { ACTIVITY_PAGE_SIZE, ApiError } from '../types'
+import { toActivity } from './HttpDriveApi'
 import { apiUrl, requestJson } from './request'
 
 type Wire = components['schemas']
@@ -73,6 +74,10 @@ export class HttpAdminApi implements AdminApi {
 
   async endSession(id: string) {
     await requestJson('DELETE', apiUrl(`/sessions/${encodeURIComponent(id)}`))
+  }
+
+  async activity(before?: number) {
+    return (await requestJson<Wire['Activity'][]>('GET', apiUrl('/admin/activity', { before, limit: ACTIVITY_PAGE_SIZE }))).map(toActivity)
   }
 
   async runAction(action: AdminAction) {

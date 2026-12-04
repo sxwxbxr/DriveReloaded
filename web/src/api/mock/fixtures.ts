@@ -79,8 +79,8 @@ export const ACCOUNT_FIXTURE: Account = { name: 'Seya', displayName: null, isAdm
 
 export function activityFixture(now: number): Activity[] {
   return [
-    { id: 3, at: now - 600, via: 'session', action: 'upload', path: 'Notizen.txt', to: null },
-    { id: 2, at: now - 7200, via: 'mcp', action: 'move', path: 'Scan.pdf', to: 'Belege/Scan.pdf' },
-    { id: 1, at: now - 90000, via: 'device', action: 'share', path: 'Fotos', to: 'Mia' },
+    { id: 3, at: now - 600, user: 'Seya', via: 'session', action: 'upload', path: 'Notizen.txt', to: null },
+    { id: 2, at: now - 7200, user: 'Seya', via: 'mcp', action: 'move', path: 'Scan.pdf', to: 'Belege/Scan.pdf' },
+    { id: 1, at: now - 90000, user: 'Seya', via: 'device', action: 'share', path: 'Fotos', to: 'Mia' },
   ]
 }
