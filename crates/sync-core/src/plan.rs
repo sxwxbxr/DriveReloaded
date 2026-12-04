@@ -134,6 +134,69 @@ fn same_or_conflict(local: &LocalFile, remote: &RemoteFile) -> Action {
     }
 }
 
+/// Was mit einem Ordner zu tun ist. Dateien darin plant [`plan`]; hier geht
+/// es um Ordner, die leer sind oder leer zurückbleiben.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FolderAction {
+    CreateLocal,
+    CreateRemote,
+    /// Gibt es auf beiden Seiten, nur festhalten.
+    Record,
+    /// Auf dem Server gelöscht: lokal entfernen, aber nur wenn leer.
+    DeleteLocal,
+    /// Lokal gelöscht: auf dem Server entfernen, wenn dort nichts mehr darin liegt.
+    DeleteRemote,
+    /// Auf beiden Seiten weg.
+    Forget,
+}
+
+/// Ordner-Aktionen, sortiert nach Pfad (Eltern vor Kindern).
+pub fn plan_folders(
+    base: &BTreeSet<SyncPath>,
+    local: &BTreeSet<SyncPath>,
+    remote: &BTreeSet<SyncPath>,
+    remote_files: &BTreeMap<SyncPath, RemoteFile>,
+) -> Vec<(SyncPath, FolderAction)> {
+    let on_server: BTreeSet<&str> = remote
+        .iter()
+        .chain(remote_files.keys())
+        .map(SyncPath::as_str)
+        .collect();
+    // Solange auf dem Server noch etwas darin liegt, löscht erst der Abgleich
+    // der Dateien; der Ordner folgt im nächsten Durchlauf.
+    let has_content = |path: &SyncPath| {
+        let prefix = format!("{path}/");
+        on_server
+            .range(prefix.as_str()..)
+            .next()
+            .is_some_and(|p| p.starts_with(&prefix))
+    };
+    base.iter()
+        .chain(local)
+        .chain(remote)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .filter(|path| !path.is_reserved() && !path.is_ignored())
+        .filter_map(|path| {
+            let action = match (
+                base.contains(path),
+                local.contains(path),
+                remote.contains(path),
+            ) {
+                (true, true, true) => return None,
+                (false, true, true) => FolderAction::Record,
+                (false, true, false) => FolderAction::CreateRemote,
+                (false, false, true) => FolderAction::CreateLocal,
+                (true, true, false) => FolderAction::DeleteLocal,
+                (true, false, true) if has_content(path) => return None,
+                (true, false, true) => FolderAction::DeleteRemote,
+                (_, false, false) => FolderAction::Forget,
+            };
+            Some((path.clone(), action))
+        })
+        .collect()
+}
+
 /// Aktueller Server-Stand: der gemeinsame Stand, überlagert von den
 /// vorgemerkten Journal-Änderungen.
 pub fn remote_view(
@@ -166,7 +229,7 @@ pub fn plan(
         .collect();
     let actions = paths
         .into_iter()
-        .filter(|path| !path.is_reserved())
+        .filter(|path| !path.is_reserved() && !path.is_ignored())
         .filter_map(|path| {
             decide(base.get(path), local.get(path), remote.get(path)).map(|action| PlannedAction {
                 path: path.clone(),
@@ -501,6 +564,70 @@ mod tests {
                 Action::Upload { expected: None }
             ]
         );
+    }
+
+    fn paths(raw: &[&str]) -> BTreeSet<SyncPath> {
+        raw.iter().map(|p| SyncPath::new(*p).unwrap()).collect()
+    }
+
+    #[test]
+    fn folders_are_created_deleted_and_recorded_like_files() {
+        let base = paths(&["Bekannt", "Lokal weg", "Server weg", "Beide weg"]);
+        let local = paths(&["Bekannt", "Neu lokal", "Server weg", "Beide neu"]);
+        let remote = paths(&["Bekannt", "Neu Server", "Lokal weg", "Beide neu"]);
+
+        let actions = plan_folders(&base, &local, &remote, &BTreeMap::new());
+
+        let expected = [
+            ("Beide neu", FolderAction::Record),
+            ("Beide weg", FolderAction::Forget),
+            ("Lokal weg", FolderAction::DeleteRemote),
+            ("Neu Server", FolderAction::CreateLocal),
+            ("Neu lokal", FolderAction::CreateRemote),
+            ("Server weg", FolderAction::DeleteLocal),
+        ];
+        assert_eq!(
+            actions,
+            expected
+                .map(|(p, a)| (SyncPath::new(p).unwrap(), a))
+                .to_vec()
+        );
+    }
+
+    #[test]
+    fn server_folder_with_content_is_not_deleted() {
+        let base = paths(&["A", "A/B", "C"]);
+        let remote_dirs = paths(&["A", "A/B", "C"]);
+        let file = SyncPath::new("C/x.txt").unwrap();
+        let remote_files = BTreeMap::from([(
+            file.clone(),
+            RemoteFile {
+                path: file,
+                ..remote("x", "1")
+            },
+        )]);
+
+        let actions = plan_folders(&base, &BTreeSet::new(), &remote_dirs, &remote_files);
+
+        assert_eq!(
+            actions,
+            vec![(SyncPath::new("A/B").unwrap(), FolderAction::DeleteRemote)]
+        );
+    }
+
+    #[test]
+    fn ignored_server_entries_are_never_planned() {
+        let lock = SyncPath::new("Ordner/~$Bericht.docx").unwrap();
+        let synced = SyncedFile {
+            path: lock.clone(),
+            ..base("x", "1")
+        };
+        let base_files = BTreeMap::from([(lock.clone(), synced.clone())]);
+        let remote_files = BTreeMap::from([(lock, synced.as_remote())]);
+        let dirs = paths(&["~$Ordner"]);
+
+        assert!(plan(&base_files, &BTreeMap::new(), &remote_files).is_empty());
+        assert!(plan_folders(&dirs, &BTreeSet::new(), &dirs, &BTreeMap::new()).is_empty());
     }
 
     #[test]

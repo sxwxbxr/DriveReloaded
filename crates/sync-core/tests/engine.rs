@@ -206,7 +206,8 @@ fn downloads_never_follow_symlinked_folders_out_of_the_root() {
 
     let report = laptop.sync().unwrap();
 
-    assert_eq!(report.failed.len(), 1);
+    // Der Ordner `link` und die Datei darin scheitern beide.
+    assert_eq!(report.failed.len(), 2);
     assert!(!outside.path().join("neu.txt").exists());
 }
 
@@ -458,5 +459,90 @@ fn rename_of_a_file_deleted_behind_the_api_uploads_it_again() {
     laptop.sync().unwrap();
     laptop.sync().unwrap();
 
+    assert_eq!(remote.contents(), laptop.contents());
+}
+
+#[test]
+fn empty_folders_reach_the_other_side() {
+    let (remote, mut laptop, mut desktop) = setup();
+    std::fs::create_dir_all(laptop.root.join("Leer/Tief")).unwrap();
+    remote.mkdir("Vom Web");
+
+    laptop.sync().unwrap();
+    desktop.sync().unwrap();
+
+    for folder in ["Leer", "Leer/Tief", "Vom Web"] {
+        assert!(
+            remote.folders().contains(&path(folder)),
+            "{folder} fehlt auf dem Server"
+        );
+        assert!(
+            laptop.root.join(folder).is_dir(),
+            "{folder} fehlt auf dem Laptop"
+        );
+        assert!(
+            desktop.root.join(folder).is_dir(),
+            "{folder} fehlt auf dem PC"
+        );
+    }
+}
+
+#[test]
+fn deleted_folders_disappear_on_the_other_side() {
+    let (remote, mut laptop, mut desktop) = setup();
+    laptop.write("Weg/a.txt", b"a");
+    std::fs::create_dir_all(laptop.root.join("Leer")).unwrap();
+    laptop.sync().unwrap();
+    desktop.sync().unwrap();
+
+    std::fs::remove_dir_all(laptop.root.join("Weg")).unwrap();
+    std::fs::remove_dir(laptop.root.join("Leer")).unwrap();
+    laptop.sync().unwrap();
+    desktop.sync().unwrap();
+
+    assert!(remote.folders().is_empty());
+    assert!(!desktop.root.join("Weg").exists());
+    assert!(!desktop.root.join("Leer").exists());
+    assert!(desktop.contents().is_empty());
+}
+
+#[test]
+fn renamed_folders_leave_no_empty_husk_behind() {
+    let (remote, mut laptop, mut desktop) = setup();
+    laptop.write("Alt/Unter/a.txt", b"a");
+    laptop.sync().unwrap();
+    desktop.sync().unwrap();
+
+    std::fs::rename(laptop.root.join("Alt"), laptop.root.join("Neu")).unwrap();
+    laptop.sync().unwrap();
+    assert_eq!(remote.folders(), [path("Neu"), path("Neu/Unter")].into());
+
+    remote.rename_folder("Neu", "Wieder");
+    let report = desktop.sync().unwrap();
+    desktop.sync().unwrap();
+
+    assert!(report.downloaded.is_empty());
+    assert!(!desktop.root.join("Alt").exists());
+    assert!(!desktop.root.join("Neu").exists());
+    assert_eq!(
+        desktop.read("Wieder/Unter/a.txt").as_deref(),
+        Some(&b"a"[..])
+    );
+}
+
+#[test]
+fn a_folder_deleted_on_the_server_keeps_new_local_files() {
+    let (remote, mut laptop, _) = setup();
+    remote.mkdir("Ordner");
+    laptop.sync().unwrap();
+
+    laptop.write("Ordner/neu.txt", b"noch nicht hochgeladen");
+    remote.rename_folder("Ordner", "Anders");
+    laptop.sync().unwrap();
+
+    assert_eq!(
+        laptop.read("Ordner/neu.txt").as_deref(),
+        Some(&b"noch nicht hochgeladen"[..])
+    );
     assert_eq!(remote.contents(), laptop.contents());
 }

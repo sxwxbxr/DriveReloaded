@@ -14,7 +14,7 @@ use crate::ignore::TEMP_PREFIX;
 use crate::local_fs::checked_target;
 use crate::path::SyncPath;
 use crate::placeholder::Placeholders;
-use crate::plan::{self, Action, PlannedAction};
+use crate::plan::{self, Action, FolderAction, PlannedAction};
 use crate::remote::{Remote, RemoteError, RemoteFile, Revision};
 use crate::scan::{self, FileStat, LocalFile};
 use crate::state::{StateDb, SyncedFile};
@@ -54,6 +54,8 @@ pub struct SyncReport {
     pub deleted_remote: Vec<SyncPath>,
     /// Umbenannt oder verschoben, mit neuem Pfad.
     pub moved: Vec<SyncPath>,
+    /// Ordner, die angelegt oder entfernt wurden.
+    pub folders: Vec<SyncPath>,
     /// Konfliktkopien, die angelegt wurden.
     pub conflict_copies: Vec<SyncPath>,
     /// Aktionen, die fehlschlugen und im nächsten Abgleich erneut versucht werden.
@@ -73,6 +75,7 @@ impl SyncReport {
             + self.deleted_local.len()
             + self.deleted_remote.len()
             + self.moved.len()
+            + self.folders.len()
             + self.conflict_copies.len()
     }
 }
@@ -162,8 +165,15 @@ impl<R: Remote> SyncEngine<R> {
         let base = self.state.synced_files()?;
         let pending = self.state.pending_remote()?;
         let remote = plan::remote_view(&base, &pending);
-        let local = scan::scan(&self.root, &base)?;
+        let tree = scan::scan(&self.root, &base)?;
+        let local = tree.files;
         let actions = plan::plan(&base, &local, &remote);
+        let folders = plan::plan_folders(
+            &self.state.synced_dirs()?,
+            &tree.dirs,
+            &self.state.remote_dirs()?,
+            &remote,
+        );
 
         let planned_paths: BTreeSet<&SyncPath> = actions
             .iter()
@@ -196,6 +206,15 @@ impl<R: Remote> SyncEngine<R> {
             }
         };
 
+        let (folder_deletions, folder_rest): (Vec<_>, Vec<_>) =
+            folders.iter().partition(|(_, action)| {
+                matches!(
+                    action,
+                    FolderAction::DeleteLocal | FolderAction::DeleteRemote
+                )
+            });
+        // Ordner vor ihren Dateien anlegen, erst nach ihnen entfernen (tiefste zuerst).
+        self.execute_folders(folder_rest, report)?;
         for planned in &actions {
             if planned.action.is_deletion() && !allow_deletions {
                 continue;
@@ -224,7 +243,88 @@ impl<R: Remote> SyncEngine<R> {
                 }
             }
         }
-        Ok(actions.len())
+        if allow_deletions {
+            self.execute_folders(folder_deletions.into_iter().rev().collect(), report)?;
+        }
+        Ok(actions.len() + folders.len())
+    }
+
+    fn execute_folders(
+        &mut self,
+        folders: Vec<&(SyncPath, FolderAction)>,
+        report: &mut SyncReport,
+    ) -> SyncResult<()> {
+        for (path, action) in folders {
+            match self.execute_folder(path, *action) {
+                Ok(true) => report.folders.push(path.clone()),
+                Ok(false) => {}
+                Err(SyncError::Remote(
+                    error @ (RemoteError::Unavailable(_) | RemoteError::Unauthorized),
+                )) => return Err(SyncError::Remote(error)),
+                Err(error) => {
+                    tracing::warn!(%path, %error, "Ordner-Aktion fehlgeschlagen");
+                    report.failed.push((path.clone(), error.to_string()));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Gibt zurück, ob sich auf einer Seite etwas geändert hat.
+    fn execute_folder(&mut self, path: &SyncPath, action: FolderAction) -> SyncResult<bool> {
+        let changed = match action {
+            FolderAction::CreateLocal => {
+                let target = checked_target(&self.root, path, true)?;
+                match std::fs::create_dir(&target) {
+                    Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e.into()),
+                    _ => {}
+                }
+                if !std::fs::symlink_metadata(&target)?.is_dir() {
+                    return Err(io::Error::other(format!("{path} ist lokal eine Datei")).into());
+                }
+                self.state.record_dir(path)?;
+                true
+            }
+            FolderAction::CreateRemote => {
+                match self.remote.create_folder(path) {
+                    Ok(()) | Err(RemoteError::Conflict) => {}
+                    Err(e) => return Err(e.into()),
+                }
+                self.state.record_dir(path)?;
+                true
+            }
+            FolderAction::Record => {
+                self.state.record_dir(path)?;
+                false
+            }
+            FolderAction::DeleteLocal => {
+                let target = checked_target(&self.root, path, false)?;
+                // Nur leere Ordner: Was noch darin liegt, ist neu oder wird
+                // gerade abgeglichen und darf nicht verschwinden.
+                match std::fs::remove_dir(&target) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => return Ok(false),
+                    Err(e) => return Err(e.into()),
+                }
+                self.state.forget_dir(path)?;
+                true
+            }
+            FolderAction::DeleteRemote => {
+                // shortcut: Legt jemand zwischen Journal-Abruf und Löschen eine Datei hinein, landet sie im Server-Papierkorb (wiederherstellbar); schliessen erst mit if_match auf Ordner.
+                match self.remote.delete_folder(path) {
+                    Ok(()) | Err(RemoteError::NotFound) => {}
+                    Err(e) => return Err(e.into()),
+                }
+                self.state.forget_dir(path)?;
+                true
+            }
+            FolderAction::Forget => {
+                self.state.forget_dir(path)?;
+                false
+            }
+        };
+        Ok(changed)
     }
 
     fn fetch_remote_changes(&mut self) -> SyncResult<()> {
