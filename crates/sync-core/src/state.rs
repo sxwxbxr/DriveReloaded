@@ -247,6 +247,28 @@ impl StateDb {
         Ok(())
     }
 
+    /// Die Datei liegt nur noch auf dem Server (Ordner abgewählt). Ihr
+    /// Server-Stand bleibt vorgemerkt, eine neuere Änderung hat Vorrang. So
+    /// kommt sie bei erneuter Auswahl wieder herunter.
+    pub fn unsync(&mut self, path: &SyncPath) -> SyncResult<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT OR IGNORE INTO remote_pending (path, rev, hash, size)
+             SELECT path, rev, hash, size FROM synced WHERE path = ?1",
+            [path.as_str()],
+        )?;
+        tx.execute("DELETE FROM synced WHERE path = ?1", [path.as_str()])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Der Ordner ist lokal nicht mehr da, auf dem Server schon.
+    pub fn unsync_dir(&mut self, path: &SyncPath) -> SyncResult<()> {
+        self.conn
+            .execute("DELETE FROM synced_dirs WHERE path = ?1", [path.as_str()])?;
+        Ok(())
+    }
+
     /// Verwirft eine vorgemerkte Server-Änderung, die nichts mehr zu tun gibt.
     pub fn clear_pending(&mut self, path: &SyncPath) -> SyncResult<()> {
         self.conn.execute(
@@ -408,6 +430,33 @@ mod tests {
         db.record_synced(&synced("a.txt", "2")).unwrap();
         db.forget(&path("b.txt")).unwrap();
         assert!(db.pending_remote().unwrap().is_empty());
+    }
+
+    #[test]
+    fn unsync_keeps_the_server_state_but_never_hides_a_newer_change() {
+        let mut db = StateDb::open_in_memory().unwrap();
+        db.record_synced(&synced("a.txt", "1")).unwrap();
+        db.record_synced(&synced("b.txt", "1")).unwrap();
+        db.store_remote_changes(&RemoteChanges {
+            cursor: 2,
+            changes: vec![upsert("b.txt", "2")],
+            is_full_listing: false,
+        })
+        .unwrap();
+
+        db.unsync(&path("a.txt")).unwrap();
+        db.unsync(&path("b.txt")).unwrap();
+
+        assert!(db.synced_files().unwrap().is_empty());
+        let pending = db.pending_remote().unwrap();
+        assert_eq!(
+            pending[&path("a.txt")],
+            Some(synced("a.txt", "1").as_remote())
+        );
+        assert_eq!(
+            pending[&path("b.txt")].as_ref().unwrap().rev,
+            Revision("2".into())
+        );
     }
 
     #[test]

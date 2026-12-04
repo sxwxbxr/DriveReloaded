@@ -589,3 +589,69 @@ fn case_only_rename_on_the_computer_is_moved_on_the_server() {
         vec![&path("Bericht.txt")]
     );
 }
+
+fn select(client: &mut Client, folders: &[&str]) {
+    client.engine.options_mut().selected_folders =
+        Some(folders.iter().map(|f| f.to_string()).collect());
+}
+
+#[test]
+fn only_selected_folders_come_down() {
+    let (remote, mut laptop, _) = setup();
+    select(&mut laptop, &["Arbeit"]);
+    remote.put("Arbeit/a.txt", b"a");
+    remote.put("Filme/gross.mkv", b"film");
+    remote.mkdir("Filme/Leer");
+    remote.put("oben.txt", b"oben");
+
+    laptop.sync().unwrap();
+
+    assert_eq!(
+        laptop.contents().keys().collect::<Vec<_>>(),
+        vec![&path("Arbeit/a.txt"), &path("oben.txt")]
+    );
+    assert!(!laptop.root.join("Filme").exists());
+    assert_eq!(remote.contents().len(), 3, "auf dem Server bleibt alles");
+}
+
+#[test]
+fn deselecting_a_folder_frees_the_space_but_keeps_unsaved_edits() {
+    let (remote, mut laptop, _) = setup();
+    laptop.write("Fotos/2024/a.jpg", b"a");
+    laptop.write("Fotos/b.jpg", b"b");
+    laptop.write("Arbeit/c.txt", b"c");
+    laptop.sync().unwrap();
+    laptop.write("Fotos/b.jpg", b"noch nicht hochgeladen");
+
+    select(&mut laptop, &["Arbeit"]);
+    let report = laptop.sync().unwrap();
+
+    assert!(report.deleted_remote.is_empty() && report.failed.is_empty());
+    assert!(!laptop.root.join("Fotos/2024").exists());
+    assert_eq!(
+        laptop.read("Fotos/b.jpg").as_deref(),
+        Some(&b"noch nicht hochgeladen"[..])
+    );
+    assert_eq!(remote.contents()[&path("Fotos/b.jpg")], b"b");
+    assert_eq!(remote.contents().len(), 3);
+}
+
+#[test]
+fn selecting_a_folder_again_brings_back_the_newest_state() {
+    let (remote, mut laptop, _) = setup();
+    laptop.write("Fotos/a.jpg", b"alt");
+    laptop.sync().unwrap();
+    select(&mut laptop, &[]);
+    laptop.sync().unwrap();
+    assert!(!laptop.root.join("Fotos").exists());
+
+    remote.put("Fotos/a.jpg", b"neu");
+    remote.put("Fotos/c.jpg", b"c");
+    laptop.sync().unwrap();
+    assert!(!laptop.root.join("Fotos").exists());
+
+    laptop.engine.options_mut().selected_folders = None;
+    laptop.sync().unwrap();
+    assert_eq!(remote.contents(), laptop.contents());
+    assert_eq!(laptop.read("Fotos/a.jpg").as_deref(), Some(&b"neu"[..]));
+}
