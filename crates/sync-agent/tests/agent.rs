@@ -37,6 +37,7 @@ fn setup() -> Setup {
     let options = AgentOptions {
         debounce: Duration::from_millis(100),
         poll_interval: Duration::from_secs(3600),
+        ..AgentOptions::default()
     };
     let (sender, statuses) = mpsc::channel();
     let agent = start(engine, &root, options, move |status| {
@@ -155,4 +156,37 @@ fn revoked_token_is_reported_instead_of_offline() {
     setup.agent.sync_now();
 
     setup.wait_for(|s| *s == Status::Unauthorized);
+}
+
+#[test]
+fn push_from_the_server_fetches_new_files() {
+    let setup = setup();
+    setup.remote.put("b.txt", b"vom Server");
+
+    assert!(setup.agent.push_notifier().remote_changed(1));
+
+    setup.wait_for(|s| matches!(s, Status::UpToDate(r) if !r.downloaded.is_empty()));
+    let local = std::fs::read(setup.dir.path().join("Drive/b.txt")).unwrap();
+    assert_eq!(local, b"vom Server");
+}
+
+#[test]
+fn push_for_a_known_cursor_does_not_sync() {
+    let setup = setup();
+
+    assert!(setup.agent.push_notifier().remote_changed(0));
+
+    let next = setup.statuses.recv_timeout(Duration::from_millis(500));
+    assert!(next.is_err(), "unerwarteter Abgleich: {next:?}");
+}
+
+#[test]
+fn push_notifier_stops_with_the_agent() {
+    let setup = setup();
+    let push = setup.agent.push_notifier();
+
+    drop(setup.agent);
+
+    assert!(!push.is_alive());
+    assert!(!push.remote_changed(5));
 }
