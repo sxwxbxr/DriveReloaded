@@ -335,16 +335,20 @@ async fn put_file(
 /// Blockiert (df, Ordner zählen), also nur in `spawn_blocking`.
 fn room(auth: &Auth, t: &drive::Target) -> Option<u64> {
     let disk = sysinfo::disk_avail(&t.store.files).map(|a| a.saturating_sub(DISK_RESERVE));
+    disk.into_iter().chain(quota_left(auth, t)).min()
+}
+
+/// Rest des Kontingents, `None` ohne Kontingent.
+fn quota_left(auth: &Auth, t: &drive::Target) -> Option<u64> {
     // shortcut: Kontingent nur in der eigenen Ablage und ohne Versionen/Papierkorb; Geteiltes zählt beim Besitzer nicht
-    let quota = match auth.user.quota_bytes {
+    match auth.user.quota_bytes {
         Some(q) if t.is_own() => Some(
             u64::try_from(q)
                 .unwrap_or(0)
                 .saturating_sub(admin::dir_size(&t.store.files)),
         ),
         _ => None,
-    };
-    disk.into_iter().chain(quota).min()
+    }
 }
 
 fn no_room(room: u64) -> io::Error {

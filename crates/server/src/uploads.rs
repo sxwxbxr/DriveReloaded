@@ -24,7 +24,10 @@ use drivereloaded_core::accounts::{self, Auth};
 
 use crate::auth::error;
 use crate::drive::Drive;
-use crate::{ApiResult, AppState, Capped, Shared, no_room, room, too_large};
+use crate::{
+    ApiResult, AppState, Capped, DISK_RESERVE, Shared, no_room, quota_left, room, sysinfo,
+    too_large,
+};
 
 const TUS_VERSION: &str = "1.0.0";
 /// Ein Upload verfällt so lange nach dem letzten Stück.
@@ -321,16 +324,29 @@ async fn append(
             &format!("Upload-Offset ist {done}, nicht {at}"),
         ));
     }
+    // Platz und Kontingent je Stück; parallele Uploads fängt die Nachprüfung in append_to ab
+    let t = drive.at(&rec.path)?.writable()?;
+    let a = auth.clone();
+    let (room, files) = tokio::task::spawn_blocking(move || (room(&a, &t), t.store.files.clone()))
+        .await
+        .map_err(io::Error::other)?;
     let stream = req
         .into_body()
         .into_data_stream()
         .map_err(|e| io::Error::new(io::ErrorKind::ConnectionAborted, e));
-    let body = Capped {
+    let mut body = Capped {
         inner: SyncIoBridge::new(StreamReader::new(stream)),
         left: rec.length.saturating_sub(done),
         max: rec.length,
         over: past_length,
     };
+    if let Some(room) = room
+        && room < body.left
+    {
+        body.left = room;
+        body.max = room;
+        body.over = no_room;
+    }
     // Hasher nur weiterführen, wenn er genau bis hier gerechnet hat (sonst nach Neustart neu)
     let mut running = hasher.take().filter(|(n, _)| *n == done);
     if running.is_none() && done == 0 {
@@ -339,7 +355,7 @@ async fn append(
     let data2 = data.clone();
     let (written, running, result) = tokio::task::spawn_blocking(move || {
         let mut running = running;
-        let (written, result) = append_to(&data2, body, running.as_mut().map(|(_, h)| h));
+        let (written, result) = append_to(&data2, body, running.as_mut().map(|(_, h)| h), &files);
         if let Some((n, _)) = running.as_mut() {
             *n += written;
         }
@@ -375,6 +391,12 @@ async fn append(
     };
     let t = drive.at(&rec.path)?.writable()?;
     let entry = tokio::task::spawn_blocking(move || {
+        // Kontingent erneut: andere Uploads können inzwischen fertig geworden sein
+        if let Some(left) = quota_left(&auth, &t)
+            && offset > left
+        {
+            return Err(no_room(left));
+        }
         let e = t
             .store
             .adopt(&t.rel, &data, &hash, rec.if_match.as_deref())?;
@@ -399,13 +421,17 @@ fn past_length(length: u64) -> io::Error {
 }
 
 /// Hängt an und meldet, wie viel davon sicher auf der Platte ist, auch wenn der Körper abbricht:
-/// tus setzt danach genau dort fort.
+/// tus setzt danach genau dort fort. Alle 64 MB wird der freie Platz nachgeprüft, damit parallele
+/// Uploads die Reserve (accounts.db, Metadaten) nicht aufbrauchen.
 fn append_to(
     data: &Path,
     mut body: impl Read,
     mut hasher: Option<&mut blake3::Hasher>,
+    disk: &Path,
 ) -> (u64, io::Result<()>) {
+    const RECHECK: u64 = 64 << 20;
     let mut written = 0u64;
+    let mut next_check = RECHECK;
     let result = (|| {
         let mut out = std::fs::OpenOptions::new().append(true).open(data)?;
         let mut buf = vec![0u8; 256 * 1024];
@@ -421,6 +447,12 @@ fn append_to(
                 h.update(&buf[..n]);
             }
             written += n as u64;
+            if written >= next_check {
+                next_check += RECHECK;
+                if sysinfo::disk_avail(disk).is_some_and(|a| a < DISK_RESERVE) {
+                    break Err(no_room(0));
+                }
+            }
         };
         out.sync_data()?;
         copied
@@ -566,5 +598,68 @@ mod tests {
                 .count(),
             0
         );
+    }
+
+    #[tokio::test]
+    async fn quota_counts_per_piece_and_again_at_the_end() {
+        let s = state("tus-kontingent");
+        let user = s.accounts.create_user("klein", false, Some(10)).unwrap();
+        let secret = s.accounts.create_session(&user.id, "web", None).unwrap();
+        let cookie = format!("{}={secret}", crate::auth::COOKIE);
+        let send = |req: axum::http::request::Builder, body: Vec<u8>| {
+            let req = req
+                .header(header::COOKIE, &cookie)
+                .header(header::ORIGIN, "http://localhost:8080")
+                .header("tus-resumable", "1.0.0")
+                .body(Body::from(body))
+                .unwrap();
+            crate::router(s.clone()).oneshot(req)
+        };
+        let create = |path: &str| {
+            send(
+                Request::post("/api/uploads")
+                    .header("upload-length", 6)
+                    .header("upload-metadata", format!("path {}", b64(path))),
+                Vec::new(),
+            )
+        };
+        let patch = |url: &str, at: u64, body: &[u8]| {
+            send(
+                Request::patch(url)
+                    .header(header::CONTENT_TYPE, "application/offset+octet-stream")
+                    .header("upload-offset", at),
+                body.to_vec(),
+            )
+        };
+        let url = |res: axum::response::Response| {
+            res.headers()[header::LOCATION].to_str().unwrap().to_owned()
+        };
+        // beide passen beim Anlegen (je 6 von 10), zusammen nicht
+        let a = url(create("a.bin").await.unwrap());
+        let b = url(create("b.bin").await.unwrap());
+        let c = url(create("c.bin").await.unwrap());
+        assert_eq!(
+            patch(&b, 0, b"12345").await.unwrap().status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            patch(&a, 0, b"abcdef").await.unwrap().status(),
+            StatusCode::OK
+        );
+        // b: letztes Byte passt noch (4 frei), der fertige Upload aber nicht mehr: 507, bleibt liegen
+        let res = patch(&b, 5, b"6").await.unwrap();
+        assert_eq!(res.status(), StatusCode::INSUFFICIENT_STORAGE);
+        let res = send(Request::head(&b), Vec::new()).await.unwrap();
+        assert_eq!(res.headers()["upload-offset"], "6");
+        // c: Stück grösser als der Rest des Kontingents: abgelehnt, nichts darüber hinaus landet
+        let res = patch(&c, 0, b"uvwxyz").await.unwrap();
+        assert_eq!(res.status(), StatusCode::INSUFFICIENT_STORAGE);
+        let res = send(Request::head(&c), Vec::new()).await.unwrap();
+        let at: u64 = res.headers()["upload-offset"]
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(at <= 4, "{at}");
     }
 }
