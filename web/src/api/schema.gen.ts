@@ -1935,8 +1935,10 @@ export interface paths {
         };
         /**
          * Verzeichnisstände, neuster (aktueller) zuerst
-         * @description Der Server behält alle Stände der letzten 30 Tage, höchstens 200, immer mindestens die letzten 10.
-         *     Frühere Stände zählen zu `trash_bytes`, nicht zu `used_bytes`.
+         * @description Der Server behält immer die letzten 10 Stände, dazu den jüngsten je Stunde der letzten 24 h und
+         *     den jüngsten je Tag der letzten 30 Tage (höchstens 64). Viele schnelle PUTs, etwa mit einem
+         *     gestohlenen Token, verdrängen so nur Stände derselben Stunde, nie ältere gute.
+         *     Frühere Stände zählen zu `trash_bytes` (und damit zum Kontingent), nicht zu `used_bytes`.
          */
         get: {
             parameters: {
@@ -3924,7 +3926,7 @@ export interface components {
             used_bytes: number;
             /** @description Anzahl Blobs */
             blobs: number;
-            /** @description Papierkorb plus frühere Verzeichnisstände */
+            /** @description Papierkorb plus frühere Verzeichnisstände; zählt zum Kontingent */
             trash_bytes: number;
         };
         NewWrapping: {

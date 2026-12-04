@@ -673,7 +673,7 @@ paths:
   # Entschlüsseln, das Format von Hüllen, Verzeichnis und Blobs gehören der Crate `vault-crypto`.
   # Tresor-Inhalt liegt nicht unter /files: keine Suche, Vorschaubilder, Freigaben, kein Samba.
   # Eigene Sicherheitsnetze: frühere Verzeichnisstände und ein Blob-Papierkorb (30 Tage). Tokens mit `kind: mcp` → GET /vaults leer, alles andere 403 `vault_locked`.
-  # Blobs und Verzeichnis zählen zu `used_bytes` und zum Kontingent (507).
+  # Blobs und Verzeichnis zählen zu `used_bytes`; zum Kontingent (507) zählen dazu auch `trash_bytes`.
   # Neues Verzeichnis meldet /sync/events als `{"type":"vault",…}` mit `directory_rev`.
   /vaults:
     get:
@@ -803,8 +803,10 @@ paths:
       x-status: planned
       summary: Verzeichnisstände, neuster (aktueller) zuerst
       description: |
-        Der Server behält alle Stände der letzten 30 Tage, höchstens 200, immer mindestens die letzten 10.
-        Frühere Stände zählen zu `trash_bytes`, nicht zu `used_bytes`.
+        Der Server behält immer die letzten 10 Stände, dazu den jüngsten je Stunde der letzten 24 h und
+        den jüngsten je Tag der letzten 30 Tage (höchstens 64). Viele schnelle PUTs, etwa mit einem
+        gestohlenen Token, verdrängen so nur Stände derselben Stunde, nie ältere gute.
+        Frühere Stände zählen zu `trash_bytes` (und damit zum Kontingent), nicht zu `used_bytes`.
       responses:
         "200":
           description: Stände
@@ -1814,7 +1816,7 @@ components:
         directory_rev: { type: [string, "null"], description: "null, solange es kein Verzeichnis gibt" }
         used_bytes: { type: integer, description: "Blobs plus Verzeichnis" }
         blobs: { type: integer, description: Anzahl Blobs }
-        trash_bytes: { type: integer, description: "Papierkorb plus frühere Verzeichnisstände" }
+        trash_bytes: { type: integer, description: "Papierkorb plus frühere Verzeichnisstände; zählt zum Kontingent" }
     NewWrapping:
       type: object
       required: [kind, data]
