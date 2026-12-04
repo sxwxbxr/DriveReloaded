@@ -8,7 +8,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use drivereloaded_sync_core::{ContentHash, Remote, RemoteError, Revision, SyncPath};
-use drivereloaded_sync_http::HttpRemote;
+use drivereloaded_sync_http::{ClientRelease, HttpRemote};
 use serde_json::json;
 
 type Params = Query<HashMap<String, String>>;
@@ -92,6 +92,21 @@ async fn files_delete(Query(q): Params) -> Response {
     }
 }
 
+async fn client_latest(Query(q): Params) -> Response {
+    match q["platform"].as_str() {
+        "windows-x86_64" => axum::Json(json!({
+            "version": "0.2.0", "size": 3, "sha256": "x", "signature": "c2ln",
+            "url": "/api/client/download/DriveReloaded-Setup-0.2.0.exe"
+        }))
+        .into_response(),
+        _ => error(StatusCode::NOT_FOUND, "not_found"),
+    }
+}
+
+async fn client_download() -> &'static str {
+    "exe"
+}
+
 fn start_server() -> String {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
@@ -103,6 +118,8 @@ fn start_server() -> String {
                 .route("/api/sync/changes", get(changes))
                 .route("/api/files/content", get(content))
                 .route("/api/folders", axum::routing::post(folders_post))
+                .route("/api/client/latest", get(client_latest))
+                .route("/api/client/download/{file}", get(client_download))
                 .route(
                     "/api/files",
                     axum::routing::put(files_put).delete(files_delete),
@@ -216,4 +233,31 @@ fn upload_creates_missing_parent_folders() {
     assert_eq!(written.rev, Revision("r9".into()));
     let folders = FOLDERS.lock().unwrap().clone();
     assert!(folders.ends_with(&["vorhanden/neu".into(), "vorhanden/neu/tief".into()]));
+}
+
+#[test]
+fn finds_and_downloads_the_latest_client_only_from_its_own_server() {
+    let remote = HttpRemote::new(&start_server(), "geheim").unwrap();
+
+    assert_eq!(remote.latest_client("macos-aarch64").unwrap(), None);
+    let release = remote.latest_client("windows-x86_64").unwrap().unwrap();
+    assert_eq!(release.version, "0.2.0");
+    let mut bytes = Vec::new();
+    remote.download_client(&release, &mut bytes).unwrap();
+    assert_eq!(bytes, b"exe");
+
+    for url in [
+        "https://fremd.example/x.exe",
+        "/api/files/content?path=a",
+        "/api/client/download/../../me",
+    ] {
+        let foreign = ClientRelease {
+            url: url.into(),
+            ..release.clone()
+        };
+        assert!(matches!(
+            remote.download_client(&foreign, &mut Vec::new()),
+            Err(RemoteError::Rejected(_))
+        ));
+    }
 }

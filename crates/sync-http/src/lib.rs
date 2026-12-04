@@ -75,6 +75,36 @@ impl HttpRemote {
         Err(error_from_code(&code, status.is_server_error()))
     }
 
+    /// Neueste Version des Sync-Clients für `platform`; `None`, wenn der Server keine anbietet.
+    pub fn latest_client(&self, platform: &str) -> Result<Option<ClientRelease>, RemoteError> {
+        let builder = self
+            .request(Method::GET, "/client/latest")
+            .query(&[("platform", platform)]);
+        match self.send(builder) {
+            Ok(response) => response.json().map(Some).map_err(unavailable),
+            Err(RemoteError::NotFound) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Lädt die Datei einer Version nach `out`. Nur vom eigenen Server: Das
+    /// Geräte-Token geht nie an eine andere Adresse.
+    pub fn download_client(
+        &self,
+        release: &ClientRelease,
+        out: &mut dyn Write,
+    ) -> Result<u64, RemoteError> {
+        let endpoint = release
+            .url
+            .strip_prefix("/api")
+            .filter(|rest| rest.starts_with(DOWNLOAD_PREFIX) && !rest.contains(".."))
+            .ok_or_else(|| {
+                RemoteError::Rejected("Update-Adresse nicht vom eigenen Server".into())
+            })?;
+        let mut response = self.send(self.request(Method::GET, endpoint))?;
+        response.copy_to(out).map_err(unavailable)
+    }
+
     fn changes_page(&self, since: i64) -> Result<ChangesPage, RemoteError> {
         let since = since.to_string();
         let builder = self
@@ -179,6 +209,19 @@ impl Remote for HttpRemote {
         );
         self.send(builder).map(drop)
     }
+}
+
+const DOWNLOAD_PREFIX: &str = "/client/download/";
+
+/// Antwort auf GET /client/latest.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct ClientRelease {
+    pub version: String,
+    pub size: u64,
+    /// Ed25519 über die Datei, Base64.
+    pub signature: String,
+    /// `/api/client/download/<Datei>`
+    pub url: String,
 }
 
 /// Das Nötige aus `Entry` in der Antwort auf PUT /files.
