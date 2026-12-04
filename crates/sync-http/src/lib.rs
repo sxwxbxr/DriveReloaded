@@ -3,8 +3,10 @@
 //! Blockierend: Der Sync-Kern läuft in einem eigenen Thread des Clients.
 
 mod push;
+mod vault;
 
 pub use push::Push;
+pub use vault::{VaultInfo, VaultRemote};
 
 use std::io::{Read, Write};
 
@@ -92,21 +94,10 @@ impl HttpRemote {
         if let Some(rev) = expected {
             metadata.push_str(&format!(",if_match {}", STANDARD.encode(&rev.0)));
         }
-        let builder = self
-            .request(Method::POST, "/uploads")
-            .header(TUS.0, TUS.1)
-            .header("upload-length", size)
-            .header("upload-metadata", metadata);
-        let created = self.send_creating_parents(path, builder)?;
-        let endpoint = header(&created, "location")
-            .and_then(|location| self.upload_endpoint(&location))
-            .ok_or_else(|| RemoteError::Rejected("Upload-Adresse ungültig".into()))?;
-        let written = self.send_pieces(&endpoint, content, size);
-        if written.is_err() {
-            // Angefangene Daten belegen sonst bis zum Verfall Platz auf dem Server.
-            let _ = self.send(self.request(Method::DELETE, &endpoint).header(TUS.0, TUS.1));
-        }
-        let written = written?;
+        let finished = self.tus(&metadata, content, size, |builder| {
+            self.send_creating_parents(path, builder)
+        })?;
+        let written: Written = finished.json().map_err(unavailable)?;
         Ok(RemoteFile {
             path: path.clone(),
             rev: Revision(written.rev),
@@ -114,6 +105,33 @@ impl HttpRemote {
             // Fehlt er noch, nimmt der Kern den aus dem Scan.
             hash: written.blake3.as_deref().and_then(ContentHash::from_hex),
         })
+    }
+
+    /// Legt einen tus-Upload mit `metadata` an (über `create`), sendet `content`
+    /// und gibt die Antwort auf das letzte Stück zurück. Scheitert es, wird der
+    /// Upload verworfen.
+    fn tus(
+        &self,
+        metadata: &str,
+        content: &mut dyn Read,
+        size: u64,
+        create: impl FnOnce(RequestBuilder) -> Result<Response, RemoteError>,
+    ) -> Result<Response, RemoteError> {
+        let builder = self
+            .request(Method::POST, "/uploads")
+            .header(TUS.0, TUS.1)
+            .header("upload-length", size)
+            .header("upload-metadata", metadata);
+        let created = create(builder)?;
+        let endpoint = header(&created, "location")
+            .and_then(|location| self.upload_endpoint(&location))
+            .ok_or_else(|| RemoteError::Rejected("Upload-Adresse ungültig".into()))?;
+        let finished = self.send_pieces(&endpoint, content, size);
+        if finished.is_err() {
+            // Angefangene Daten belegen sonst bis zum Verfall Platz auf dem Server.
+            let _ = self.send(self.request(Method::DELETE, &endpoint).header(TUS.0, TUS.1));
+        }
+        finished
     }
 
     /// `/uploads/<id>` aus dem Location-Header; nur zum eigenen Server, denn
@@ -133,7 +151,7 @@ impl HttpRemote {
         endpoint: &str,
         content: &mut dyn Read,
         size: u64,
-    ) -> Result<Written, RemoteError> {
+    ) -> Result<Response, RemoteError> {
         let mut offset = 0;
         loop {
             let mut piece = Vec::new();
@@ -147,8 +165,8 @@ impl HttpRemote {
                     "Datei hat sich beim Hochladen geändert".into(),
                 ));
             }
-            if let Some(written) = self.send_piece(endpoint, offset, &piece)? {
-                return Ok(written);
+            if let Some(finished) = self.send_piece(endpoint, offset, &piece)? {
+                return Ok(finished);
             }
             if end == size {
                 return Err(RemoteError::Rejected(
@@ -161,13 +179,13 @@ impl HttpRemote {
 
     /// Hängt `piece` ab `offset` an. Bricht die Verbindung ab, zählt nur, was
     /// der Server per HEAD meldet; der Rest des Stücks geht erneut. Gibt den
-    /// Eintrag zurück, wenn das Stück die Datei abschloss.
+    /// Antwort zurück, wenn das Stück die Datei abschloss.
     fn send_piece(
         &self,
         endpoint: &str,
         offset: u64,
         piece: &[u8],
-    ) -> Result<Option<Written>, RemoteError> {
+    ) -> Result<Option<Response>, RemoteError> {
         let mut sent = 0;
         let mut attempt = 1;
         loop {
@@ -182,7 +200,7 @@ impl HttpRemote {
                 .body(piece[sent..].to_vec());
             match self.send(builder) {
                 Ok(response) if response.status() == reqwest::StatusCode::OK => {
-                    return response.json().map(Some).map_err(unavailable);
+                    return Ok(Some(response));
                 }
                 Ok(_) => return Ok(None),
                 Err(RemoteError::Unavailable(error)) if attempt < PIECE_ATTEMPTS => {

@@ -1359,8 +1359,10 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
+ "blake3",
  "drivereloaded-protocol",
  "drivereloaded-sync-core",
+ "drivereloaded-vault-crypto",
  "reqwest",
  "rustls",
  "rustls-platform-verifier",
