@@ -16,6 +16,7 @@ mod token;
 #[cfg(any(windows, target_os = "macos"))]
 mod tray;
 mod update;
+mod vault_key;
 
 use std::error::Error;
 use std::process::ExitCode;
@@ -23,7 +24,7 @@ use std::process::ExitCode;
 use config::{AppDir, Config};
 use drivereloaded_sync_agent::{AgentHandle, AgentOptions, PushNotifier, Status};
 use drivereloaded_sync_core::{StateDb, SyncEngine, SyncOptions};
-use drivereloaded_sync_http::{HttpRemote, Push};
+use drivereloaded_sync_http::{HttpRemote, Push, VaultRemote};
 
 type AppResult<T> = Result<T, Box<dyn Error>>;
 
@@ -119,6 +120,33 @@ fn start_agent(
         #[cfg(windows)]
         _provider: provider,
     })
+}
+
+/// Startet den Abgleich des Tresors in seinen eigenen Ordner, falls einer eingerichtet ist.
+// shortcut: ohne Push für Tresore fragt er jede Minute das ganze Verzeichnis ab; mit dem Push-Typ `vault` (#210) ausbauen.
+fn start_vault(
+    app: &AppDir,
+    config: &Config,
+    on_status: impl FnMut(Status) + Send + 'static,
+) -> AppResult<Option<AgentHandle>> {
+    let Some(vault) = &config.vault else {
+        return Ok(None);
+    };
+    let token = token::load(&config.server_url)
+        .map_err(|_| "Kein Geräte-Token gespeichert. Bitte in den Einstellungen eintragen.")?;
+    let key = vault_key::load(&config.server_url, &vault.id).ok_or(
+        "Tresor nicht freigeschaltet. Bitte in den Einstellungen die Passphrase eintragen.",
+    )?;
+    let engine = SyncEngine::new(
+        vault.folder.clone(),
+        app.vault_trash_dir(),
+        StateDb::open(&app.vault_state_file())?,
+        VaultRemote::new(HttpRemote::new(&config.server_url, token)?, &vault.id, key)?,
+        SyncOptions::new(&config.device_name),
+    );
+    let agent =
+        drivereloaded_sync_agent::start(engine, &vault.folder, AgentOptions::default(), on_status)?;
+    Ok(Some(agent))
 }
 
 /// Hört im Hintergrund auf den Push des Servers, solange der Abgleich läuft.

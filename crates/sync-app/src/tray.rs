@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use drivereloaded_sync_agent::Status;
+use drivereloaded_sync_agent::{AgentHandle, Status};
 use drivereloaded_sync_core::guard::MassDeletion;
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
@@ -12,11 +12,14 @@ use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 use drivereloaded_sync_http::HttpRemote;
 
-use crate::config::{AppDir, Config, ConfigError, is_secure_url};
-use crate::settings_page::{Form, Request, StartValues};
+use crate::config::{AppDir, Config, ConfigError, VaultConfig, is_secure_url};
+use crate::settings_page::{Form, Request, StartValues, VaultChoice};
 use crate::settings_window::{SettingsWindow, autostart_enabled, set_autostart};
 use crate::status_view::{Badge, ICON_SIZE, RecentChanges, icon_rgba, status_line};
-use crate::{AppResult, Running, default_device_name, report, start_agent, token, update};
+use crate::{
+    AppResult, Running, default_device_name, report, start_agent, start_vault, token, update,
+    vault_key,
+};
 
 pub enum UserEvent {
     /// In einer Box: Der Bericht darin ist gross, die anderen Ereignisse klein.
@@ -26,12 +29,17 @@ pub enum UserEvent {
     Settings(String),
     /// Ordner auf dem Server für die Auswahl im Einstellungsfenster.
     ServerFolders(Result<Vec<String>, String>),
+    /// Zustand des Tresor-Abgleichs.
+    VaultStatus(Box<Status>),
+    /// Tresore auf dem Server für die Auswahl im Einstellungsfenster.
+    Vaults(Result<Vec<VaultChoice>, String>),
     /// Ein geprüftes Update liegt bereit.
     Update(PathBuf),
 }
 
 struct Items {
     status: MenuItem,
+    vault_status: MenuItem,
     recent: Submenu,
     open_folder: MenuItem,
     open_web: MenuItem,
@@ -46,6 +54,7 @@ impl Items {
     fn new() -> Self {
         Self {
             status: MenuItem::new("Nicht eingerichtet", false, None),
+            vault_status: MenuItem::new("Tresor: aus", false, None),
             recent: Submenu::new("Letzte Änderungen", false),
             open_folder: MenuItem::new("Ordner öffnen", true, None),
             open_web: MenuItem::new("Web öffnen", true, None),
@@ -61,6 +70,7 @@ impl Items {
         let menu = Menu::new();
         menu.append_items(&[
             &self.status,
+            &self.vault_status,
             &self.recent,
             &PredefinedMenuItem::separator(),
             &self.open_folder,
@@ -101,11 +111,13 @@ pub fn run(dir: AppDir) -> AppResult<()> {
         proxy: event_loop.create_proxy(),
         items,
         agent: None,
+        vault_agent: None,
         tray: None,
         settings: None,
         recent: RecentChanges::default(),
         paused: false,
         held_back: None,
+        held_back_in_vault: None,
     };
 
     if let Some(config) = &app.config {
@@ -142,6 +154,12 @@ pub fn run(dir: AppDir) -> AppResult<()> {
                     window.show_server_folders(&folders);
                 }
             }
+            Event::UserEvent(UserEvent::VaultStatus(status)) => app.show_vault(*status),
+            Event::UserEvent(UserEvent::Vaults(vaults)) => {
+                if let Some(window) = &app.settings {
+                    window.show_vaults(&vaults);
+                }
+            }
             Event::UserEvent(UserEvent::Update(file)) => match update::install(&file) {
                 Ok(()) => app.quit(control_flow),
                 Err(error) => tracing::warn!(%error, "Update nicht installiert"),
@@ -174,28 +192,59 @@ struct App {
     proxy: EventLoopProxy<UserEvent>,
     items: Items,
     agent: Option<Running>,
+    /// Abgleich des Tresors, falls eingerichtet und freigeschaltet.
+    vault_agent: Option<AgentHandle>,
     tray: Option<TrayIcon>,
     settings: Option<SettingsWindow>,
     recent: RecentChanges,
     paused: bool,
     /// Zuletzt gemeldete Massenlöschung, die der Nutzer freigeben kann.
     held_back: Option<MassDeletion>,
+    held_back_in_vault: Option<MassDeletion>,
 }
 
 impl App {
     fn restart_agent(&mut self) {
         // Erst den alten Dienst beenden, er hält den Abgleichsstand offen.
         self.agent = None;
+        self.vault_agent = None;
         self.paused = false;
         self.items.pause.set_text("Pause");
         let Some(config) = &self.config else { return };
         let proxy = self.proxy.clone();
-        match start_agent(&self.dir, config, move |status| {
+        let agent = start_agent(&self.dir, config, move |status| {
             let _ = proxy.send_event(UserEvent::Status(Box::new(status)));
-        }) {
+        });
+        // Ein Fehler beim Tresor hält den normalen Abgleich nicht auf.
+        let proxy = self.proxy.clone();
+        let vault = start_vault(&self.dir, config, move |status| {
+            let _ = proxy.send_event(UserEvent::VaultStatus(Box::new(status)));
+        });
+        match agent {
             Ok(agent) => self.agent = Some(agent),
             Err(error) => self.show(Status::Failed(error.to_string())),
         }
+        match vault {
+            Ok(Some(agent)) => self.vault_agent = Some(agent),
+            Ok(None) => self.items.vault_status.set_text("Tresor: aus"),
+            Err(error) => self.show_vault(Status::Failed(error.to_string())),
+        }
+    }
+
+    fn show_vault(&mut self, status: Status) {
+        self.held_back_in_vault = match &status {
+            Status::NeedsConfirmation(mass) => Some(*mass),
+            _ => None,
+        };
+        self.update_allow_deletions();
+        self.items
+            .vault_status
+            .set_text(format!("Tresor: {}", status_line(&status)));
+    }
+
+    fn update_allow_deletions(&self) {
+        let any = self.held_back.is_some() || self.held_back_in_vault.is_some();
+        self.items.allow_deletions.set_enabled(any);
     }
 
     fn show(&mut self, status: Status) {
@@ -207,9 +256,7 @@ impl App {
             Status::NeedsConfirmation(mass) => Some(*mass),
             _ => None,
         };
-        self.items
-            .allow_deletions
-            .set_enabled(self.held_back.is_some());
+        self.update_allow_deletions();
         if let Some(tray) = &self.tray {
             let note = self.agent.as_ref().and_then(|r| r.note);
             show_status(tray, &self.items, &status, note);
@@ -242,19 +289,29 @@ impl App {
             open(&config.server_url);
         } else if id == self.items.pause.id() {
             self.paused = !self.paused;
-            if self.paused {
-                agent.pause();
-            } else {
-                agent.resume();
+            for agent in [Some(agent), self.vault_agent.as_ref()]
+                .into_iter()
+                .flatten()
+            {
+                if self.paused {
+                    agent.pause();
+                } else {
+                    agent.resume();
+                }
             }
             let label = if self.paused { "Fortsetzen" } else { "Pause" };
             self.items.pause.set_text(label);
         } else if id == self.items.allow_deletions.id() {
             // Nur die angezeigte Zahl freigeben, nicht was danach dazukommt.
             if let Some(confirmed) = self.held_back.take() {
-                self.items.allow_deletions.set_enabled(false);
                 agent.allow_mass_deletion(confirmed);
             }
+            if let (Some(confirmed), Some(vault)) =
+                (self.held_back_in_vault.take(), &self.vault_agent)
+            {
+                vault.allow_mass_deletion(confirmed);
+            }
+            self.update_allow_deletions();
         }
         Flow::Continue
     }
@@ -264,10 +321,17 @@ impl App {
             window.focus();
             return;
         }
+        let vault_unlocked = self.config.as_ref().is_some_and(|config| {
+            config
+                .vault
+                .as_ref()
+                .is_some_and(|vault| vault_key::load(&config.server_url, &vault.id).is_some())
+        });
         let start = StartValues::new(
             self.config.as_ref(),
             default_device_name(),
             autostart_enabled(),
+            vault_unlocked,
         );
         match SettingsWindow::open(target, &start, self.proxy.clone()) {
             Ok(window) => {
@@ -292,6 +356,14 @@ impl App {
             Ok(Request::Serverordner { server_url, token }) => {
                 self.spawn_folder_listing(server_url, token)
             }
+            Ok(Request::Tresorordner) => {
+                if let Some(window) = &self.settings {
+                    window.pick_vault_folder();
+                }
+            }
+            Ok(Request::Tresore { server_url, token }) => {
+                self.spawn_vault_listing(server_url, token)
+            }
             Ok(Request::Speichern(form)) => match self.save(form) {
                 Ok(()) => self.settings = None,
                 Err(error) => {
@@ -313,36 +385,89 @@ impl App {
         });
     }
 
+    fn spawn_vault_listing(&self, server_url: String, token: String) {
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let vaults = connect(&server_url, &token)
+                .and_then(|remote| Ok(remote.vaults()?))
+                .map(|vaults| {
+                    vaults
+                        .into_iter()
+                        .map(|vault| VaultChoice {
+                            id: vault.id,
+                            name: vault.name,
+                        })
+                        .collect()
+                })
+                .map_err(|e| e.to_string());
+            let _ = proxy.send_event(UserEvent::Vaults(vaults));
+        });
+    }
+
     fn save(&mut self, form: Form) -> AppResult<()> {
+        let vault = form.vault.as_ref().map(|vault| VaultConfig {
+            id: vault.id.clone(),
+            name: vault.name.clone(),
+            folder: PathBuf::from(vault.folder.trim()),
+        });
         let config = Config {
             server_url: form.server_url.trim().trim_end_matches('/').to_owned(),
             sync_root: PathBuf::from(form.sync_root.trim()),
             device_name: form.device_name.trim().to_owned(),
             files_on_demand: form.files_on_demand,
             selected_folders: form.selected_folders,
+            vault,
         };
         self.dir.validate(&config)?;
         let token = form.token.trim();
         if token.is_empty() && token::load(&config.server_url).is_err() {
             return Err("Bitte das Geräte-Token aus der Weboberfläche eintragen.".into());
         }
+        // Vor dem Speichern freischalten: Eine falsche Passphrase ändert nichts.
+        let unlocked = match (
+            &config.vault,
+            form.vault.as_ref().map(|v| v.secret.as_str()),
+        ) {
+            (Some(vault), Some(secret)) if !secret.is_empty() => {
+                Some(unlock_vault(&config.server_url, token, &vault.id, secret)?)
+            }
+            (Some(vault), _) if vault_key::load(&config.server_url, &vault.id).is_none() => {
+                return Err("Bitte Passphrase oder Wiederherstellungsschlüssel eintragen.".into());
+            }
+            _ => None,
+        };
         if self.config.as_ref() != Some(&config) {
             // Anhalten, bevor `save` einen veralteten Abgleichsstand löscht.
             self.agent = None;
+            self.vault_agent = None;
             if let Err(error) = self.dir.save(&config) {
                 // Mit den bisherigen Einstellungen (und dem alten Token) weiter abgleichen.
                 self.restart_agent();
                 return Err(error.into());
             }
+            // Ein abgewählter oder gewechselter Tresor bleibt auf diesem Gerät nicht entsperrbar.
+            if let Some(old) = &self.config
+                && let Some(old_vault) = &old.vault
+                && (old.server_url != config.server_url
+                    || config.vault.as_ref().map(|v| &v.id) != Some(&old_vault.id))
+            {
+                vault_key::forget(&old.server_url, &old_vault.id);
+            }
             self.config = Some(config.clone());
         }
-        // Token und Autostart erst nach dem Speichern, damit ein Fehlschlag oben nichts halb ändert.
+        // Token, Tresorschlüssel und Autostart erst nach dem Speichern, damit ein Fehlschlag oben
+        // nichts halb ändert.
         let stored = match token {
             "" => Ok(()),
             token => token::store(&config.server_url, token),
         };
+        let key_stored = match (unlocked, &config.vault) {
+            (Some(key), Some(vault)) => vault_key::store(&config.server_url, &vault.id, &key),
+            _ => Ok(()),
+        };
         self.restart_agent();
         stored?;
+        key_stored?;
         set_autostart(form.autostart)?;
         Ok(())
     }
@@ -422,6 +547,23 @@ fn open(target: &str) {
 }
 
 fn list_server_folders(server_url: &str, token: &str) -> AppResult<Vec<String>> {
+    Ok(connect(server_url, token)?.top_level_folders()?)
+}
+
+/// Holt die Hüllen des Tresors und öffnet eine davon mit `secret`.
+fn unlock_vault(
+    server_url: &str,
+    token: &str,
+    vault: &str,
+    secret: &str,
+) -> AppResult<drivereloaded_vault_crypto::Key> {
+    let wrappings = connect(server_url, token)?.vault_wrappings(vault)?;
+    vault_key::unlock(&wrappings, secret)
+        .ok_or_else(|| "Passphrase oder Wiederherstellungsschlüssel stimmt nicht.".into())
+}
+
+/// Verbindung für Anfragen aus dem Einstellungsfenster; leeres Token heisst das gespeicherte.
+fn connect(server_url: &str, token: &str) -> AppResult<HttpRemote> {
     let server_url = server_url.trim().trim_end_matches('/');
     // Das Token nie unverschlüsselt verschicken, auch nicht zur Vorschau.
     if !is_secure_url(server_url) {
@@ -432,5 +574,5 @@ fn list_server_folders(server_url: &str, token: &str) -> AppResult<Vec<String>> 
             .map_err(|_| "Bitte das Geräte-Token aus der Weboberfläche eintragen.")?,
         token => token.to_owned(),
     };
-    Ok(HttpRemote::new(server_url, token)?.top_level_folders()?)
+    Ok(HttpRemote::new(server_url, token)?)
 }

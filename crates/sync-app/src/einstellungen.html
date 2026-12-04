@@ -18,7 +18,7 @@
   h1 { font-size: 16px; line-height: 24px; font-weight: 600; margin: 0 0 16px; }
   label { display: block; margin: 0 0 4px; color: var(--muted); }
   .field { margin: 0 0 16px; }
-  input[type=text], input[type=password], input[type=url] {
+  input[type=text], input[type=password], input[type=url], select {
     width: 100%; height: 32px; padding: 0 8px; border: 1px solid var(--line); border-radius: 4px;
     background: transparent; color: var(--text); font: inherit; }
   input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -35,6 +35,8 @@
   #ordnerliste { max-height: 132px; overflow-y: auto; padding: 0 0 0 24px; }
   #ordnerliste .check { margin: 0 0 4px; }
   #ordnerhinweis { color: var(--muted); margin: 0 0 8px 24px; }
+  #tresor-felder { padding: 0 0 0 24px; }
+  #tresorhinweis { color: var(--muted); margin: 0 0 8px; }
   #fehler { color: var(--error); min-height: 20px; margin: 0 0 8px; }
 </style>
 </head>
@@ -67,6 +69,28 @@
     <label class="check"><input id="auswahl" type="checkbox"> Nur ausgewählte Ordner abgleichen</label>
     <p id="ordnerhinweis" aria-live="polite"></p>
     <div id="ordnerliste"></div>
+  </fieldset>
+  <fieldset id="tresor-bereich">
+    <legend class="visually-hidden">Tresor</legend>
+    <label class="check"><input id="tresor" type="checkbox"> Tresor auf diesem Gerät abgleichen</label>
+    <div id="tresor-felder">
+      <p id="tresorhinweis" aria-live="polite"></p>
+      <div class="field">
+        <label for="tresor-wahl">Tresor</label>
+        <select id="tresor-wahl"></select>
+      </div>
+      <div class="field">
+        <label for="tresor-ordner">Tresor-Ordner (nicht im Sync-Ordner)</label>
+        <div class="row">
+          <input id="tresor-ordner" type="text">
+          <button type="button" id="tresor-waehlen">Auswählen …</button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="tresor-geheim">Passphrase oder Wiederherstellungsschlüssel</label>
+        <input id="tresor-geheim" type="password" autocomplete="off">
+      </div>
+    </div>
   </fieldset>
   <p id="fehler" role="alert"></p>
   <div class="footer">
@@ -119,6 +143,46 @@
       ? "Nicht gewählte Ordner bleiben nur auf dem Server."
       : "Auf dem Server gibt es noch keine Ordner.";
   };
+  const tresorOption = (tresor) => {
+    const option = document.createElement("option");
+    option.value = tresor.id;
+    option.textContent = tresor.name;
+    return option;
+  };
+  $("tresor").checked = start.vault !== null;
+  if (start.vault) {
+    $("tresor-wahl").replaceChildren(tresorOption(start.vault));
+    $("tresor-ordner").value = start.vault.folder;
+  }
+  const geheimHinweis = () => {
+    const gleich = start.vault_unlocked && start.vault && $("tresor-wahl").value === start.vault.id;
+    $("tresor-geheim").placeholder = gleich ? "Freigeschaltet, leer lassen zum Behalten" : "";
+  };
+  const ladeTresore = () => {
+    $("tresor-felder").hidden = !$("tresor").checked;
+    if (!$("tresor").checked) return;
+    $("tresorhinweis").textContent = "Tresore werden geladen …";
+    window.ipc.postMessage(JSON.stringify({ aktion: "tresore", server_url: $("server").value, token: $("token").value }));
+  };
+  window.setVaults = (antwort) => {
+    if (antwort.Err !== undefined) {
+      $("tresorhinweis").textContent = "Tresore nicht geladen: " + antwort.Err;
+      return;
+    }
+    const bisher = $("tresor-wahl").value;
+    $("tresor-wahl").replaceChildren(...antwort.Ok.map(tresorOption));
+    if (bisher) $("tresor-wahl").value = bisher;
+    $("tresorhinweis").textContent = antwort.Ok.length
+      ? "Die Dateien liegen auf diesem Gerät entschlüsselt im Tresor-Ordner."
+      : "Noch kein Tresor. Lege ihn zuerst in der Weboberfläche an.";
+    geheimHinweis();
+  };
+  $("tresor").addEventListener("change", ladeTresore);
+  $("tresor-wahl").addEventListener("change", geheimHinweis);
+  $("tresor-waehlen").addEventListener("click", () => window.ipc.postMessage(JSON.stringify({ aktion: "tresorordner" })));
+  window.setVaultFolder = (path) => { $("tresor-ordner").value = path; };
+  geheimHinweis();
+  ladeTresore();
   if (start.has_token) $("token").placeholder = "Gespeichert, leer lassen zum Behalten";
   $("waehlen").addEventListener("click", () => window.ipc.postMessage(JSON.stringify({ aktion: "ordner" })));
   $("form").addEventListener("submit", (event) => {
@@ -129,6 +193,14 @@
       $("fehler").textContent = "Bitte mindestens einen Ordner wählen oder den Haken entfernen.";
       return;
     }
+    const wahl = $("tresor-wahl").selectedOptions[0];
+    if ($("tresor").checked && !wahl) {
+      $("fehler").textContent = "Bitte einen Tresor wählen oder den Haken entfernen.";
+      return;
+    }
+    if ($("tresor").checked && $("tresor-geheim").value) {
+      $("tresorhinweis").textContent = "Tresor wird freigeschaltet …";
+    }
     window.ipc.postMessage(JSON.stringify({
       aktion: "speichern",
       server_url: $("server").value,
@@ -138,6 +210,9 @@
       autostart: $("autostart").checked,
       files_on_demand: $("bedarf").checked,
       selected_folders: start.folders_supported && $("auswahl").checked ? [...gewaehlt].sort() : null,
+      vault: $("tresor").checked
+        ? { id: wahl.value, name: wahl.textContent, folder: $("tresor-ordner").value, secret: $("tresor-geheim").value }
+        : null,
     }));
   });
   window.setFolder = (path) => { $("ordner").value = path; };
