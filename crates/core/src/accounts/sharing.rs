@@ -225,6 +225,17 @@ impl Accounts {
         })
     }
 
+    /// Nur für eine eben angelegte, noch leere Bibliothek (Rückbau, wenn das Umwandeln scheitert).
+    pub fn delete_library(&self, id: &str) -> io::Result<()> {
+        let mut db = self.lock()?;
+        let tx = db.transaction().map_err(db_err)?;
+        tx.execute("DELETE FROM library_members WHERE library_id = ?1", [id])
+            .map_err(db_err)?;
+        tx.execute("DELETE FROM libraries WHERE id = ?1", [id])
+            .map_err(db_err)?;
+        tx.commit().map_err(db_err)
+    }
+
     /// Alle Bibliotheken mit Mitgliedern (Verwaltung), nach Name.
     pub fn all_libraries(&self) -> io::Result<Vec<AdminLibrary>> {
         let db = self.lock()?;

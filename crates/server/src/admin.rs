@@ -129,15 +129,68 @@ async fn libraries(State(s): Shared) -> ApiResult<Json<Vec<AdminLibrary>>> {
 #[derive(Deserialize)]
 struct NewLibrary {
     name: String,
+    /// Ordner der eigenen Ablage, der zur Bibliothek wird (S10)
+    from: Option<String>,
 }
 
 async fn create_library(
     State(s): Shared,
+    drive: crate::drive::Drive,
     Extension(auth): Extension<Auth>,
     body: Result<Json<NewLibrary>, JsonRejection>,
 ) -> ApiResult<(StatusCode, Json<AdminLibrary>)> {
     let Json(b) = body?;
+    // vorher prüfen, damit ein falscher Pfad keine leere Bibliothek hinterlässt
+    let from = match &b.from {
+        Some(path) => {
+            let t = drive.at(path)?;
+            if !t.is_own() || t.rel.is_empty() || !t.store.entry(&t.rel)?.is_dir {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "from: ein Ordner der eigenen Ablage, nicht die Wurzel",
+                )
+                .into());
+            }
+            Some(t)
+        }
+        None => None,
+    };
     let lib = s.accounts.create_library(&b.name, &auth.user.id)?;
+    if let Some(t) = from {
+        // Freigaben im Ordner vorher bestimmen (danach kennt die eigene Ablage die ids nicht mehr),
+        // aber erst nach geglücktem Umzug beenden
+        let mut inside = Vec::new();
+        for share in s.accounts.shares(&auth.user.id, true)? {
+            if t.store.path_of(&share.entry_id)?.is_some_and(|p| {
+                p == t.rel || p.strip_prefix(&t.rel).is_some_and(|r| r.starts_with('/'))
+            }) {
+                inside.push(share.id);
+            }
+        }
+        let (own, rel) = (t.store.clone(), t.rel.clone());
+        // shortcut: ein tus-Upload, der nach dem Umzug in den alten Ordner abschliesst, legt ihn in der eigenen Ablage neu an
+        let moved = match s.store_at("libraries", &lib.id) {
+            Ok(target) => crate::blocking(move || own.move_into(&rel, &target)).await,
+            Err(e) => Err(e),
+        };
+        if let Err(e) = moved {
+            // Nur eine leere Bibliothek zurückbauen (sonst wäre der Name für einen zweiten Versuch belegt).
+            // Scheiterte es erst nach dem rename, liegt der Ordner schon dort: dann bleibt sie, sichtbar für den Admin.
+            let files = s.data_dir.join("libraries").join(&lib.id).join("files");
+            let empty =
+                !files.exists() || std::fs::read_dir(&files).is_ok_and(|mut d| d.next().is_none());
+            if empty {
+                s.accounts.delete_library(&lib.id)?;
+            }
+            return Err(e.into());
+        }
+        // dort entscheidet jetzt die Mitgliedschaft
+        for id in inside {
+            s.accounts.delete_share(&auth.user.id, &id)?;
+        }
+        drive.favorite_moved(&t.rel, &lib.path)?;
+        drive.record("move", &t.rel, Some(&lib.path));
+    }
     Ok((StatusCode::CREATED, Json(lib)))
 }
 
@@ -479,6 +532,96 @@ mod tests {
         assert_eq!(st, StatusCode::NO_CONTENT);
         let (_, mine) = call(&s, req("GET", "/api/libraries", &gast, "")).await;
         assert_eq!(mine, serde_json::json!([]));
+    }
+
+    #[tokio::test]
+    async fn folder_becomes_library_with_content_and_ends_shares() {
+        let s = state("admin-umwandeln");
+        let admin = test_login(&s, "seya", true);
+        let gast = test_login(&s, "gast", false);
+        let req = |method: &str, uri: &str, cookie: &str, body: &str| {
+            Request::builder()
+                .method(method)
+                .uri(uri)
+                .header(header::COOKIE, cookie)
+                .header(header::ORIGIN, &s.origin)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_owned()))
+                .unwrap()
+        };
+        call(
+            &s,
+            req("POST", "/api/folders", &admin, r#"{"path":"Verein"}"#),
+        )
+        .await;
+        call(
+            &s,
+            req("POST", "/api/folders", &admin, r#"{"path":"Verein/Fotos"}"#),
+        )
+        .await;
+        let (st, _) = call(
+            &s,
+            req(
+                "POST",
+                "/api/shares",
+                &admin,
+                r#"{"path":"Verein/Fotos","user":"gast","permission":"read"}"#,
+            ),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED);
+
+        let (st, _) = call(
+            &s,
+            req(
+                "POST",
+                "/api/admin/libraries",
+                &admin,
+                r#"{"name":"Verein","from":"gibtsnicht"}"#,
+            ),
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+
+        // Umzug scheitert (Bibliotheksordner nicht anlegbar): Freigabe bleibt, keine Bibliothek, Name frei
+        let blocker = s.data_dir.join("libraries");
+        std::fs::write(&blocker, b"").unwrap();
+        let (st, _) = call(
+            &s,
+            req(
+                "POST",
+                "/api/admin/libraries",
+                &admin,
+                r#"{"name":"Verein","from":"Verein"}"#,
+            ),
+        )
+        .await;
+        assert!(!st.is_success(), "{st}");
+        let (_, shared) = call(&s, req("GET", "/api/shared", &gast, "")).await;
+        assert_eq!(shared.as_array().unwrap().len(), 1, "Freigabe noch da");
+        let (_, libs) = call(&s, req("GET", "/api/admin/libraries", &admin, "")).await;
+        assert_eq!(libs, serde_json::json!([]));
+        std::fs::remove_file(&blocker).unwrap();
+
+        let (st, lib) = call(
+            &s,
+            req(
+                "POST",
+                "/api/admin/libraries",
+                &admin,
+                r#"{"name":"Verein","from":"Verein"}"#,
+            ),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED, "{lib}");
+
+        let (st, _) = call(&s, req("GET", "/api/files?path=Verein", &admin, "")).await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+        let (st, list) = call(&s, req("GET", "/api/files?path=@Verein", &admin, "")).await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(list.to_string().contains("Fotos"), "{list}");
+        let (_, shared) = call(&s, req("GET", "/api/shared", &gast, "")).await;
+        assert_eq!(shared, serde_json::json!([]), "Freigabe beendet");
     }
 
     #[tokio::test]

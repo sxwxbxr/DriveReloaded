@@ -462,6 +462,97 @@ impl Store {
         Ok(ids.len())
     }
 
+    /// Macht den Ordner `rel` zum Inhalt der frisch angelegten, leeren Ablage `to` (S10, Ordner → Bibliothek).
+    /// Dateien und Versionen ziehen per rename um (gleiche Platte), hier bleibt ein `delete` im Journal.
+    /// Ids vergibt `to` neu; der Papierkorb bleibt hier.
+    pub fn move_into(&self, rel: &str, to: &Store) -> io::Result<()> {
+        let abs = fs::resolve(&self.files, rel)?;
+        let path = self.rel_of(&abs);
+        if path.is_empty() || !abs.is_dir() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "nur ein Ordner, nicht die Wurzel",
+            ));
+        }
+        let mut db = self.lock()?;
+        let target = to.lock()?;
+        // remove_dir scheitert, wenn das Ziel nicht leer ist: so wird nie etwas überschrieben
+        std::fs::remove_dir(&to.files)?;
+        if let Err(e) = std::fs::rename(&abs, &to.files) {
+            std::fs::create_dir_all(&to.files)?;
+            return Err(e);
+        }
+        let prefix = format!("{path}/");
+        let versions: Vec<(i64, String, i64, i64, Option<String>, bool)> = {
+            let mut stmt = db
+                .prepare(&format!(
+                    "SELECT id, path, size, created_at, label, keep FROM versions WHERE {UNDER}"
+                ))
+                .map_err(db_err)?;
+            stmt.query_map([&path], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            })
+            .map_err(db_err)?
+            .collect::<Result<_, _>>()
+            .map_err(db_err)?
+        };
+        let mut moved = Vec::new();
+        for (id, vpath, size, created_at, label, keep) in versions {
+            let Some(new_path) = vpath.strip_prefix(&prefix) else {
+                continue;
+            };
+            target
+                .execute(
+                    "INSERT INTO versions (path, size, created_at, label, keep) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![new_path, size, created_at, label, keep],
+                )
+                .map_err(db_err)?;
+            let new_id = target.last_insert_rowid();
+            let from = self.meta.join("versions").join(id.to_string());
+            if std::fs::rename(&from, to.meta.join("versions").join(new_id.to_string())).is_ok() {
+                moved.push(id);
+            } else {
+                // Version bleibt hier (verwaist, nie gelöscht) statt in `to` auf eine fehlende Datei zu zeigen
+                let _ = target.execute("DELETE FROM versions WHERE id = ?1", [new_id]);
+            }
+        }
+        drop(target);
+        let gone = fs::Entry {
+            id: id_for(&db, &path)?,
+            path: path.clone(),
+            name: String::new(),
+            is_dir: true,
+            size: 0,
+            modified: now() as u64,
+            rev: String::new(),
+            mime: None,
+            blake3: None,
+        };
+        journal(&db, ChangeKind::Delete, &gone)?;
+        let tx = db.transaction().map_err(db_err)?;
+        for table in ["ids", "hashes"] {
+            tx.execute(&format!("DELETE FROM {table} WHERE {UNDER}"), [&path])
+                .map_err(db_err)?;
+        }
+        for id in moved {
+            tx.execute("DELETE FROM versions WHERE id = ?1", [id])
+                .map_err(db_err)?;
+        }
+        tx.execute(
+            &format!("UPDATE versions SET path = '{ORPHAN}' || path WHERE {UNDER}"),
+            [&path],
+        )
+        .map_err(db_err)?;
+        tx.commit().map_err(db_err)
+    }
+
     /// Stellt am alten Ort wieder her. Ist der Ort belegt, bekommt die Datei einen freien Namen statt zu überschreiben.
     pub fn restore(&self, id: i64) -> io::Result<String> {
         let mut db = self.lock()?;
@@ -1678,6 +1769,45 @@ mod tests {
         assert_eq!(
             s.restore_version(9999).unwrap_err().kind(),
             io::ErrorKind::NotFound
+        );
+    }
+
+    #[test]
+    fn folder_moves_into_an_empty_store_with_versions() {
+        let s = store("umwandeln");
+        let lib = store("umwandeln-ziel");
+        s.create_folder("Verein").unwrap();
+        s.write("Verein/Protokoll.txt", b"v1", None).unwrap();
+        let rev = s.entry("Verein/Protokoll.txt").unwrap().rev;
+        s.write("Verein/Protokoll.txt", b"v2", Some(&rev)).unwrap();
+        s.write("bleibt.txt", b"x", None).unwrap();
+        let since = s.changes(0, 1).unwrap().cursor;
+        assert!(s.move_into("", &lib).is_err(), "nie die Wurzel");
+        assert!(s.move_into("bleibt.txt", &lib).is_err(), "nur Ordner");
+
+        s.move_into("Verein", &lib).unwrap();
+        assert!(s.entry("Verein").is_err());
+        assert!(s.entry("bleibt.txt").is_ok());
+        let page = s.changes(since, 10).unwrap();
+        assert_eq!(page.changes.len(), 1);
+        assert_eq!(page.changes[0].path, "Verein");
+        let left: i64 = s
+            .lock()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM versions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 0, "Versionen sind mitgezogen");
+
+        assert_eq!(
+            std::fs::read(lib.files.join("Protokoll.txt")).unwrap(),
+            b"v2"
+        );
+        let v = lib.versions("Protokoll.txt").unwrap();
+        assert_eq!(v.len(), 1);
+        lib.restore_version(v[0].id).unwrap();
+        assert_eq!(
+            std::fs::read(lib.files.join("Protokoll.txt")).unwrap(),
+            b"v1"
         );
     }
 
