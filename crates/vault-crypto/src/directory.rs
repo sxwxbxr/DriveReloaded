@@ -7,10 +7,19 @@
 //! ```
 //! Pfade wie in der API: relativ, `/` als Trenner, NFC. Unbekannte Felder bleiben beim
 //! Zurückschreiben erhalten, damit ein älterer Client nichts von einem neueren löscht.
+//!
+//! Bedrohungsmodell: Der Server kann das Verzeichnis weder lesen noch unbemerkt ändern, und dank
+//! [`Directory::check_header`] auch keinen Blob gegen einen anderen tauschen. Er kann aber einen
+//! älteren, gültigen Verzeichnisstand (samt dessen Blobs) erneut ausliefern; ein solcher Rollback
+//! fällt mit diesem Format nicht auf. Pfade prüft [`Directory::validate`] beim Lesen und
+//! Schreiben, weil Clients sie auf die Platte schreiben.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::HashSet;
+
 use sha2::{Digest, Sha256};
+use unicode_normalization::is_nfc;
 
 use crate::{Error, HEADER_LEN, Key, Result, decrypt_file, encrypt_file};
 
@@ -61,9 +70,7 @@ impl Default for Directory {
 impl Directory {
     /// Verschlüsselt das Verzeichnis für `PUT …/directory`.
     pub fn seal(&self, vault: &Key) -> Result<Vec<u8>> {
-        if !self.is_well_formed() {
-            return Err(Error::InvalidInput);
-        }
+        self.validate()?;
         let plain = serde_json::to_vec(self).map_err(|_| Error::InvalidInput)?;
         let sealed = encrypt_file(vault, &plain)?;
         if sealed.len() > MAX_DIRECTORY_LEN {
@@ -81,24 +88,31 @@ impl Directory {
         let plain = decrypt_file(vault, sealed)?;
         let directory: Directory =
             serde_json::from_slice(&plain).map_err(|_| Error::InvalidInput)?;
-        if directory.version != DIRECTORY_VERSION || !directory.is_well_formed() {
+        if directory.version != DIRECTORY_VERSION {
             return Err(Error::InvalidInput);
         }
+        directory.validate()?;
         Ok(directory)
     }
 
-    /// Clients schreiben Pfade und Blob-IDs aus dem Verzeichnis auf die Platte bzw. in URLs; ein
-    /// Pfad wie `../x` landete sonst ausserhalb des Sync-Ordners.
-    fn is_well_formed(&self) -> bool {
-        let mut seen = std::collections::HashSet::new();
+    /// Pfade sicher und eindeutig, keine Datei zugleich Ordner oder
+    /// Elternordner, Blob-IDs nach Vertrag. Ein Pfad wie `../x` landete sonst ausserhalb des
+    /// Sync-Ordners.
+    pub fn validate(&self) -> Result<()> {
+        let files: HashSet<&str> = self.files.iter().map(|file| file.path.as_str()).collect();
+        let mut seen = HashSet::new();
         let paths = self
             .folders
             .iter()
             .chain(self.files.iter().map(|file| &file.path));
-        paths
-            .into_iter()
-            .all(|path| is_safe_path(path) && seen.insert(path.as_str()))
-            && self.files.iter().all(|file| is_blob_id(&file.blob))
+        let valid = paths.into_iter().all(|path| {
+            is_safe_path(path)
+                && seen.insert(path.as_str())
+                && !path
+                    .match_indices('/')
+                    .any(|(end, _)| files.contains(&path[..end]))
+        }) && self.files.iter().all(|file| is_blob_id(&file.blob));
+        valid.then_some(()).ok_or(Error::InvalidInput)
     }
 
     /// Prüft, ob der Kopf eines geladenen Blobs zu `file` gehört. Ohne diese Prüfung könnte der
@@ -118,9 +132,11 @@ pub fn header_digest(header: &[u8]) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// Relativ, `/` als Trenner, keine leeren, `.`- oder `..`-Segmente, kein `\\` und kein NUL.
+/// Relativ, `/` als Trenner, keine leeren, `.`- oder `..`-Segmente, kein `\\`, keine
+/// Steuerzeichen, in NFC (sonst gäbe es denselben Namen zweimal in verschiedener Form).
 fn is_safe_path(path: &str) -> bool {
-    !path.contains(['\\', '\0'])
+    !path.contains(|c: char| c == '\\' || c.is_control())
+        && is_nfc(path)
         && path
             .split('/')
             .all(|segment| !matches!(segment, "" | "." | ".."))

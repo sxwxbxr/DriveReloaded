@@ -304,6 +304,8 @@ fn directory_with_unsafe_paths_or_blob_ids_is_refused() {
     }
     assert!(open(&[], &[("a", &blob), ("a", &blob)]).is_err());
     assert!(open(&["a"], &[("a", &blob)]).is_err());
+    assert!(open(&[], &[("a", &blob), ("a/b", &blob)]).is_err());
+    assert!(open(&["a/b"], &[("a", &blob)]).is_err());
     for bad_blob in ["kurz", "../../../../etc/pass", &"a".repeat(65)] {
         assert!(open(&[], &[("a", bad_blob)]).is_err(), "{bad_blob:?}");
     }
