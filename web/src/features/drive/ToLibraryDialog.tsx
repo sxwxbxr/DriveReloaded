@@ -3,6 +3,8 @@ import type { AdminLibrary } from '../../api/adminTypes'
 import type { DriveEntry } from '../../api/types'
 import { useAdminApi } from '../../app/AdminApiContext'
 import { errorMessage } from '../../shared/lib/errorMessage'
+import { Button } from '../../shared/ui/Button'
+import { Dialog, DialogActions } from '../../shared/ui/Dialog'
 import { NameDialog } from '../../shared/ui/NameDialog'
 import { MembersDialog } from '../admin/MembersDialog'
 
@@ -18,6 +20,7 @@ export function ToLibraryDialog({ folder, onConverted, onClose }: ToLibraryDialo
   const admin = useAdminApi()
   const [error, setError] = useState<string>()
   const [library, setLibrary] = useState<AdminLibrary | null>(null)
+  const [confirmed, setConfirmed] = useState(false)
 
   const convert = async (name: string) => {
     try {
@@ -35,6 +38,20 @@ export function ToLibraryDialog({ folder, onConverted, onClose }: ToLibraryDialo
     if (fresh) setLibrary(fresh)
   }
 
+  // Der Ordner verschwindet aus der eigenen Ablage und damit von allen synchronisierten Rechnern; das soll niemanden überraschen.
+  if (!confirmed) {
+    return (
+      <Dialog title={`„${folder.name}“ in Bibliothek umwandeln?`} onClose={onClose}>
+        <p>Der Ordner verschwindet aus deiner Ablage und von deinen synchronisierten Rechnern. Inhalt und Versionen leben in der Bibliothek weiter, Freigaben darin enden.</p>
+        <DialogActions>
+          <Button onClick={onClose}>Abbrechen</Button>
+          <Button variant="primary" onClick={() => setConfirmed(true)}>
+            Weiter
+          </Button>
+        </DialogActions>
+      </Dialog>
+    )
+  }
   if (library) return <MembersDialog library={library} onChanged={() => void reload()} onClose={onClose} />
   return <NameDialog title="In Bibliothek umwandeln" initialName={libraryName(folder.name)} submitLabel="Umwandeln" error={error} onSubmit={convert} onClose={onClose} />
 }
