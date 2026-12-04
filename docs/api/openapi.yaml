@@ -1915,11 +1915,17 @@ components:
           type: object
           required: [result]
           properties:
-            result: { type: string, enum: [ok, failed, running, never] }
-            last_run_at: { type: [integer, "null"] }
+            result:
+              type: string
+              enum: [ok, failed, skipped, running, never, not_configured]
+              description: |
+                skipped: Ziel nicht erreichbar (z. B. PC aus), der nächste Lauf holt nach.
+                never: eingerichtet, aber noch kein Lauf. not_configured: keine Sicherung eingerichtet.
+            last_run_at: { type: [integer, "null"], description: "Letzter Lauf, auch skipped/failed" }
+            last_ok_at: { type: [integer, "null"], description: "Letzte erfolgreiche Sicherung" }
             duration_secs: { type: [integer, "null"] }
             target: { type: [string, "null"], description: "Lesbar, z. B. „Offsite (restic)“, keine Zugangsdaten" }
-            message: { type: [string, "null"], description: "Bei failed die Ursache" }
+            message: { type: [string, "null"], description: "Bei failed und skipped die Ursache" }
         disk:
           type: object
           required: [total_bytes, used_bytes, smart_ok]

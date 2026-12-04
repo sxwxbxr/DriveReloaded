@@ -20,7 +20,7 @@ describe('HttpAdminApi', () => {
   it('fills fields an older server leaves out', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(200, minimalStatus)))
     const status = await new HttpAdminApi().status()
-    expect(status.backup).toEqual({ result: 'never', lastRunAt: null, durationSecs: null, target: null, message: null })
+    expect(status.backup).toEqual({ result: 'never', lastRunAt: null, lastOkAt: null, durationSecs: null, target: null, message: null })
     expect(status.availabilityDaily).toEqual([])
     expect(status.disk.temperatureC).toBeNull()
     expect(status.system.undervoltage).toBe(false)

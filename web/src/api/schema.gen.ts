@@ -4005,13 +4005,20 @@ export interface components {
             }[];
             maintenance: boolean;
             backup?: {
-                /** @enum {string} */
-                result: "ok" | "failed" | "running" | "never";
+                /**
+                 * @description skipped: Ziel nicht erreichbar (z. B. PC aus), der nächste Lauf holt nach.
+                 *     never: eingerichtet, aber noch kein Lauf. not_configured: keine Sicherung eingerichtet.
+                 * @enum {string}
+                 */
+                result: "ok" | "failed" | "skipped" | "running" | "never" | "not_configured";
+                /** @description Letzter Lauf, auch skipped/failed */
                 last_run_at?: number | null;
+                /** @description Letzte erfolgreiche Sicherung */
+                last_ok_at?: number | null;
                 duration_secs?: number | null;
                 /** @description Lesbar, z. B. „Offsite (restic)“, keine Zugangsdaten */
                 target?: string | null;
-                /** @description Bei failed die Ursache */
+                /** @description Bei failed und skipped die Ursache */
                 message?: string | null;
             };
             disk: {
