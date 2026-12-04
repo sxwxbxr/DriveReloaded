@@ -79,6 +79,14 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
     restore: (entry) => run(() => api.restore(entry.id), { message: 'Wiederhergestellt' }),
   }
 
+  /** Speichern mit `if_match`: hat jemand die Datei inzwischen geändert, kommt 412 statt Überschreiben. */
+  const saveText = async (entry: DriveEntry, text: string) => {
+    const file = new File([text], entry.name, { type: entry.mime ?? 'text/plain' })
+    const saved = await api.upload(parentOf(entry.path), file, undefined, entry.rev)
+    setPreview({ entry: saved, src: api.contentUrl(saved) })
+    refresh()
+  }
+
   const rename = async (entry: DriveEntry, name: string) => {
     try {
       await api.move(entry, joinPath(parentOf(entry.path), name))
@@ -159,6 +167,7 @@ export function DrivePage({ sectionId }: { sectionId: SectionId }) {
           src={preview.src}
           onDownload={() => commands.download(preview.entry)}
           onClose={() => setPreview(null)}
+          onSave={section.capabilities.edit && !preview.entry.vault ? (text) => saveText(preview.entry, text) : undefined}
         />
       )}
       {notice && (
