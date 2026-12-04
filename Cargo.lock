@@ -1315,6 +1315,7 @@ dependencies = [
  "drivereloaded-sync-cfapi",
  "drivereloaded-sync-core",
  "drivereloaded-sync-http",
+ "drivereloaded-vault-crypto",
  "keyring",
  "open",
  "rfd",

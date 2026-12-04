@@ -7,7 +7,7 @@ use tao::window::{Window, WindowBuilder, WindowId};
 use wry::{WebView, WebViewBuilder};
 
 use crate::AppResult;
-use crate::settings_page::{StartValues, page, script_literal};
+use crate::settings_page::{StartValues, VaultChoice, page, script_literal};
 use crate::tray::UserEvent;
 
 pub struct SettingsWindow {
@@ -24,7 +24,7 @@ impl SettingsWindow {
     ) -> AppResult<Self> {
         let window = WindowBuilder::new()
             .with_title("DriveReloaded")
-            .with_inner_size(LogicalSize::new(440.0, 640.0))
+            .with_inner_size(LogicalSize::new(440.0, 760.0))
             .with_resizable(false)
             .build(target)?;
         let webview = WebViewBuilder::new()
@@ -46,12 +46,25 @@ impl SettingsWindow {
 
     /// Zeigt den Ordner-Dialog über dem Fenster und trägt die Wahl ein.
     pub fn pick_folder(&self) {
+        self.pick_into("setFolder");
+    }
+
+    pub fn pick_vault_folder(&self) {
+        self.pick_into("setVaultFolder");
+    }
+
+    fn pick_into(&self, function: &str) {
         if let Some(folder) = rfd::FileDialog::new()
             .set_parent(&self.window)
             .pick_folder()
         {
-            self.call("setFolder", &folder.to_string_lossy());
+            self.call(function, &folder.to_string_lossy());
         }
+    }
+
+    /// Tresore vom Server (ID und Name), oder warum es keine gibt.
+    pub fn show_vaults(&self, vaults: &Result<Vec<VaultChoice>, String>) {
+        self.call("setVaults", vaults);
     }
 
     pub fn show_error(&self, message: &str) {

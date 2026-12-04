@@ -36,10 +36,32 @@ pub struct VaultInfo {
     pub directory_rev: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct WrappingData {
+    data: String,
+}
+
 impl HttpRemote {
     pub fn vaults(&self) -> Result<Vec<VaultInfo>, RemoteError> {
         let response = self.send(self.request(Method::GET, "/vaults"))?;
         response.json().map_err(unavailable)
+    }
+
+    /// Hüllen des Tresorschlüssels im Format von vault-crypto, eine je Entsperrweg.
+    pub fn vault_wrappings(&self, vault: &str) -> Result<Vec<Vec<u8>>, RemoteError> {
+        check_id(vault)?;
+        let endpoint = format!("/vaults/{vault}/wrappings");
+        let list: Vec<WrappingData> = self
+            .send(self.request(Method::GET, &endpoint))?
+            .json()
+            .map_err(unavailable)?;
+        list.into_iter()
+            .map(|wrapping| {
+                STANDARD
+                    .decode(wrapping.data)
+                    .map_err(|_| rejected("Hülle ungültig"))
+            })
+            .collect()
     }
 }
 

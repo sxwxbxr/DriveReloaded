@@ -175,6 +175,14 @@ fn start(fake: Shared) -> String {
             "/api/vaults/{id}/blobs/{blob}",
             put(blob_put).get(blob_get).delete(blob_delete),
         )
+        .route(
+            "/api/vaults/{id}/wrappings",
+            get(|| async {
+                axum::Json(
+                    json!([{"id": "w1", "kind": "passphrase", "data": STANDARD.encode(b"huelle")}]),
+                )
+            }),
+        )
         .route("/api/uploads", post(uploads_post))
         .route("/api/uploads/{id}", patch(uploads_patch))
         .with_state(fake);
@@ -404,4 +412,15 @@ fn unknown_vault_is_an_error_not_an_empty_listing() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn wrappings_arrive_decoded_and_ids_are_checked() {
+    let setup = setup();
+    let http = HttpRemote::new(&setup.url, "geheim").unwrap();
+    assert_eq!(
+        http.vault_wrappings(VAULT).unwrap(),
+        vec![b"huelle".to_vec()]
+    );
+    assert!(http.vault_wrappings("../x").is_err());
 }

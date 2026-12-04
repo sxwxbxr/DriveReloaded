@@ -1,14 +1,16 @@
 //! Einstellungen des Sync-Clients und der Ordner für seine Programmdaten
 //! (Einstellungen, Abgleichsstand, lokaler Papierkorb).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 use serde::{Deserialize, Serialize};
 
 const CONFIG_FILE: &str = "einstellungen.json";
 const STATE_FILE: &str = "stand.sqlite";
+const VAULT_STATE_FILE: &str = "tresor-stand.sqlite";
 const TRASH_DIR: &str = "Papierkorb";
+const VAULT_TRASH_DIR: &str = "Tresor-Papierkorb";
 const FETCH_DIR: &str = "Abruf";
 const LOCK_FILE: &str = "sperre";
 
@@ -25,6 +27,16 @@ pub struct Config {
     /// Nur diese Ordner der obersten Ebene abgleichen, `None` heisst alle (macOS).
     #[serde(default)]
     pub selected_folders: Option<Vec<String>>,
+    /// Tresor, der auf diesem Gerät entschlüsselt in einem eigenen Ordner liegt.
+    #[serde(default)]
+    pub vault: Option<VaultConfig>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VaultConfig {
+    pub id: String,
+    pub name: String,
+    pub folder: PathBuf,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -37,6 +49,10 @@ pub enum ConfigError {
     InvalidRoot,
     #[error("Sync-Ordner und Programmdaten dürfen nicht ineinander liegen.")]
     Overlap,
+    #[error(
+        "Der Tresor-Ordner muss ein vorhandener Ordner sein, ausserhalb von Sync-Ordner und Programmdaten."
+    )]
+    InvalidVaultFolder,
     #[error("Der Gerätename darf nicht leer sein.")]
     EmptyDeviceName,
     #[error("Die Einstellungsdatei ist beschädigt: {0}")]
@@ -72,6 +88,14 @@ impl AppDir {
 
     pub fn trash_dir(&self) -> PathBuf {
         self.0.join(TRASH_DIR)
+    }
+
+    pub fn vault_state_file(&self) -> PathBuf {
+        self.0.join(VAULT_STATE_FILE)
+    }
+
+    pub fn vault_trash_dir(&self) -> PathBuf {
+        self.0.join(VAULT_TRASH_DIR)
     }
 
     /// Zwischendateien, während ein Platzhalter seinen Inhalt abruft.
@@ -113,14 +137,17 @@ impl AppDir {
     pub fn save(&self, config: &Config) -> Result<(), ConfigError> {
         self.validate(config)?;
         let previous = self.load()?;
-        let target_changed = previous.is_none_or(|old| {
+        let target_changed = previous.as_ref().is_none_or(|old| {
             old.server_url != config.server_url || old.sync_root != config.sync_root
         });
+        let vault_changed = previous
+            .as_ref()
+            .is_none_or(|old| old.server_url != config.server_url || old.vault != config.vault);
         if target_changed {
-            match fs::remove_file(self.state_file()) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
-                _ => {}
-            }
+            remove_if_present(&self.state_file())?;
+        }
+        if vault_changed {
+            remove_if_present(&self.vault_state_file())?;
         }
         let temp = self.0.join(format!("{CONFIG_FILE}.neu"));
         fs::write(&temp, serde_json::to_vec_pretty(config)?)?;
@@ -144,10 +171,31 @@ impl AppDir {
         }
         let root = config.sync_root.canonicalize()?;
         let app = self.0.canonicalize()?;
-        if root.starts_with(&app) || app.starts_with(&root) {
+        if nested(&root, &app) {
             return Err(ConfigError::Overlap);
         }
+        if let Some(vault) = &config.vault {
+            // Lägen Tresor-Dateien im Sync-Ordner, gingen sie unverschlüsselt in die Ablage.
+            if !vault.folder.is_absolute() || !vault.folder.is_dir() {
+                return Err(ConfigError::InvalidVaultFolder);
+            }
+            let folder = vault.folder.canonicalize()?;
+            if nested(&folder, &root) || nested(&folder, &app) {
+                return Err(ConfigError::InvalidVaultFolder);
+            }
+        }
         Ok(())
+    }
+}
+
+fn nested(a: &Path, b: &Path) -> bool {
+    a.starts_with(b) || b.starts_with(a)
+}
+
+fn remove_if_present(file: &Path) -> io::Result<()> {
+    match fs::remove_file(file) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
     }
 }
 
@@ -209,6 +257,7 @@ mod tests {
             device_name: "PC".into(),
             files_on_demand: false,
             selected_folders: None,
+            vault: None,
         };
         (temp, app, config)
     }
@@ -306,5 +355,60 @@ mod tests {
             AppDir::new(temp.path().join("app")).save(&config),
             Err(ConfigError::EmptyDeviceName)
         ));
+    }
+
+    #[test]
+    fn vault_folder_must_stay_outside_the_sync_folder() {
+        let (temp, app, mut config) = setup();
+        let vault = |folder: PathBuf| {
+            Some(VaultConfig {
+                id: "v1".into(),
+                name: "Privat".into(),
+                folder,
+            })
+        };
+        // Im Sync-Ordner ginge der Klartext in die normale Ablage.
+        let inside = config.sync_root.join("Tresor");
+        fs::create_dir(&inside).unwrap();
+        for folder in [
+            inside,
+            config.sync_root.clone(),
+            temp.path().to_path_buf(),
+            temp.path().join("fehlt"),
+        ] {
+            config.vault = vault(folder.clone());
+            assert!(
+                matches!(app.save(&config), Err(ConfigError::InvalidVaultFolder)),
+                "{folder:?}"
+            );
+        }
+        let outside = temp.path().join("Tresor");
+        fs::create_dir(&outside).unwrap();
+        config.vault = vault(outside);
+        app.save(&config).unwrap();
+    }
+
+    #[test]
+    fn drops_vault_state_only_when_the_vault_changes() {
+        let (temp, app, mut config) = setup();
+        let folder = temp.path().join("Tresor");
+        fs::create_dir(&folder).unwrap();
+        config.vault = Some(VaultConfig {
+            id: "v1".into(),
+            name: "Privat".into(),
+            folder,
+        });
+        app.save(&config).unwrap();
+        fs::write(app.vault_state_file(), b"stand").unwrap();
+        fs::write(app.state_file(), b"stand").unwrap();
+
+        config.device_name = "Laptop".into();
+        app.save(&config).unwrap();
+        assert!(app.vault_state_file().exists());
+
+        config.vault = None;
+        app.save(&config).unwrap();
+        assert!(!app.vault_state_file().exists());
+        assert!(app.state_file().exists());
     }
 }

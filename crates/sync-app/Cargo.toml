@@ -11,6 +11,7 @@ ring = "0.17"
 drivereloaded-sync-agent = { path = "../sync-agent" }
 drivereloaded-sync-core = { path = "../sync-core" }
 drivereloaded-sync-http = { path = "../sync-http" }
+drivereloaded-vault-crypto = { path = "../vault-crypto" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 thiserror = "2"
