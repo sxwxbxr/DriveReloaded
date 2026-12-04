@@ -110,6 +110,18 @@ describe('PreviewOverlay', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
+  it('shows PowerPoint slides as text and images', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('pptx')))
+    const box = { x: 0, y: 0, w: 1, h: 0.2 }
+    vi.doMock('./pptx', () => ({
+      readDeck: async () => ({ ratio: 16 / 9, slides: [[{ kind: 'text', box, paragraphs: [{ text: '<b>Plan</b>', size: 0.04, bold: true, align: 'left' }] }]] }),
+    }))
+    show(entry('Plan.pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'))
+    const slide = await screen.findByRole('region', { name: 'Folie 1 von 1' })
+    expect(slide).toHaveTextContent('<b>Plan</b>')
+    expect(slide.querySelector('b')).toBeNull()
+  })
+
   it('shows Word documents in a sandboxed frame', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('docx')))
     vi.doMock('docx-preview', () => ({
@@ -122,5 +134,6 @@ describe('PreviewOverlay', () => {
     const frame = await screen.findByTitle('Brief.docx')
     expect(frame).toHaveAttribute('sandbox', '')
     expect(frame.getAttribute('srcdoc')).toContain('<p>Hallo</p>')
+    expect(frame.getAttribute('srcdoc')).toContain("default-src 'none'")
   })
 })

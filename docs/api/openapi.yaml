@@ -219,6 +219,22 @@ paths:
             application/json: { schema: { $ref: "#/components/schemas/Entry" } }
         default: { $ref: "#/components/responses/Error" }
 
+  /files/zip:
+    get:
+      x-status: implemented
+      summary: Ordner als ZIP herunterladen (samt Unterordnern)
+      description: |
+        Wird beim Senden erzeugt, ohne Kompression, ZIP64 für Dateien ab 4 GB; Länge vorab unbekannt.
+        Leerer Pfad: die ganze eigene Ablage (`Ablage.zip`). Nicht lesbare Einträge fehlen im Archiv.
+        Bricht das Lesen mitten im Senden ab, endet der Körper vorzeitig (Download schlägt fehl).
+      parameters: [{ $ref: "#/components/parameters/Path" }]
+      responses:
+        "200":
+          description: "ZIP mit `Content-Disposition: attachment; filename*=UTF-8''<Ordner>.zip`"
+          content:
+            application/zip: { schema: { type: string, format: binary } }
+        "400": { description: Pfad ist eine Datei, kein Ordner }
+        default: { $ref: "#/components/responses/Error" }
   /files/move:
     post:
       x-status: implemented
@@ -292,6 +308,35 @@ paths:
               schema: { type: array, items: { $ref: "#/components/schemas/Entry" } }
         default: { $ref: "#/components/responses/Error" }
 
+  /favorites:
+    get:
+      x-status: implemented
+      summary: Eigene Favoriten, zuletzt hinzugefügte zuerst
+      description: |
+        Verschieben über die API nimmt Favoriten mit. Was nicht mehr auffindbar ist (Papierkorb,
+        Freigabe entzogen, über Samba verschoben), fehlt in der Liste, bleibt aber gemerkt.
+      responses:
+        "200":
+          description: Einträge
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Entry" } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      x-status: implemented
+      summary: Datei oder Ordner als Favorit merken (nur Bestehendes, sonst 404; doppelt ist kein Fehler)
+      parameters: [{ $ref: "#/components/parameters/Path" }]
+      responses:
+        "204": { description: Gemerkt }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      x-status: implemented
+      summary: Favorit entfernen (auch wenn es ihn nicht gibt)
+      parameters: [{ $ref: "#/components/parameters/Path" }]
+      responses:
+        "204": { description: Entfernt }
+        default: { $ref: "#/components/responses/Error" }
+
   # ---------- Papierkorb und Versionen ----------
   /activity:
     get:
@@ -351,6 +396,30 @@ paths:
           content:
             application/json:
               schema: { type: array, items: { $ref: "#/components/schemas/Version" } }
+        default: { $ref: "#/components/responses/Error" }
+  /versions/{id}:
+    patch:
+      x-status: implemented
+      summary: Version benennen und/oder behalten
+      description: |
+        Nur angegebene Felder ändern sich. `label: ""` entfernt den Namen (höchstens 200 Zeichen).
+        `keep` nimmt die Version von einer automatischen Bereinigung aus; heute werden Versionen
+        nie automatisch gelöscht.
+      parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label: { type: string }
+                keep: { type: boolean }
+      responses:
+        "200":
+          description: Version
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Version" } }
         default: { $ref: "#/components/responses/Error" }
   /versions/{id}/restore:
     post:
@@ -631,6 +700,26 @@ paths:
     get:
       x-status: planned
       summary: Angemeldeter Nutzer und Speicherbelegung
+      responses:
+        "200":
+          description: Nutzer
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      x-status: implemented
+      summary: Eigenen Anzeigenamen setzen (leer entfernt ihn)
+      description: Höchstens 60 Zeichen, ohne Steuerzeichen, wird getrimmt. Angemeldet wird weiter mit `name`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [display_name]
+              properties:
+                display_name: { type: string }
       responses:
         "200":
           description: Nutzer
@@ -1234,10 +1323,11 @@ components:
 
     Me:
       type: object
-      required: [id, name, is_admin, used_bytes, max_upload_bytes, auth]
+      required: [id, name, display_name, is_admin, used_bytes, max_upload_bytes, auth]
       properties:
         id: { type: string }
         name: { type: string }
+        display_name: { type: [string, "null"], description: "Frei gewählt; Oberflächen zeigen ihn statt `name`, wenn gesetzt." }
         is_admin: { type: boolean }
         used_bytes: { type: integer, description: "Belegung der eigenen Ablage (ohne Papierkorb und Versionen)." }
         quota_bytes: { type: [integer, "null"] }
@@ -1294,11 +1384,13 @@ components:
         url: { type: string, description: "Relativ, z. B. /api/client/download/DriveReloaded-1.2.0.msi; gleiche Anmeldung" }
     Version:
       type: object
-      required: [id, size, created_at]
+      required: [id, size, created_at, label, keep]
       properties:
         id: { type: integer }
         size: { type: integer }
         created_at: { type: integer }
+        label: { type: [string, "null"] }
+        keep: { type: boolean }
 
     ChangesPage:
       type: object
