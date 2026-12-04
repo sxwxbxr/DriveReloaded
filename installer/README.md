@@ -8,7 +8,8 @@
 4. Dienst aus `deploy/drivereloaded.service`, nur Datenpfad und `RequiresMountsFor` angepasst
 5. HTTPS im Heimnetz unter `https://<rechnername>.local` über Caddy mit eigener Zertifizierungsstelle. Das Wurzelzertifikat liegt unter `http://<rechnername>.local/zertifikat`; jedes Gerät muss ihm einmal vertrauen, sonst gehen keine Passkeys.
 6. Extras, einzeln abwählbar: KI-Zugang (MCP, `drivereloaded-mcp` unter `/mcp`) und Plattenüberwachung (SMART, nur wenn `smartctl` die Platte unter dem Datenordner lesen kann). Ohne Menü steuern `DR_MCP=0` und `DR_SMART=0`.
-7. Erster Admin-Link (24 h, einmal)
+7. Sicherung (wählbar): stündlich per restic (`deploy/drivereloaded-backup.sh`) in einen Ordner auf einer **anderen** Platte oder an einen rest-server (`rest:http://…`). Ohne Menü `DR_BACKUP=<ordner|rest:…>`. Der Schlüssel wird einmal angezeigt und steht in `/etc/drivereloaded/restic.env` (0600), die bei `--entfernen` bleibt. Ein Ordner wird nur bei der Ersteinrichtung angelegt; fehlt die Platte später, schlägt der Lauf fehl statt auf die Systemplatte zu schreiben.
+8. Erster Admin-Link (24 h, einmal)
 
 Nochmal ausführen ist sicher: Die Einstellungen stehen in `/etc/drivereloaded/install.conf`, vor dem Austausch der Programme wird `accounts.db` gesichert (die letzten 2 bleiben).
 

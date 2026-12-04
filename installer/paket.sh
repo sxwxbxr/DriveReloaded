@@ -12,7 +12,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 install -m 755 "$BIN/drivereloaded-server" "$BIN/drivereloaded-mcp" "$HIER/check.sh" "$tmp/"
 cp -r "$WEB" "$tmp/web"
-mkdir "$tmp/deploy" && cp "$HIER"/../deploy/*.service "$HIER"/../deploy/*.timer "$HIER"/../deploy/*.path "$tmp/deploy/"
+mkdir "$tmp/deploy" && cp "$HIER"/../deploy/*.service "$HIER"/../deploy/*.timer "$HIER"/../deploy/*.path "$HIER"/../deploy/drivereloaded-backup.sh "$tmp/deploy/"
 [ -f "$tmp/web/index.html" ] || { echo "$WEB/index.html fehlt" >&2; exit 1; }
 tar -C "$tmp" -czf "$ZIEL" .
 (cd "$(dirname "$ZIEL")" && sha256sum "$(basename "$ZIEL")" >"$(basename "$ZIEL").sha256")

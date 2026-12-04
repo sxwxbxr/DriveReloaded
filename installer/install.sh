@@ -36,7 +36,7 @@ pruefe_rechner() {
 # 80/443 darf nur Caddy belegen, 8080 nur unser Dienst
 pruefe_ports() {
   local port belegt
-  for port in 80 443 8080; do
+  for port in "$@"; do
     belegt=$(ss -Hltnp "sport = :$port" | grep -v -e '"caddy"' -e '"drivereloaded-' || true)
     [ -z "$belegt" ] || fehler "Port $port ist schon von einem anderen Programm belegt: $belegt"
   done
@@ -151,7 +151,7 @@ programme_installieren() {
   install -d "$OPT/web"
   install -m 755 "$tmp/drivereloaded-server" "$tmp/drivereloaded-mcp" "$tmp/check.sh" "$OPT/"
   rm -rf "${OPT:?}/web" && cp -r "$tmp/web" "$OPT/web"
-  install -d "$OPT/deploy" && install -m 644 "$tmp"/deploy/*.service "$tmp"/deploy/*.timer "$tmp"/deploy/*.path "$OPT/deploy/"
+  install -d "$OPT/deploy" && install -m 644 "$tmp"/deploy/*.service "$tmp"/deploy/*.timer "$tmp"/deploy/*.path "$tmp"/deploy/*.sh "$OPT/deploy/"
   rm -rf "$tmp"
 }
 
@@ -167,8 +167,10 @@ konten_sichern() {
 
 # Die Unit aus dem Repo, nur Datenpfad und Einhängepunkt angepasst
 dienst_einrichten() {
-  local einh=$1 daten=$2 origin=$3
-  sed -e "s#/mnt/media/drive#$daten#g" -e "s#^RequiresMountsFor=.*#RequiresMountsFor=$einh#" \
+  local einh=$1 daten=$2 origin=$3 backup=$4 ohne_backup=()
+  # Ohne Sicherung kein DR_BACKUP_JSON: dann meldet die Verwaltung „nicht eingerichtet“
+  [ -n "$backup" ] || ohne_backup=(-e '/^Environment=DR_BACKUP_JSON/d')
+  sed -e "s#/mnt/media/drive#$daten#g" -e "s#^RequiresMountsFor=.*#RequiresMountsFor=$einh#" "${ohne_backup[@]}" \
     "$OPT/deploy/drivereloaded.service" >/etc/systemd/system/drivereloaded.service
   grep -q "^DR_ORIGIN=" /etc/drivereloaded.env 2>/dev/null || echo "DR_ORIGIN=$origin" >/etc/drivereloaded.env
   systemctl daemon-reload
@@ -251,9 +253,9 @@ entfernen() {
   if [ -z "${DR_JA:-}" ]; then
     whiptail --title "$TITEL" --yesno "DriveReloaded entfernen?\n\nDie Daten in $daten bleiben erhalten." 12 78 || fehler "abgebrochen"
   fi
-  systemctl disable -q --now drivereloaded drivereloaded-mcp drivereloaded-smart.timer drivereloaded-smart-test.path 2>/dev/null || true
-  rm -f /etc/systemd/system/drivereloaded{,-mcp,-smart,-smart-test}.service \
-    /etc/systemd/system/drivereloaded-smart.timer /etc/systemd/system/drivereloaded-smart-test.path
+  systemctl disable -q --now drivereloaded drivereloaded-mcp drivereloaded-smart.timer drivereloaded-smart-test.path drivereloaded-backup.timer 2>/dev/null || true
+  rm -f /etc/systemd/system/drivereloaded{,-mcp,-smart,-smart-test,-backup}.service /usr/local/sbin/drivereloaded-backup \
+    /etc/systemd/system/drivereloaded-{smart,backup}.timer /etc/systemd/system/drivereloaded-smart-test.path
   systemctl daemon-reload
   sed -i '\#^import /etc/caddy/drivereloaded.caddy$#d' /etc/caddy/Caddyfile
   rm -f /etc/caddy/drivereloaded.caddy
@@ -263,6 +265,7 @@ entfernen() {
   # Nur genau dieser Ordner darf später mit --daten-loeschen weg
   install -d -m 700 "$(dirname "$ENTFERNT")" && (umask 077 && echo "$daten" >"$ENTFERNT")
   echo "DriveReloaded ist entfernt. Deine Daten liegen weiter in $daten."
+  if [ -f /etc/drivereloaded/restic.env ]; then echo "Zugang und Schlüssel der Sicherung bleiben in /etc/drivereloaded/restic.env."; fi
   echo "Erst wenn du sie wirklich nicht mehr brauchst: sudo bash install.sh --daten-loeschen $daten"
 }
 
@@ -327,8 +330,43 @@ extras_waehlen() {
   [[ "$wahl" == *'"smart"'* ]] || smart=""
 }
 
+# Platte (bzw. Quelle ohne Partitionen) unter einem Pfad
+platte_von() {
+  local src disk
+  src=$(findmnt -nvo SOURCE --target "$1")
+  disk=$(lsblk -npo PKNAME "$src" 2>/dev/null | head -1 || true)
+  echo "${disk:-$src}"
+}
+
+# Sicherungsziel: leer, Ordner auf einer anderen Platte oder rest-server (rest:http…)
+backup_waehlen() {
+  local daten=$1 wahl ziel=""
+  if [ -n "${DR_ORDNER:-}" ]; then
+    ziel=${DR_BACKUP:-}
+  else
+    wahl=$(menue "Sicherung der Daten (stündlich, verschlüsselt mit restic):" keine "Keine Sicherung" \
+      platte "Ordner auf einer anderen Platte" server "Anderer Rechner mit rest-server") || fehler "abgebrochen"
+    case "$wahl" in
+      platte) ziel=$(eingabe "Ordner auf einer anderen, dauerhaft eingebundenen Platte:" /mnt/sicherung) || fehler "abgebrochen" ;;
+      server) ziel=$(eingabe "Adresse des rest-servers:" "rest:http://nutzer:passwort@rechner.local:8000/drivereloaded") || fehler "abgebrochen" ;;
+    esac
+  fi
+  case "$ziel" in
+    "") ;;
+    rest:http://* | rest:https://*) [[ "$ziel" =~ ^[^[:space:]]+$ ]] || fehler "Adresse $ziel enthält Leerzeichen" ;;
+    /*)
+      [ -d "$ziel" ] || fehler "Ordner $ziel gibt es nicht"
+      # Auf derselben Platte wäre die Sicherung mit den Daten zusammen weg
+      [ "$(platte_von "$ziel")" != "$(platte_von "$daten")" ] || fehler "$ziel liegt auf derselben Platte wie die Daten, bitte eine andere wählen" ;;
+    *) fehler "Sicherungsziel $ziel unbekannt (Ordner oder rest:http://…)" ;;
+  esac
+  echo "$ziel"
+}
+
 mcp_einrichten() {
   if [ "$1" = 1 ]; then
+    # Belegt ein anderes Programm den Port, startet MCP endlos neu und niemand merkt es
+    pruefe_ports 8091
     install -m 644 "$OPT/deploy/drivereloaded-mcp.service" /etc/systemd/system/
     systemctl daemon-reload
     systemctl enable -q drivereloaded-mcp && systemctl restart drivereloaded-mcp
@@ -348,6 +386,35 @@ smart_einrichten() {
   systemctl daemon-reload
   systemctl enable -q --now drivereloaded-smart.timer drivereloaded-smart-test.path
   systemctl start drivereloaded-smart.service
+}
+
+# Gibt den Schlüssel der Sicherung aus; der bleibt bei Updates und --entfernen erhalten
+backup_einrichten() {
+  local daten=$1 ziel=$2 neu=$3 env=/etc/drivereloaded/restic.env repo host="" pw=""
+  [ -n "$ziel" ] || return 0
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq restic >/dev/null
+  if [[ "$ziel" == rest:* ]]; then
+    repo=$ziel host=${ziel#rest:http*://} host=${host%%/*} host=${host##*@}
+  else
+    repo=$ziel/drivereloaded-sicherung
+  fi
+  # shellcheck source=/dev/null
+  if [ -f "$env" ]; then pw=$(. "$env" && echo "${RESTIC_PASSWORD:-}"); fi
+  pw=${pw:-$(head -c 24 /dev/urandom | base64)}
+  install -d -m 755 /etc/drivereloaded
+  (umask 077 && printf 'RESTIC_REPOSITORY=%q\nRESTIC_PASSWORD=%q\nRESTIC_HOST=%q\nDR_DATA_DIR=%q\nDR_BACKUP_HOST=%q\n' "$repo" "$pw" "$host" "$daten" "$(hostname -s)" >"$env")
+  install -m 755 "$OPT/deploy/drivereloaded-backup.sh" /usr/local/sbin/drivereloaded-backup
+  install -m 644 "$OPT/deploy/drivereloaded-backup.service" "$OPT/deploy/drivereloaded-backup.timer" /etc/systemd/system/
+  # shellcheck source=/dev/null
+  # Anlegen nur beim ersten Mal: bei einem Update fehlt die Platte vielleicht gerade, dann nicht auf der Systemplatte anlegen
+  if [ -n "$neu" ] && ! (set -a && . "$env" && { restic cat config >/dev/null 2>&1 || restic init >/dev/null 2>&1; }); then
+    # Ein ausgeschalteter Rechner holt das später nach; ein Ordner muss sofort gehen
+    [ -n "$host" ] || fehler "Sicherung in $repo lässt sich nicht anlegen"
+    info "$host ist gerade nicht erreichbar, die Sicherung versucht es stündlich weiter"
+  fi
+  systemctl daemon-reload
+  systemctl enable -q --now drivereloaded-backup.timer
+  echo "$pw"
 }
 
 # Neuestes Paket für diesen Prozessor von GitHub Releases, mit Prüfsumme gegen Übertragungsfehler
@@ -377,16 +444,18 @@ main() {
   [ -z "$paket" ] || [ -f "$paket" ] || fehler "Paket $paket nicht gefunden"
   pruefe_rechner
   # Vor apt prüfen, damit bei belegtem Port nichts installiert wird; ss fehlt nur auf Minimalsystemen
-  if command -v ss >/dev/null; then pruefe_ports; fi
+  if command -v ss >/dev/null; then pruefe_ports 80 443 8080; fi
   pakete_installieren
   local geladen=""
   if [ -z "$paket" ]; then paket=$(paket_laden) && geladen=1; fi
-  pruefe_ports
+  pruefe_ports 80 443 8080
 
-  local einh daten host origin neu="" mcp=1 smart=""
+  local einh daten host origin neu="" mcp="" smart="" backup="" schluessel
   if [ -f "$CONF" ]; then
     # shellcheck disable=SC1090
     . "$CONF"
+    # Fehlt ein Schalter (ältere Einrichtung), bleibt das Extra aus: ein Update schaltet nichts ungefragt ein
+    mcp=${mcp:-0}
     info "Bestehende Einrichtung: Daten in $daten"
   else
     neu=1
@@ -398,6 +467,7 @@ main() {
     host=$(hostname -s | tr '[:upper:]' '[:lower:]').local
     origin=https://$host
     extras_waehlen "$einh"
+    backup=$(backup_waehlen "$daten")
   fi
   datenordner_anlegen "$daten"
   konten_sichern "$daten"
@@ -409,11 +479,13 @@ main() {
   # Für späteres --entfernen; nicht beim Lauf aus /opt selbst oder per Pipe
   if [ -f "$0" ] && ! [ "$0" -ef "$OPT/install.sh" ]; then install -m 755 "$0" "$OPT/install.sh"; fi
   caddy_einrichten "$host" "$mcp"
-  dienst_einrichten "$einh" "$daten" "$origin"
+  dienst_einrichten "$einh" "$daten" "$origin" "$backup"
   mcp_einrichten "$mcp"
   smart_einrichten "$smart"
+  schluessel=$(backup_einrichten "$daten" "$backup" "$neu")
   install -d -m 755 /etc/drivereloaded
-  printf 'einh=%q\ndaten=%q\nhost=%q\norigin=%q\nmcp=%q\nsmart=%q\n' "$einh" "$daten" "$host" "$origin" "$mcp" "$smart" >"$CONF"
+  # Nur root: backup kann die rest-server-Adresse mit Passwort enthalten
+  (umask 077 && printf 'einh=%q\ndaten=%q\nhost=%q\norigin=%q\nmcp=%q\nsmart=%q\nbackup=%q\n' "$einh" "$daten" "$host" "$origin" "$mcp" "$smart" "$backup" >"$CONF") && chmod 600 "$CONF"
   warte_auf_dienst "$host" || zurueck_zur_alten_version "$host"
   rm -rf "$OPT.vorher"
 
@@ -424,8 +496,11 @@ main() {
   echo "DriveReloaded läuft: $origin"
   echo "Zertifikat für deine Geräte: http://$host/zertifikat"
   if [ -n "$link" ]; then echo "Erstes Konto anlegen (24 h gültig, einmal): $link"; fi
+  # Nur beim ersten Mal zeigen; danach steht er in /etc/drivereloaded/restic.env
+  [ -n "$neu" ] || schluessel=""
+  if [ -n "$schluessel" ]; then echo "Schlüssel der Sicherung (ohne ihn keine Wiederherstellung, getrennt aufbewahren): $schluessel"; fi
   if [ -t 1 ] && [ -z "${DR_ORDNER:-}" ]; then
-    hinweis "DriveReloaded läuft unter $origin.\n\nZuerst auf jedem Gerät das Zertifikat von http://$host/zertifikat installieren.\n${link:+\nErstes Konto anlegen:\n$link}"
+    hinweis "DriveReloaded läuft unter $origin.\n\nZuerst auf jedem Gerät das Zertifikat von http://$host/zertifikat installieren.\n${link:+\nErstes Konto anlegen:\n$link\n}${schluessel:+\nSchlüssel der Sicherung, getrennt aufbewahren:\n$schluessel}"
   fi
 }
 
