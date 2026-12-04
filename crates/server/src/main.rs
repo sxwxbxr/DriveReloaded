@@ -10,6 +10,7 @@ mod oauth;
 mod passkey;
 mod sharing;
 mod stats;
+mod sync_events;
 mod sysinfo;
 mod thumbnails;
 mod uploads;
@@ -65,6 +66,8 @@ struct AppState {
     activity: activity::Log,
     /// Weckt den Volltext-Indexer nach einer Änderung über die API
     index_wake: tokio::sync::Notify,
+    /// Offene Push-Verbindungen (/sync/events), für die Obergrenze
+    push_conns: std::sync::atomic::AtomicUsize,
 }
 
 /// 50 GB: deckt Videos ab, der Upload geht gestreamt auf die Platte, nie in den Speicher.
@@ -89,6 +92,7 @@ impl AppState {
             accounts: Accounts::open(&data_dir)?,
             favorites: drivereloaded_core::favorites::Favorites::open(&data_dir)?,
             index_wake: tokio::sync::Notify::new(),
+            push_conns: Default::default(),
             activity: activity::Log::open(&data_dir)?,
             data_dir,
             stores: Mutex::default(),
@@ -271,6 +275,7 @@ fn router(state: Arc<AppState>) -> Router {
         .merge(favorites::routes())
         .merge(archive::routes())
         .merge(fulltext::routes())
+        .merge(sync_events::routes())
         .merge(uploads::routes())
         .merge(history::routes())
         .merge(thumbnails::routes())

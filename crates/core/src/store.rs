@@ -659,6 +659,15 @@ impl Store {
         Ok(())
     }
 
+    /// Neuester Journal-Stand (0 = leer); Push vergleicht nur diesen Wert.
+    pub fn cursor(&self) -> io::Result<i64> {
+        self.lock()?
+            .query_row("SELECT COALESCE(MAX(seq), 0) FROM journal", [], |r| {
+                r.get(0)
+            })
+            .map_err(db_err)
+    }
+
     /// Änderungen nach `since`. `since = 0`: Vollstand aller Einträge als upsert, Cursor = neuester Stand.
     // shortcut: Änderungen an der API vorbei (Samba) stehen nicht im Journal, nur im Vollstand; später per Abgleich-Scan nachtragen
     pub fn changes(&self, since: i64, limit: usize) -> io::Result<ChangesPage> {
