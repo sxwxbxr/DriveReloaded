@@ -16,6 +16,8 @@ export interface DriveApi {
   listTrash(): Promise<TrashedEntry[]>
   /** GET /me */
   me(): Promise<Account>
+  /** PATCH /me; leer entfernt den Anzeigenamen */
+  setDisplayName(displayName: string): Promise<Account>
 
   /** GET /libraries, je Bibliothek ein Ordner mit Pfad `@<Name>` */
   listLibraries(): Promise<DriveEntry[]>
