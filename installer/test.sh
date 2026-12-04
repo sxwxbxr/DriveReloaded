@@ -39,7 +39,7 @@ pruefe "Ungültige Caddy-Konfiguration: Abbruch, alte Datei bleibt" \
 pruefe "Fremder, gefüllter Ordner bricht ab und bleibt unverändert" \
   'mkdir -p /tmp/f && touch /tmp/f/x && source /root/install.sh && ! (datenordner_anlegen /tmp/f) 2>/dev/null && [ "$(stat -c %U /tmp/f)" = root ] && [ -f /tmp/f/x ]'
 # ist_leer direkt an Loop-Geräten (leere_platten selbst listet nur echte Platten)
-leer() { docker exec $C bash -c "source /root/install.sh; truncate -s 64M /tmp/t.img; $1; L=\$(losetup -f --show /tmp/t.img); ist_leer \$L; r=\$?; losetup -d \$L; rm /tmp/t.img; exit \$r"; }
+leer() { docker exec $C bash -c "source /root/install.sh; set +e; truncate -s 64M /tmp/t.img; $1; L=\$(losetup -f --show /tmp/t.img); ist_leer \$L; r=\$?; losetup -d \$L; rm /tmp/t.img; exit \$r"; }
 echo "• Genullte Platte gilt als leer"; leer "true" || { echo "FEHLGESCHLAGEN" >&2; exit 1; }
 for fall in "mkfs.ext4 -q /tmp/t.img" "mkfs.ext4 -q -E offset=1048576 /tmp/t.img 60M" \
   "printf x | dd of=/tmp/t.img bs=1 seek=8388608 conv=notrunc status=none" \
