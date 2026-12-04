@@ -73,7 +73,19 @@ export class MockDriveApi implements DriveApi {
   me() {
     return this.respond(() => {
       if (!this.signedIn) throw new ApiError('unauthorized', 'Nicht angemeldet')
-      return { ...ACCOUNT_FIXTURE }
+      return { ...ACCOUNT_FIXTURE, displayName: this.displayName }
+    })
+  }
+
+  private displayName: string | null = null
+
+  /** Wie der Server: getrimmt, leer entfernt, höchstens 60 Zeichen. */
+  setDisplayName(displayName: string) {
+    return this.respond(() => {
+      const trimmed = displayName.trim()
+      if ([...trimmed].length > 60) throw new ApiError('invalid_input', 'Anzeigename ungültig')
+      this.displayName = trimmed || null
+      return { ...ACCOUNT_FIXTURE, displayName: this.displayName }
     })
   }
 
