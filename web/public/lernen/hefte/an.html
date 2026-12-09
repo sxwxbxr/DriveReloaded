@@ -1,0 +1,501 @@
+<title>Analysis 1 Lernheft</title>
+<meta name="claude:search" content="Interaktives Analysis-Lernheft mit Kapiteln von Grundlagen bis Integral, dazu ein Tages-Lernplan für alle Prüfungsfächer mit Themen, Unterlagen und Aufgaben pro Block. Man lernt Kapitel für Kapitel und folgt dem Plan bis zu den Prüfungen. Helles, nüchternes Layout wie ein Studienskript.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<script src="../dr-sync.js" data-pfx="an1." data-heft="an"></script>
+<style>
+/* Nüchternes Studienunterlagen-Layout: weisses Papier, eine dunkelblaue Akzentfarbe, klare Hierarchie, nur helles Design */
+:root{
+--paper:#f5f6f8;--ink:#1d2433;--muted:#5d6676;--line:#dfe3ea;--card:#ffffff;--panel:#f7f8fa;
+--blue:#1f3f73;--blue-soft:#eef2f8;--red:#a63a32;--red-soft:#fbf3f2;--green:#2f6b4a;--green-soft:#f1f7f3;--amber:#8a6420;--amber-soft:#faf6ee;
+--s-an:#1f3f73;--s-la:#4f4a86;--s-db:#2c6670;--s-pr:#8a5a2b;--s-ex:#3f6b45;--s-ds:#7a3d5c;
+--fd:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif;--fb:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif;--fh:'IBM Plex Sans',system-ui,sans-serif;--fm:'STIX Two Text','Times New Roman',serif;--fc:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;
+color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 var(--fb);
+padding-block:28px 72px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+h1,h2,h3,h4{font-family:var(--fd);line-height:1.25;margin:0;text-wrap:balance;color:var(--ink)}
+h1{font-size:1.75rem;font-weight:700;letter-spacing:-.01em}h2{font-size:1.35rem;font-weight:700}h3{font-size:1.02rem;font-weight:600}
+p{margin:0}a{color:var(--blue)}
+.muted{color:var(--muted)}.small{font-size:.875rem}
+.hand{font:600 .72rem/1.3 var(--fb);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:22px 24px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.head{display:flex;flex-direction:column;gap:10px;padding-bottom:6px}
+.head>.hand{color:var(--blue)!important}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:4px;padding:3px 10px;font-size:.82rem;color:var(--muted)}
+.chip b{color:var(--ink);font-weight:600}
+.bar{height:4px;border-radius:2px;background:var(--line);overflow:hidden}.bar span{display:block;height:100%;background:var(--blue);width:0;transition:width .3s}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tabs button{font:600 .95rem var(--fd);background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:10px 14px;color:var(--muted);cursor:pointer}
+.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--blue)}
+button{font:inherit;color:var(--ink)}
+button:focus-visible,summary:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.btn{font-weight:600;font-size:.92rem;border-radius:4px;border:1px solid var(--line);background:var(--card);padding:8px 14px;cursor:pointer}
+.btn.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn:disabled{opacity:.4;cursor:default}
+/* Kapitelwahl */
+.chsel{display:flex;gap:4px;flex-wrap:wrap}
+.chsel button{border:1px solid var(--line);background:var(--card);border-radius:4px;padding:5px 10px;cursor:pointer;font-weight:500;font-size:.85rem;display:flex;gap:6px;align-items:center;color:var(--muted)}
+.chsel button[aria-current="true"]{border-color:var(--blue);color:var(--blue);background:var(--blue-soft);font-weight:600}
+.chsel .dot{width:7px;height:7px;border-radius:50%;background:var(--line)}.chsel .dot.part{background:var(--amber)}.chsel .dot.all{background:var(--green)}
+/* Inhalt */
+.kap-title{display:flex;flex-direction:column;gap:4px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.kap-title .no{font:600 .72rem/1.3 var(--fb);letter-spacing:.09em;text-transform:uppercase;color:var(--blue)}
+.idea{background:var(--panel);border-left:3px solid var(--blue);padding:12px 16px;display:flex;flex-direction:column;gap:4px}
+.idea .hand{color:var(--blue)}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.fbox{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:10px 14px;display:flex;flex-direction:column;gap:4px;min-width:0;overflow-x:auto}
+.fbox .hand{color:var(--muted)}
+.math{font-family:var(--fm);font-size:1.12rem;line-height:1.85}
+.step{display:grid;grid-template-columns:1.8rem 1fr;gap:12px;align-items:start}
+.step>i{font-style:normal;font-weight:600;font-size:.85rem;width:1.8rem;height:1.8rem;border-radius:50%;border:1.5px solid var(--blue);color:var(--blue);display:grid;place-items:center}
+.step>div{display:flex;flex-direction:column;gap:1px;min-width:0}
+.trap{background:var(--red-soft);border-left:3px solid var(--red);padding:10px 16px}
+.trap .hand{color:var(--red)}
+.ex{border:1px solid var(--line);border-radius:4px;padding:14px 16px;display:flex;flex-direction:column;gap:8px;background:var(--card)}
+.ex h3::before{content:"Beispiel · ";color:var(--muted);font-weight:500}
+.plot{overflow-x:auto}.plot svg{width:100%;height:auto;min-width:420px;display:block}
+.fr{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;margin:0 2px;line-height:1.25}
+.fr>span:first-child{border-bottom:1.2px solid currentColor;padding:0 3px}.fr>span:last-child{padding:0 3px}
+.ov{border-top:1.2px solid currentColor;padding-top:1px}
+sup,sub{line-height:0}
+.vid{display:flex;gap:6px;flex-wrap:wrap}
+.vid a{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:5px 11px;text-decoration:none;font-weight:500;font-size:.88rem}
+.vid a:hover{border-color:var(--blue)}
+.task{border:1px solid var(--line);border-radius:4px;padding:14px 16px;display:flex;flex-direction:column;gap:8px;background:var(--card)}
+.task.done{border-color:#b9d3c3;background:var(--green-soft)}
+.task .q{display:flex;gap:12px;align-items:flex-start}
+.task .q>b{font-weight:600;font-size:.85rem;color:var(--blue);border:1px solid var(--blue);border-radius:3px;padding:0 7px;flex:none;margin-top:2px}
+details>summary{cursor:pointer;font-weight:500;font-size:.92rem;color:var(--blue);padding:2px 0}
+details .body{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:10px 14px;margin-top:6px;display:flex;flex-direction:column;gap:4px}
+.chk{display:flex;gap:8px;align-items:center;font-size:.9rem;color:var(--muted);cursor:pointer}
+.chk input{width:1rem;height:1rem;accent-color:var(--blue)}
+.nav{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:.92rem}th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{font-size:.74rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.scroll{overflow-x:auto}
+/* Plan */
+.legend{display:flex;gap:8px;flex-wrap:wrap}
+.tag{display:inline-block;border-radius:3px;padding:0 6px;font-size:.74rem;font-weight:600;color:#fff;white-space:nowrap}
+.tag.an{background:var(--s-an)}.tag.la{background:var(--s-la)}.tag.db{background:var(--s-db)}.tag.pr{background:var(--s-pr)}.tag.ex{background:var(--s-ex)}.tag.ds{background:var(--s-ds)}
+.hbar{display:grid;grid-template-columns:11.5rem 1fr 3.4rem;gap:8px;align-items:center;font-size:.9rem}
+.hbar .t{height:10px;background:var(--line);border-radius:2px;overflow:hidden}.hbar .t span{display:block;height:100%}
+.week{display:flex;flex-direction:column;gap:8px}
+.day{display:grid;grid-template-columns:1.4rem 4.4rem 1fr;gap:8px;padding:10px 0;border-bottom:1px solid var(--line);align-items:start}
+.day.today{background:var(--blue-soft);padding-inline:8px}
+.day.exam{background:var(--red-soft);padding-inline:8px}
+.day.off{color:var(--muted)}
+.day input{width:1rem;height:1rem;accent-color:var(--blue);margin-top:.3rem}
+.day .d{font-weight:600;line-height:1.2}.day .d small{display:block;font-weight:400;color:var(--muted)}
+.day .blk{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:.94rem}
+.day .blk div{display:flex;gap:6px;flex-wrap:wrap;align-items:baseline}
+.day .time{font-family:var(--fc);color:var(--muted);font-size:.8rem;white-space:nowrap}
+.phase{font-weight:700;margin-top:12px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.phase span{font-weight:400;font-size:.88rem;color:var(--muted)}
+.day .blk div.bi{display:block;padding:7px 0 8px;border-top:1px solid var(--line)}
+.day .blk div.bi:first-child{border-top:0;padding-top:0}
+.day .blk div.bh{display:flex;gap:6px 8px;flex-wrap:wrap;align-items:baseline}
+.day .blk a.lk{font-size:.8rem;color:var(--blue);text-decoration:none;border:1px solid var(--line);border-radius:3px;padding:0 6px;background:var(--card);white-space:nowrap}
+.day .blk a.lk:hover{border-color:var(--blue)}
+.day ul.th{margin:5px 0 4px;padding-left:1.15rem;font-size:.9rem;line-height:1.45}
+.day ul.th li{margin:1px 0}
+.day .blk div.meta{display:grid;grid-template-columns:5.6rem 1fr;gap:6px;font-size:.84rem;margin-top:3px;align-items:baseline}
+.day .blk div.files{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
+.day .lbl{font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;font-weight:600;color:var(--muted)}
+.day .fold{font-family:var(--fc);font-size:.76rem;color:var(--muted);width:100%}
+.day .f{font-family:var(--fc);font-size:.76rem;background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:1px 5px;color:var(--ink);overflow-wrap:anywhere}
+.day .nf{font-size:.84rem;width:100%}
+.day.off .f,.day.off ul.th{color:var(--muted)}
+@media(max-width:520px){.day .blk div.meta{grid-template-columns:1fr;gap:2px}}
+@media(max-width:520px){.card{padding:16px}.day{grid-template-columns:1.4rem 1fr}.day .blk{grid-column:2}.hbar{grid-template-columns:8.5rem 1fr 3rem}.hbar .tag{white-space:normal}}
+@media(prefers-reduced-motion:reduce){.bar span{transition:none}}
+/* SVG */
+.sv-grid{stroke:#e8ebf0;stroke-width:1}.sv-ax{stroke:var(--ink);stroke-width:1.3}
+.sv-t{fill:var(--muted);font:12px var(--fb)}.sv-l{fill:var(--ink);font:500 13px var(--fb)}
+.sv-c{fill:none;stroke:var(--blue);stroke-width:2.2}.sv-r{fill:none;stroke:var(--red);stroke-width:2}.sv-g{fill:none;stroke:var(--green);stroke-width:2}
+.sv-dash{stroke-dasharray:6 5}
+.sv-fill{fill:var(--blue);fill-opacity:.08}.sv-rect{fill:#f4f1ea;stroke:#9a8a66;stroke-width:1.2}
+.m-blue{fill:var(--blue)}.m-red{fill:var(--red)}.m-green{fill:var(--green)}.m-open{fill:var(--card);stroke:var(--red);stroke-width:2}
+.sv-bar{fill:var(--blue);fill-opacity:.7}
+.code,pre.code{font:13.5px/1.55 var(--fc);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:10px 14px;overflow-x:auto;white-space:pre;margin:4px 0;color:var(--ink)}
+code{font:.9em var(--fc);background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:0 4px}
+.fbox .code{background:var(--panel)}
+.links{display:flex;flex-direction:column;gap:4px}
+</style>
+
+<main>
+<div class="head">
+ <div class="hand" style="color:var(--red)">Analysis 1 · Modulendprüfung Fr 22.01.2027, 11:00–12:30</div>
+ <h1>Analysis 1: Lernheft</h1>
+ <p class="muted">Alle Kapitel der Vorlesung in der Reihenfolge, wie du sie brauchst: Idee, Rezept, durchgerechnetes Beispiel, Fallen, Videos, Aufgaben mit Lösung.</p>
+ <div class="chips" id="chips"></div>
+ <div class="bar" aria-hidden="true"><span id="gbar"></span></div>
+</div>
+<div class="tabs" role="tablist">
+ <button role="tab" id="tab-heft" aria-selected="true" data-tab="heft">Lernheft</button>
+</div>
+<section id="view"></section>
+</main>
+
+<script>
+/* ---------- Speicher (nur Komfort, Seite läuft auch ohne) ---------- */
+var mem={};
+function sget(k,d){try{var v=localStorage.getItem('an1.'+k);return v===null?(k in mem?mem[k]:d):JSON.parse(v)}catch(e){return k in mem?mem[k]:d}}
+function sset(k,v){mem[k]=v;try{localStorage.setItem('an1.'+k,JSON.stringify(v))}catch(e){}}
+
+/* ---------- Mini-Mathe-Schreibweise ---------- */
+/* {{zähler|nenner}} Bruch, ^(..) / ^x hoch, _(..) / _x tief, √(..) Wurzel */
+function m(s){
+ var re=/\{\{([^{}|]*)\|([^{}]*)\}\}/,p;
+ while((p=s.replace(re,'<span class="fr"><span>$1</span><span>$2</span></span>'))!==s)s=p;
+ s=s.replace(/\^\(([^()]*)\)/g,'<sup>$1</sup>').replace(/\^(-?\w)/g,'<sup>$1</sup>');
+ s=s.replace(/_\(([^()]*)\)/g,'<sub>$1</sub>').replace(/_(\w)/g,'<sub>$1</sub>');
+ while((p=s.replace(/√\(([^()]*)\)/g,'√<span class="ov">$1</span>'))!==s)s=p;
+ return s;
+}
+
+/* ---------- Diagramme ---------- */
+var pid=0;
+function plot(o){
+ var W=o.w||600,H=o.h||330,P={l:34,r:14,t:14,b:26},id='c'+(++pid);
+ var x0=o.x0,x1=o.x1,y0=o.y0,y1=o.y1;
+ function sx(x){return P.l+(x-x0)/(x1-x0)*(W-P.l-P.r)}
+ function sy(y){return H-P.b-(y-y0)/(y1-y0)*(H-P.t-P.b)}
+ var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+(o.alt||'Diagramm')+'"><defs><clipPath id="'+id+'"><rect x="'+P.l+'" y="'+P.t+'" width="'+(W-P.l-P.r)+'" height="'+(H-P.t-P.b)+'"/></clipPath></defs>';
+ var i,stx=o.stx||1,sty=o.sty||1;
+ for(i=Math.ceil(x0/stx);i*stx<=x1;i++){var X=sx(i*stx);s+='<line class="sv-grid" x1="'+X+'" x2="'+X+'" y1="'+P.t+'" y2="'+(H-P.b)+'"/>';if(i)s+='<text class="sv-t" x="'+X+'" y="'+(H-8)+'" text-anchor="middle">'+(+(i*stx).toFixed(2))+'</text>'}
+ for(i=Math.ceil(y0/sty);i*sty<=y1;i++){var Y=sy(i*sty);s+='<line class="sv-grid" y1="'+Y+'" y2="'+Y+'" x1="'+P.l+'" x2="'+(W-P.r)+'"/>';if(i)s+='<text class="sv-t" x="'+(P.l-6)+'" y="'+(Y+4)+'" text-anchor="end">'+(+(i*sty).toFixed(2))+'</text>'}
+ if(x0<=0&&x1>=0)s+='<line class="sv-ax" x1="'+sx(0)+'" x2="'+sx(0)+'" y1="'+P.t+'" y2="'+(H-P.b)+'"/>';
+ if(y0<=0&&y1>=0)s+='<line class="sv-ax" x1="'+P.l+'" x2="'+(W-P.r)+'" y1="'+sy(0)+'" y2="'+sy(0)+'"/>';
+ s+='<g clip-path="url(#'+id+')">';
+ (o.rects||[]).forEach(function(r){s+='<rect class="sv-rect" x="'+sx(r.x0)+'" y="'+sy(r.y1)+'" width="'+(sx(r.x1)-sx(r.x0))+'" height="'+(sy(r.y0)-sy(r.y1))+'"/>'});
+ if(o.fill){var a=o.fill.a,b=o.fill.b,pts=[],n=80;for(i=0;i<=n;i++){var xx=a+(b-a)*i/n;pts.push(sx(xx)+','+sy(o.fill.f(xx)))}
+  pts.push(sx(b)+','+sy(0));pts.push(sx(a)+','+sy(0));s+='<polygon class="sv-fill" points="'+pts.join(' ')+'"/>'}
+ (o.vlines||[]).forEach(function(x){s+='<line class="sv-r sv-dash" x1="'+sx(x)+'" x2="'+sx(x)+'" y1="'+P.t+'" y2="'+(H-P.b)+'"/>'});
+ (o.curves||[]).forEach(function(c){
+  var N=500,d='',pen=false,py=null,span=y1-y0;
+  for(i=0;i<=N;i++){var x=x0+(x1-x0)*i/N,y=c.f(x);
+   if(!isFinite(y)||y>y1+span||y<y0-span||(py!==null&&Math.abs(y-py)>span*1.2)){pen=false;py=null;continue}
+   d+=(pen?'L':'M')+sx(x).toFixed(1)+' '+sy(y).toFixed(1);pen=true;py=y}
+  s+='<path class="'+(c.cls||'sv-c')+(c.dash?' sv-dash':'')+'" d="'+d+'"/>'});
+ s+='</g>';
+ (o.marks||[]).forEach(function(k){var cx=sx(k.x),cy=sy(k.y);
+  s+='<circle cx="'+cx+'" cy="'+cy+'" r="5.5" class="'+(k.open?'m-open':(k.cls||'m-red'))+'"/>';
+  if(k.t)s+='<text class="sv-l" x="'+(cx+(k.dx===undefined?9:k.dx))+'" y="'+(cy+(k.dy===undefined?-9:k.dy))+'">'+k.t+'</text>'});
+ (o.labels||[]).forEach(function(k){s+='<text class="sv-l" x="'+sx(k.x)+'" y="'+sy(k.y)+'">'+k.t+'</text>'});
+ return s+'</svg>';
+}
+function barsSum(){ /* Teilsummen von 1 + 1/2 + 1/4 + ... */
+ var W=600,H=250,P={l:34,b:26,t:14,r:14},n=8,s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Teilsummen nähern sich 2">';
+ function sy(v){return H-P.b-v/2.2*(H-P.t-P.b)}
+ var bw=(W-P.l-P.r)/n,sum=0;
+ s+='<line class="sv-ax" x1="'+P.l+'" x2="'+(W-P.r)+'" y1="'+sy(0)+'" y2="'+sy(0)+'"/>';
+ for(var k=1;k<=n;k++){sum+=Math.pow(.5,k-1);var x=P.l+(k-1)*bw+6;
+  s+='<rect class="sv-bar" x="'+x+'" y="'+sy(sum)+'" width="'+(bw-12)+'" height="'+(sy(0)-sy(sum))+'"/>';
+  s+='<text class="sv-t" x="'+(x+(bw-12)/2)+'" y="'+(H-8)+'" text-anchor="middle">s'+k+'</text>';
+  s+='<text class="sv-l" x="'+(x+(bw-12)/2)+'" y="'+(sy(sum)-5)+'" text-anchor="middle">'+(+sum.toFixed(3))+'</text>'}
+ s+='<line class="sv-r sv-dash" x1="'+P.l+'" x2="'+(W-P.r)+'" y1="'+sy(2)+'" y2="'+sy(2)+'"/><text class="sv-l" x="'+(P.l+4)+'" y="'+(sy(2)-6)+'" style="fill:var(--red)">Grenzwert 2</text></svg>';
+ return s;
+}
+var cubic=function(x){return x*x*x-3*x*x+4};
+var PL={
+ poly:function(){return plot({x0:-2,x1:4,y0:-2,y1:8,alt:'Graph von x hoch 3 minus 3 x Quadrat plus 4',curves:[{f:cubic}],marks:[{x:-1,y:0,t:'x₁ = −1',dy:-12,dx:-18},{x:2,y:0,t:'x₂ = 2 (doppelt)',dy:22,dx:-30},{x:0,y:4,t:'(0 | 4)',cls:'m-blue'}]})},
+ hole:function(){return plot({x0:-3,x1:4,y0:-2,y1:6,alt:'Gerade mit Loch bei x gleich 1',curves:[{f:function(x){return x+1}}],marks:[{x:1,y:2,open:true,t:'Loch (1 | 2)',dx:10,dy:18}]})},
+ pole:function(){return plot({x0:-6,x1:4,y0:-6,y1:6,alt:'Rationale Funktion mit Pol bei x gleich minus 2 und schräger Asymptote',curves:[{f:function(x){return (x*x+4*x+3)/(x+2)}},{f:function(x){return x+2},cls:'sv-g',dash:true}],vlines:[-2],labels:[{x:-1.8,y:5.4,t:'Pol x = −2'},{x:1.2,y:1.3,t:'y = x + 2'}]})},
+ sek:function(){return plot({x0:-1,x1:3.4,y0:-1,y1:8,alt:'Parabel mit Sekante und Tangente',curves:[{f:function(x){return x*x}},{f:function(x){return 1+3.5*(x-1)},cls:'sv-g',dash:true},{f:function(x){return 2*x-1},cls:'sv-r'}],marks:[{x:1,y:1,cls:'m-blue',t:'P',dx:-18,dy:14},{x:2.5,y:6.25,cls:'m-green',t:'Q',dx:-20,dy:-4}],labels:[{x:2.1,y:2.9,t:'Tangente'},{x:-.8,y:3.2,t:'Sekante PQ'}]})},
+ kd:function(){return plot({x0:-2,x1:4,y0:-2,y1:8,alt:'Kurvendiskussion mit Hochpunkt, Tiefpunkt und Wendepunkt',curves:[{f:cubic}],marks:[{x:0,y:4,t:'Hochpunkt (0 | 4)',cls:'m-red',dx:10,dy:-4},{x:2,y:0,t:'Tiefpunkt (2 | 0)',cls:'m-green',dx:-40,dy:-12},{x:1,y:2,t:'Wendepunkt (1 | 2)',cls:'m-blue',dx:10,dy:-8},{x:-1,y:0,cls:'m-blue'}]})},
+ ext:function(){var a=2/Math.sqrt(3);return plot({x0:-.4,x1:2.6,y0:-.5,y1:4.6,stx:.5,alt:'Rechteck unter der Parabel 4 minus x Quadrat',rects:[{x0:0,y0:0,x1:a,y1:4-a*a}],curves:[{f:function(x){return 4-x*x}}],marks:[{x:a,y:4-a*a,cls:'m-red',t:'(a | 4−a²)',dx:8,dy:-8}]})},
+ newton:function(){return plot({x0:.8,x1:2.2,y0:-1,y1:3.4,stx:.2,alt:'Newton-Verfahren für x Quadrat minus 2',curves:[{f:function(x){return x*x-2}},{f:function(x){return .25+3*(x-1.5)},cls:'sv-r'}],marks:[{x:1.5,y:.25,cls:'m-blue',t:'x₀ = 1,5',dx:6,dy:-12},{x:1.41667,y:0,cls:'m-red',t:'x₁ ≈ 1,4167',dx:-92,dy:-12}]})},
+ area:function(){return plot({x0:-2,x1:4,y0:-2,y1:8,alt:'Fläche zwischen Graph und x-Achse von minus 1 bis 2',fill:{f:cubic,a:-1,b:2},curves:[{f:cubic}],marks:[{x:-1,y:0,cls:'m-blue'},{x:2,y:0,cls:'m-blue'}],labels:[{x:-.1,y:1.6,t:'A = 27/4'}]})},
+ sums:barsSum
+};
+
+/* ---------- Kapitel ---------- */
+var VID='https://www.youtube.com/@MathemaTrick/search?query=';
+var CH=[
+{t:'Fundament: Brüche, Potenzen, Gleichungen',tag:'Kapitel 0 · Basis',
+ idea:'Analysis-Aufgaben scheitern meist am Schulfundament, nicht an der Analysis selbst. Jede Aufgabe besteht zu zwei Dritteln aus Bruchrechnen, Potenzen und Gleichungen lösen. Dieses Kapitel zuerst, dann wird der Rest viel leichter.',
+ formulas:[
+  ['Brüche','{{a|b}} · {{c|d}} = {{a·c|b·d}}<br>{{a|b}} : {{c|d}} = {{a|b}} · {{d|c}}<br>{{a|c}} + {{b|c}} = {{a+b|c}}'],
+  ['Potenzen','a^m · a^n = a^(m+n)<br>{{a^m|a^n}} = a^(m−n)<br>(a^m)^n = a^(m·n)'],
+  ['Spezielle Potenzen','a^0 = 1,  a^(−n) = {{1|a^n}}<br>a^({{1|2}}) = √(a)'],
+  ['Binomische Formeln','(a+b)² = a² + 2ab + b²<br>(a−b)² = a² − 2ab + b²<br>(a+b)(a−b) = a² − b²'],
+  ['pq-Formel','x² + px + q = 0 ⇒<br>x = −{{p|2}} ± √({{p|2}}^2 − q)'],
+  ['Logarithmus','ln(e^x) = x,   e^(ln x) = x<br>ln(a·b) = ln a + ln b<br>ln(a^b) = b · ln a']],
+ stepsTitle:'Rezept: Gleichung lösen',
+ steps:[['Alles auf eine Seite','Rechts muss 0 stehen. Aus x² = 5x wird x² − 5x = 0.'],
+  ['Ausklammern, wenn es geht','x(x − 5) = 0. Ein Produkt ist null, wenn ein Faktor null ist: x = 0 oder x = 5.'],
+  ['Sonst pq-Formel','Zuerst durch die Zahl vor x² teilen, damit x² allein steht. Dann p und q ablesen.'],
+  ['Probe','Lösung einsetzen. Dauert 10 Sekunden und rettet Punkte.']],
+ ex:{t:'Beispiel',h:'<b>x² − 5x + 6 = 0</b>. Hier ist p = −5 und q = 6.<div class="math">x = {{5|2}} ± √({{25|4}} − 6) = {{5|2}} ± {{1|2}}</div>Also x = 3 oder x = 2. Probe: 9 − 15 + 6 = 0 ✓'},
+ traps:['Nie durch x teilen, wenn x null sein könnte. Du verlierst die Lösung x = 0. Immer ausklammern.','Aus einer Summe darf man nicht kürzen: {{x+3|3}} ist nicht x + 1. Kürzen geht nur bei Faktoren.','x² = 9 hat zwei Lösungen: x = 3 und x = −3.'],
+ vid:[['Bruchrechnen','Bruchrechnen'],['Potenzgesetze','Potenzgesetze'],['pq-Formel','pq+Formel'],['Logarithmus','Logarithmus+Rechenregeln']],
+ tasks:[
+  {q:'Kürze so weit wie möglich: {{x²−9|x+3}}',h:'Zähler mit der 3. binomischen Formel zerlegen.',s:'x² − 9 = (x+3)(x−3). Dann kürzt sich (x+3) weg: <b>x − 3</b> (für x ≠ −3).'},
+  {q:'Löse x² − 5x + 6 = 0 mit der pq-Formel, danach 2x² − 8x = 0 durch Ausklammern.',h:'Bei der zweiten Gleichung nicht durch x teilen.',s:'Erste: x = {{5|2}} ± {{1|2}}, also <b>x = 2 oder 3</b>.<br>Zweite: 2x(x − 4) = 0, also <b>x = 0 oder x = 4</b>.'},
+  {q:'Vereinfache {{x^4 · x^(−6)|x^(−3)}}',h:'Oben Exponenten addieren, dann Zähler minus Nenner.',s:'Oben: x^(4−6) = x^(−2). Geteilt durch x^(−3): x^(−2−(−3)) = <b>x</b>.'},
+  {q:'Löse e^(2x) = 7.',h:'Auf beiden Seiten ln anwenden.',s:'ln(e^(2x)) = 2x = ln 7. Also x = {{ln 7|2}} ≈ <b>0.973</b>.'},
+  {q:'Multipliziere aus und vereinfache: (x + 3)² − (x − 3)²',h:'Beide binomischen Formeln anwenden, Minus vor der Klammer beachten.',s:'(x² + 6x + 9) − (x² − 6x + 9) = <b>12x</b>.'}]},
+
+{t:'Funktionen und Polynome',tag:'Kapitel 1 · Vorlesung 1–2',
+ idea:'Ein Polynom ist eine Summe von Potenzen: p(x) = aₙxⁿ + … + a₁x + a₀. Fast jede Prüfungsaufgabe beginnt mit den Nullstellen. Ganz oben steht das Horner-Schema, damit zerlegst du jedes Polynom ab Grad 3.',
+ formulas:[
+  ['Grad und Verhalten','Der höchste Exponent bestimmt, was für x → ±∞ passiert. Positiver Leitkoeffizient, ungerader Grad: links unten, rechts oben.'],
+  ['Faktorzerlegung','p(x) = a·(x − x₁)(x − x₂)… Jede Nullstelle ist ein Faktor.'],
+  ['Symmetrie','gerade: f(−x) = f(x) (Spiegel an der y-Achse)<br>ungerade: f(−x) = −f(x) (Drehung um den Ursprung)'],
+  ['Komposition','(g∘f)(x) = g(f(x)). Zuerst die rechte Funktion, dann die linke. g∘f ≠ f∘g.']],
+ stepsTitle:'Rezept: Nullstellen von Polynomen',
+ steps:[['Ausklammern','Gibt es in allen Termen ein x? Dann ausklammern: x³ − 4x = x(x² − 4).'],
+  ['Grad 2: pq-Formel','Fertig.'],
+  ['Grad 3 oder höher: eine Nullstelle raten','Probiere die Teiler des Absolutglieds: ±1, ±2, ±3 … Einsetzen, bis 0 herauskommt.'],
+  ['Horner-Schema','Die erratene Nullstelle abspalten. Es bleibt ein Polynom mit kleinerem Grad.'],
+  ['Wiederholen','Mit dem Rest weiter (pq-Formel oder nochmals raten).']],
+ ex:{t:'Beispiel: Horner-Schema für p(x) = x³ − 3x² + 4',h:'Raten: p(−1) = −1 − 3 + 4 = 0 ✓. Also x₀ = −1.<div class="scroll"><table style="width:auto"><tr><th></th><td>1</td><td>−3</td><td>0</td><td>4</td></tr><tr><th>x₀ = −1</th><td></td><td>−1</td><td>4</td><td>−4</td></tr><tr><th></th><td><b>1</b></td><td><b>−4</b></td><td><b>4</b></td><td><b>0</b></td></tr></table></div>Regel: oberste Zahl nach unten, mit x₀ multiplizieren, zur nächsten Zahl addieren, wiederholen. Der Rest 0 bestätigt die Nullstelle. Unten stehen die Koeffizienten von x² − 4x + 4 = (x − 2)².<div class="math">p(x) = (x + 1)(x − 2)²</div>Die Nullstelle x = 2 ist doppelt: der Graph berührt dort die x-Achse nur.',plot:'poly'},
+ traps:['Fehlt eine Potenz im Polynom (hier x¹), musst du im Horner-Schema eine 0 einsetzen.','Doppelte Nullstelle bedeutet Berührung ohne Vorzeichenwechsel. Dreifache bedeutet Durchgang mit Wendung.','Bei der Komposition steht die innere Funktion rechts: (g∘f)(x) = g(f(x)).'],
+ vid:[['Horner-Schema','Horner+Schema'],['Polynomdivision','Polynomdivision'],['Nullstellen berechnen','Nullstellen+berechnen'],['Symmetrie von Funktionen','Symmetrie+Funktionen'],['Verkettung','Verkettung+von+Funktionen']],
+ tasks:[
+  {q:'Bestimme alle Nullstellen von p(x) = x³ − 3x² + 4 und gib die Faktorzerlegung an.',h:'Teile von 4 probieren: ±1, ±2, ±4.',s:'p(−1) = 0. Horner mit −1 liefert 1, −4, 4, 0. Rest: x² − 4x + 4 = (x − 2)². <b>Nullstellen −1 und 2 (doppelt)</b>, p(x) = (x + 1)(x − 2)².'},
+  {q:'Zerlege x³ − 6x² + 11x − 6 mit dem Horner-Schema. Probiere x₀ = 1.',h:'Zeile: 1, −6, 11, −6.',s:'Mit x₀ = 1: 1, −5, 6, 0. Rest x² − 5x + 6 = (x − 2)(x − 3). <b>Nullstellen 1, 2, 3.</b>'},
+  {q:'Symmetrie: f(x) = x⁴ − 3x² + 1,  g(x) = x³ + x,  h(x) = x² + x',h:'x durch −x ersetzen und vergleichen.',s:'f(−x) = f(x): <b>gerade</b>. g(−x) = −x³ − x = −g(x): <b>ungerade</b>. h(−x) = x² − x ist weder h noch −h: <b>keine Symmetrie</b>.'},
+  {q:'f(x) = 3x + 7 und g(x) = √x. Bestimme (f∘g)(x) und (g∘f)(x).',h:'(f∘g)(x) = f(g(x)).',s:'(f∘g)(x) = 3√x + 7. (g∘f)(x) = √(3x + 7). <b>Nicht gleich.</b>'}]},
+
+{t:'Gebrochenrationale Funktionen',tag:'Kapitel 2 · Vorlesung 2',
+ idea:'f(x) = {{p(x)|q(x)}} ist ein Bruch aus zwei Polynomen. Er hat Nullstellen (Zähler null), Pole (Nenner null) und Asymptoten. Nenner null ist entweder eine Polstelle oder ein Loch, das hängt davon ab, ob sich der Faktor wegkürzt.',
+ formulas:[
+  ['Nullstelle','p(x₀) = 0 und q(x₀) ≠ 0'],
+  ['Polstelle','q(x₀) = 0 und p(x₀) ≠ 0. Senkrechte Asymptote x = x₀.'],
+  ['Hebbare Lücke','p(x₀) = 0 und q(x₀) = 0. Faktor kürzt sich weg. Es bleibt ein Loch.'],
+  ['Asymptote im Unendlichen','Zählergrad m, Nennergrad n:<br>m &lt; n: y = 0<br>m = n: y = {{Leitkoeff. Zähler|Leitkoeff. Nenner}}<br>m = n+1: schräge Asymptote (Polynomdivision)']],
+ stepsTitle:'Rezept: Gebrochenrationale Funktion untersuchen',
+ steps:[['Zähler und Nenner faktorisieren','Ausklammern, binomische Formeln, pq-Formel.'],
+  ['Definitionslücken','Nenner = 0 setzen. Das sind alle verbotenen x-Werte.'],
+  ['Pol oder Loch?','Zähler an dieser Stelle einsetzen. Ungleich 0: Polstelle. Gleich 0: Faktor kürzen, hebbare Lücke. Der Funktionswert des Lochs ist der gekürzte Bruch an dieser Stelle.'],
+  ['Nullstellen','Zähler = 0, aber nur, wo der Nenner nicht auch 0 ist.'],
+  ['Asymptote','Grade vergleichen (Tabelle oben). Bei m = n+1 Polynomdivision: Das Polynom davor ist die Asymptote.']],
+ ex:{t:'Beispiel: f(x) = {{x²+4x+3|x+2}}',h:'Nenner null bei x = −2. Zähler dort: 4 − 8 + 3 = −1 ≠ 0. Also <b>Polstelle bei x = −2</b>.<br>Zählergrad 2, Nennergrad 1, also schräge Asymptote. Polynomdivision: x² + 4x + 3 = (x + 2)² − 1, daher<div class="math">f(x) = x + 2 − {{1|x+2}}</div>Der Rest {{1|x+2}} geht gegen 0, die <b>Asymptote ist y = x + 2</b>.',plot:'pole'},
+ ex2:{t:'Beispiel: hebbare Lücke bei f(x) = {{x²−1|x−1}}',h:'Zerlege: {{(x−1)(x+1)|x−1}} = x + 1. Bei x = 1 ist f nicht definiert, aber alle Nachbarwerte laufen gegen 2. Das ist ein Loch bei (1 | 2), keine Polstelle.',plot:'hole'},
+ traps:['Erst kürzen, dann entscheiden: Pol oder Loch. Wer zu früh „Pol“ sagt, verschenkt Punkte.','Nullstellen des Nenners sind nie Nullstellen der Funktion.','Bei der schrägen Asymptote ist nicht der Rest gefragt, sondern der Polynomteil.'],
+ vid:[['Gebrochenrationale Funktionen','gebrochenrationale+Funktionen'],['Polstellen und Lücken','Polstelle+hebbare+Definitionslücke'],['Asymptoten','Asymptote+berechnen']],
+ tasks:[
+  {q:'f(x) = {{x²−4|x²−x−2}}. Bestimme Nullstellen, Pole, hebbare Lücken und die Asymptote im Unendlichen.',h:'Beide Polynome zerlegen: Nenner (x−2)(x+1).',s:'Zähler (x−2)(x+2), Nenner (x−2)(x+1).<br>x = 2: beide null → <b>hebbare Lücke</b>, Wert {{2+2|2+1}} = {{4|3}}.<br>x = −1: Zähler −3 ≠ 0 → <b>Polstelle</b>.<br>Nullstelle: <b>x = −2</b>.<br>Gleicher Grad, Leitkoeffizienten 1 und 1 → <b>y = 1</b>.'},
+  {q:'Bestimme die Asymptote von f(x) = {{2x³+1|x²+1}}.',h:'Zählergrad = Nennergrad + 1. Polynomdivision.',s:'2x³ + 1 = 2x(x² + 1) − 2x + 1. Also f(x) = 2x + {{1−2x|x²+1}}. Der Rest geht gegen 0, <b>Asymptote y = 2x</b>.'},
+  {q:'Prüfung HS23: f(x) = {{x²+2x+3|x²−1}}. Definitionslücken und Asymptote?',h:'Nenner (x−1)(x+1). Zähler an beiden Stellen einsetzen.',s:'Zähler bei x = 1: 6 ≠ 0, bei x = −1: 2 ≠ 0. <b>Zwei Polstellen: x = 1 und x = −1.</b> Gleicher Grad, {{1|1}} → <b>y = 1</b>.'}]},
+
+{t:'Folgen und Reihen',tag:'Kapitel 3 · Vorlesung 5–6',
+ idea:'Eine Folge ist eine Liste von Zahlen aₙ. Eine Reihe ist die Summe der Folge. Es gibt nur zwei Typen, die du rechnen musst: arithmetisch (immer + d) und geometrisch (immer · q). Erkennen, Formel einsetzen, fertig.',
+ formulas:[
+  ['Arithmetisch (Differenz d)','aₙ = a₁ + (n−1)·d<br>sₙ = n · {{a₁ + aₙ|2}}'],
+  ['Geometrisch (Quotient q)','aₙ = a₁ · q^(n−1)<br>sₙ = a₁ · {{1 − q^n|1 − q}}   (q ≠ 1)'],
+  ['Unendliche geom. Reihe','Nur für |q| &lt; 1:<br>s = {{a₁|1 − q}}'],
+  ['Darstellungen','explizit: aₙ = … (direkt aus n)<br>implizit: aₙ₊₁ = … mit Startwert<br>aufzählend: 5, 10, 15, …']],
+ stepsTitle:'Rezept: Folgen- und Reihenaufgaben',
+ steps:[['Was ist gefragt?','Ein Glied aₙ, eine Summe sₙ, die unendliche Summe oder „wie viele Glieder“?'],
+  ['Typ erkennen','Differenz a₂ − a₁ gleich a₃ − a₂? Arithmetisch. Quotient {{a₂|a₁}} gleich {{a₃|a₂}}? Geometrisch.'],
+  ['Formel einsetzen','Aus der Formelbox. Gegebene Werte in die Gleichung schreiben.'],
+  ['Bei „wie viele“ nach n auflösen','Arithmetisch: quadratische Gleichung. Geometrisch: mit ln auflösen.']],
+ ex:{t:'Beispiel: 1 + ½ + ¼ + …',h:'Geometrisch mit a₁ = 1, q = ½. Die Teilsummen: 1, 1.5, 1.75, 1.875 … Sie laufen gegen<div class="math">s = {{1|1 − ½}} = 2</div>Jede Teilsumme bleibt unter 2.',plot:'sums'},
+ traps:['Bei der unendlichen Summe zuerst prüfen: |q| < 1. Sonst gibt es keine Summe.','a₁ in der Formel ist das erste Glied, nicht „das Glied vor dem Muster“.','Periodische Dezimalzahlen sind geometrische Reihen: 0.444… = 0.4 + 0.04 + 0.004 + …'],
+ vid:[['Arithmetische Folgen','arithmetische+Folge'],['Geometrische Reihe','geometrische+Reihe'],['Summenzeichen','Summenzeichen'],['Periodische Zahl als Bruch','periodische+Dezimalzahl+Bruch+geometrische+Reihe']],
+ tasks:[
+  {q:'Folge 3, 7, 11, 15, … Bestimme a₂₀ und die Summe der ersten 20 Glieder.',h:'Differenz bestimmen.',s:'d = 4. a₂₀ = 3 + 19·4 = <b>79</b>. s₂₀ = 20 · {{3+79|2}} = <b>820</b>.'},
+  {q:'Geometrische Folge mit a₁ = 2 und q = 3. Berechne s₅.',h:'Formel für sₙ mit q ≠ 1.',s:'s₅ = 2 · {{1−3^5|1−3}} = 2 · {{−242|−2}} = <b>242</b>. Kontrolle: 2 + 6 + 18 + 54 + 162 = 242.'},
+  {q:'Berechne die Summe der unendlichen Reihe 2 + {{3|2}} + {{9|8}} + …',h:'q = a₂ : a₁.',s:'q = {{3/2|2}} = {{3|4}}, |q| < 1. s = {{2|1 − 3/4}} = <b>8</b>.'},
+  {q:'Schreibe 0.444… als Bruch.',h:'0.4 + 0.04 + 0.004 + … Was ist a₁ und q?',s:'a₁ = 0.4, q = 0.1. s = {{0.4|1 − 0.1}} = {{0.4|0.9}} = <b>{{4|9}}</b>.'},
+  {q:'Serie 6: Ein Student lernt am 1. Tag 15 Minuten, jeden weiteren Tag 5 Minuten mehr. Nach wie vielen Tagen hat er insgesamt 2160 Minuten gelernt?',h:'Arithmetisch, a₁ = 15, d = 5. sₙ = {{n|2}}(2a₁ + (n−1)d) gleich 2160 setzen.',s:'{{n|2}}(30 + 5(n−1)) = 2160 → 5n² + 25n = 4320 → n² + 5n − 864 = 0. pq: n = −2.5 + √(6.25 + 864) = −2.5 + 29.5 = <b>27 Tage</b>.'}]},
+
+{t:'Grenzwerte und Stetigkeit',tag:'Kapitel 4 · Vorlesung 7–8',
+ idea:'Der Grenzwert fragt: Wohin läuft der Wert, wenn n (oder x) sehr gross wird oder sich einer Stelle nähert? Meist läuft es auf ein Standardmuster hinaus. Du musst nur wissen, welchen Umformtrick du für welches Muster brauchst.',
+ formulas:[
+  ['Standard-Grenzwerte','lim {{1|n}} = 0,   lim q^n = 0 für |q| &lt; 1<br>lim ⁿ√(a) = 1,   lim (1 + {{1|n}})^n = e'],
+  ['Rechenregeln','Summe, Produkt, Quotient, Potenz: Grenzwerte einzeln bilden und verrechnen. Nur wenn beide Grenzwerte Zahlen sind (nicht ∞).'],
+  ['Stetigkeit in x₀','f(x₀) = lim_(x→x₀) f(x). Drei Dinge müssen stimmen: f(x₀) existiert, der Grenzwert existiert, beide sind gleich.'],
+  ['Quotientenkriterium','Σ aₖ konvergiert, wenn |{{aₖ₊₁|aₖ}}| ≤ q < 1 ab einem k. Ist der Quotient ≥ 1: divergent.']],
+ stepsTitle:'Rezept: Welcher Trick für welches Muster?',
+ steps:[['Bruch aus Polynomen, n → ∞','Durch die höchste Potenz teilen. Alles mit {{1|n}} verschwindet. Beispiel: {{7n³+2n²−3n|5n³−8n+1}} → {{7|5}}.'],
+  ['Exponentialterme im Bruch','Durch die grösste Basis hoch n teilen. {{5^(n+2)+5^n|5^(n+1)+3^n}}: durch 5^n teilen ergibt {{25+1|5+(3/5)^n}} → {{26|5}}.'],
+  ['Wurzel minus Wurzel (∞ − ∞)','Mit der Konjugierten erweitern: √(n+1) − √n = {{1|√(n+1)+√n}} → 0.'],
+  ['(1 + a/n)^n','Auf e-Form bringen: (1 + {{1|3n}})^(4n) = ((1 + {{1|3n}})^(3n))^({{4|3}}) → e^({{4|3}}).'],
+  ['Funktion, x → x₀ mit 0/0','Zähler und Nenner faktorisieren, kürzen, einsetzen. {{x²−1|x−1}} = x + 1 → 2.'],
+  ['Funktion, x → ∞','Wie bei Folgen: höchste Potenz herauskürzen.']],
+ ex:{t:'Beispiel: Stetigkeit',h:'f(x) = {{x²−1|x−1}} für x ≠ 1 und f(1) = c. Der Grenzwert bei 1 ist 2 (Loch aus Kapitel 2). Stetig wird f, wenn man das Loch stopft: <b>c = 2</b>.'},
+ traps:['Mit ∞ rechnet man nicht wie mit Zahlen. ∞ − ∞ und {{∞|∞}} sind unbestimmt, zuerst umformen.','Die harmonische Reihe Σ {{1|k}} divergiert, obwohl {{1|k}} → 0. Folgenglieder gegen 0 reichen nicht.','Quotient < 1 genügt nicht. Es muss ein festes q < 1 geben.'],
+ vid:[['Grenzwert von Folgen','Grenzwert+Folge+berechnen'],['Grenzwert von Funktionen','Grenzwert+Funktion'],['Stetigkeit','Stetigkeit+Funktion'],['Quotientenkriterium','Quotientenkriterium']],
+ tasks:[
+  {q:'lim (n→∞) {{3n²+n|n²−4}}',h:'Durch n² teilen.',s:'{{3+1/n|1−4/n²}} → <b>3</b>.'},
+  {q:'lim (n→∞) {{2^(n+1)+3|2^n}}',h:'2^(n+1) = 2·2^n.',s:'{{2·2^n + 3|2^n}} = 2 + {{3|2^n}} → <b>2</b>.'},
+  {q:'lim (x→2) {{x²−4|x−2}}',h:'0/0: faktorisieren.',s:'{{(x−2)(x+2)|x−2}} = x + 2 → <b>4</b>.'},
+  {q:'lim (n→∞) (√(n²+n) − n)',h:'∞ − ∞: mit der Konjugierten erweitern.',s:'= {{n²+n−n²|√(n²+n)+n}} = {{n|√(n²+n)+n}}. Durch n teilen: {{1|√(1+1/n)+1}} → <b>{{1|2}}</b>.'},
+  {q:'Konvergiert Σ<sub>k=1</sub><sup>∞</sup> {{1|k!}}? Begründe mit dem Quotientenkriterium.',h:'{{aₖ₊₁|aₖ}} ausrechnen. k! = k·(k−1)!.',s:'{{1/(k+1)!|1/k!}} = {{1|k+1}} ≤ {{1|2}} < 1 für k ≥ 1. <b>Konvergent.</b>'}]},
+
+{t:'Ableitung: Idee und Grundregeln',tag:'Kapitel 5 · Vorlesung 3 und 9',
+ idea:'Die Ableitung f′(x) ist die Steigung des Graphen an der Stelle x. Aus einer Sekante durch zwei Punkte wird eine Tangente, wenn der zweite Punkt an den ersten heranrückt. Den Rest erledigt eine Tabelle.',
+ formulas:[
+  ['Definition','f′(x₀) = lim_(h→0) {{f(x₀+h) − f(x₀)|h}}'],
+  ['Grundregeln','(c)′ = 0<br>(xⁿ)′ = n·x^(n−1)<br>(c·f)′ = c·f′,  (f+g)′ = f′ + g′'],
+  ['Wichtige Funktionen','(eˣ)′ = eˣ,  (aˣ)′ = aˣ·ln a<br>(ln x)′ = {{1|x}}<br>(sin x)′ = cos x,  (cos x)′ = −sin x<br>(tan x)′ = {{1|cos² x}}'],
+  ['Umformen vor dem Ableiten','√x = x^({{1|2}}),  {{1|x}} = x^(−1),  √(x³) = x^({{3|2}})'],
+  ['Tangente','y = f(x₀) + f′(x₀)·(x − x₀)']],
+ stepsTitle:'Rezept: Tangente an einer Stelle',
+ steps:[['Funktionswert','f(x₀) berechnen. Das ist der Berührpunkt.'],['Ableitung bilden','f′(x) aus der Tabelle.'],['Steigung','f′(x₀) einsetzen.'],['Geradengleichung','y = f(x₀) + f′(x₀)(x − x₀).']],
+ ex:{t:'Beispiel: Tangente an f(x) = x² bei x₀ = 1',h:'f(1) = 1, f′(x) = 2x, f′(1) = 2. Tangente: y = 1 + 2(x − 1) = <b>2x − 1</b>.<br>Der Differenzenquotient mit Q = (2.5 | 6.25) ergibt die Sekantensteigung 3.5. Je näher Q an P rückt, desto näher kommt sie an 2.',plot:'sek'},
+ traps:['Erst Wurzeln und Brüche in Potenzen umschreiben, dann ableiten.','Horizontale Tangente heisst f′(x) = 0, nicht f(x) = 0.','Parallel zu einer Geraden heisst: gleiche Steigung, also f′(x₀) = Steigung der Geraden.'],
+ vid:[['Differenzenquotient','Differenzenquotient'],['Ableitung Einführung','Ableitung+Einführung'],['Tangente berechnen','Tangente+berechnen']],
+ tasks:[
+  {q:'Berechne die Ableitung von f(x) = x³ − 3x² + 4.',h:'Jeden Term einzeln.',s:'f′(x) = <b>3x² − 6x</b>.'},
+  {q:'Bestimme die Tangente an f(x) = x² bei x₀ = 3.',h:'Rezept aus den 4 Schritten.',s:'f(3) = 9, f′(3) = 6. y = 9 + 6(x − 3) = <b>6x − 9</b>.'},
+  {q:'Leite ab: f(x) = 2√x + {{3|x}} + 5eˣ',h:'Umformen: 2x^({{1|2}}) + 3x^(−1) + 5eˣ.',s:'f′(x) = x^(−1/2) − 3x^(−2) + 5eˣ = <b>{{1|√x}} − {{3|x²}} + 5eˣ</b>.'},
+  {q:'HS23: p(x) = {{a|4}}x⁴ + {{a|3}}x³ − a·x² + 7 (a ≠ 0). (a) Wo hat der Graph eine horizontale Tangente? (b) Für welches a ist die Tangente bei x₀ = −1 parallel zu y = −3x − 7?',h:'p′(x) = 0 setzen, a ausklammern.',s:'p′(x) = a x³ + a x² − 2a x = a·x(x + 2)(x − 1).<br>(a) x = 0, −2, 1 mit y = 7, 7 − {{8a|3}}, 7 − {{5a|12}}.<br>(b) p′(−1) = a·(−1)(1)(−2) = 2a = −3 → <b>a = −{{3|2}}</b>.'}]},
+
+{t:'Ableitungsregeln: Produkt, Quotient, Kette',tag:'Kapitel 6 · Vorlesung 9',
+ idea:'Drei Regeln decken alles ab. Entscheidend ist, die Struktur zu erkennen: Was ist die letzte Rechenoperation? Ist es ein Produkt, ein Bruch oder eine Verschachtelung? Danach gehst du Schritt für Schritt von aussen nach innen.',
+ formulas:[
+  ['Produktregel','(u·v)′ = u′·v + u·v′'],
+  ['Quotientenregel','({{u|v}})′ = {{u′·v − u·v′|v²}}'],
+  ['Kettenregel','(f(g(x)))′ = f′(g(x)) · g′(x)<br>äussere abgeleitet · innere abgeleitet'],
+  ['Potenz mit Variable im Exponent','(x^x)′: erst ln, dann ableiten (logarithmische Ableitung)']],
+ stepsTitle:'Rezept: Struktur erkennen',
+ steps:[['Letzte Operation finden','Wird zuletzt multipliziert, geteilt oder eine Funktion auf einen Ausdruck angewendet?'],['Passende Regel wählen','Produkt, Quotient oder Kette. Oft kommen mehrere vor.'],['u, v bzw. innere Funktion benennen','Aufschreiben: u = …, u′ = …, v = …, v′ = …'],['In die Formel einsetzen','Erst dann zusammenfassen. Nie im Kopf.']],
+ ex:{t:'Beispiel: f(x) = (3x² + 1)⁴',h:'Letzte Operation: hoch 4, also Kettenregel. Innere Funktion g = 3x² + 1, g′ = 6x.<div class="math">f′(x) = 4(3x² + 1)³ · 6x = 24x(3x² + 1)³</div>'},
+ traps:['Bei der Quotientenregel steht oben u′v MINUS uv′. Die Reihenfolge ist wichtig.','Innere Ableitung nicht vergessen: (sin(x⁵))′ = cos(x⁵)·5x⁴, nicht nur cos(x⁵).','Konstante Faktoren bleiben stehen, Konstante Summanden fallen weg.'],
+ vid:[['Produktregel','Produktregel'],['Quotientenregel','Quotientenregel'],['Kettenregel','Kettenregel'],['Logarithmische Ableitung','Logarithmische+Ableitung']],
+ tasks:[
+  {q:'f(x) = x·eˣ',h:'Produktregel mit u = x, v = eˣ.',s:'u′v + uv′ = eˣ + x·eˣ = <b>eˣ(1 + x)</b>.'},
+  {q:'HS23: f(x) = {{ln x|cos x}}',h:'Quotientenregel.',s:'u = ln x, u′ = {{1|x}}; v = cos x, v′ = −sin x.<br>f′(x) = {{{{1|x}}·cos x + ln x·sin x|cos² x}}'},
+  {q:'HS23: f(x) = e^(−5x)·tan x',h:'Produktregel. Für e^(−5x) die Kettenregel.',s:'u = e^(−5x), u′ = −5e^(−5x); v = tan x, v′ = {{1|cos² x}}.<br>f′(x) = <b>e^(−5x)·({{1|cos² x}} − 5·tan x)</b>'},
+  {q:'HS23: f(x) = sin(x⁵) + 2√(x³)',h:'Zweiter Term: 2x^({{3|2}}).',s:'f′(x) = cos(x⁵)·5x⁴ + 2·{{3|2}}·x^({{1|2}}) = <b>5x⁴·cos(x⁵) + 3√x</b>.'},
+  {q:'f(x) = {{x²|x+1}}',h:'Quotientenregel.',s:'{{2x(x+1) − x²·1|(x+1)²}} = <b>{{x²+2x|(x+1)²}}</b>.'}]},
+
+{t:'Kurvendiskussion',tag:'Kapitel 7 · Vorlesung 11',
+ idea:'Eine Kurvendiskussion ist ein festes Programm. Du arbeitest Punkt für Punkt ab. Jeder Schritt gibt Teilpunkte, auch wenn du bei einem anderen hängst. Die Ableitungen sind das Werkzeug: f′ sagt, ob der Graph steigt, f″ sagt, wie er sich krümmt.',
+ formulas:[
+  ['Extrempunkte','f′(x) = 0 und dann<br>f″(x) &lt; 0: Hochpunkt, f″(x) &gt; 0: Tiefpunkt'],
+  ['Wendepunkte','f″(x) = 0 und f‴(x) ≠ 0'],
+  ['Sattelpunkt','Wendepunkt mit f′(x) = 0 (waagrechte Tangente)'],
+  ['Monotonie, Krümmung','f′ &gt; 0: steigend, f′ &lt; 0: fallend<br>f″ &gt; 0: Linkskurve, f″ &lt; 0: Rechtskurve']],
+ stepsTitle:'Rezept: Kurvendiskussion in 7 Schritten',
+ steps:[['Definitionsbereich und Symmetrie','Bei Polynomen ℝ. f(−x) prüfen.'],['Nullstellen','f(x) = 0 lösen (ausklammern, Horner, pq). Achsenabschnitt f(0).'],['Ableitungen','f′, f″, f‴ bilden.'],['Extrema','f′ = 0 lösen. Jede Lösung in f″ einsetzen. y-Wert über f(x).'],['Wendepunkte','f″ = 0 lösen, in f‴ prüfen, y-Wert über f(x).'],['Verhalten im Unendlichen','Welcher Term dominiert? Asymptoten bei Brüchen.'],['Skizze','Punkte eintragen, verbinden.']],
+ ex:{t:'Beispiel: f(x) = x³ − 3x² + 4',h:'f′ = 3x² − 6x = 3x(x − 2), f″ = 6x − 6, f‴ = 6.<br><b>Extrema:</b> x = 0: f″ = −6 < 0 → Hochpunkt (0 | 4). x = 2: f″ = 6 > 0 → Tiefpunkt (2 | 0).<br><b>Wendepunkt:</b> f″ = 0 bei x = 1, f‴ = 6 ≠ 0, f(1) = 2 → (1 | 2).',plot:'kd'},
+ traps:['Eine Lösung von f′ = 0 ist nur ein Kandidat. Erst f″ entscheidet.','Ist f″ = 0 und f‴ ≠ 0, dann ist es ein Wendepunkt, kein Extremum.','y-Wert nicht vergessen. Ein Punkt hat zwei Koordinaten.'],
+ vid:[['Kurvendiskussion','Kurvendiskussion'],['Extrempunkte','Extrempunkte+berechnen'],['Wendepunkte','Wendepunkt+berechnen'],['Sattelpunkt','Sattelpunkt']],
+ tasks:[
+  {q:'f(x) = x³ − 6x² + 9x. Bestimme Nullstellen, Extrema und Wendepunkt.',h:'x ausklammern: x(x − 3)².',s:'Nullstellen: <b>0 und 3 (doppelt)</b>.<br>f′ = 3x² − 12x + 9 = 3(x−1)(x−3), f″ = 6x − 12.<br>x = 1: f″ = −6 → <b>Hochpunkt (1 | 4)</b>. x = 3: f″ = 6 → <b>Tiefpunkt (3 | 0)</b>.<br>f″ = 0 bei x = 2, f(2) = 2 → <b>Wendepunkt (2 | 2)</b>.'},
+  {q:'Hat f(x) = x³ bei x = 0 einen Extrempunkt?',h:'f′, f″, f‴ bei 0 auswerten.',s:'f′(0) = 0, f″(0) = 0, f‴(0) = 6 ≠ 0. <b>Kein Extremum, Sattelpunkt (0 | 0).</b>'},
+  {q:'f(x) = x⁴ − 2x². Extrema und Wendepunkte?',h:'f′ = 4x(x² − 1).',s:'f′ = 0 bei x = 0, ±1. f″ = 12x² − 4: x = 0 → −4 → <b>Hochpunkt (0 | 0)</b>. x = ±1 → 8 → <b>Tiefpunkte (±1 | −1)</b>.<br>f″ = 0 bei x = ±{{1|√3}} ≈ ±0.577, f = −{{5|9}} → <b>zwei Wendepunkte</b>.'}]},
+
+{t:'Extremwertaufgaben',tag:'Kapitel 8 · Vorlesung 12',
+ idea:'Textaufgabe, aus der eine Funktion werden muss. Die Mathematik ist dieselbe wie bei Extrempunkten. Der Aufwand liegt im Aufstellen. Wer das Rezept auswendig kann, holt hier gut Punkte (in der Prüfung HS23 eine ganze Aufgabe, 12 von 72 Punkten).',
+ formulas:[['Idee','Zielfunktion Z(x) aufstellen, Z′(x) = 0 lösen, prüfen, Ränder des Definitionsbereichs vergleichen.']],
+ stepsTitle:'Rezept: Extremwertaufgabe',
+ steps:[['Skizze zeichnen','Grössen benennen: a, b, x, r …'],['Zielfunktion','Was soll maximal oder minimal sein? Fläche, Volumen, Summe? Formel aufschreiben.'],['Nebenbedingung einsetzen','Zwei Variablen? Eine Gleichung aus der Aufgabe benutzen, um eine zu eliminieren.'],['Definitionsbereich','Welche Werte sind sinnvoll? z. B. 0 < a < 2.'],['Z′ = 0 lösen','Kandidaten bestimmen.'],['Prüfen','Z″ &lt; 0: Maximum, Z″ &gt; 0: Minimum. Oder Ränder vergleichen.'],['Antwort in Worten','Mit Einheit und mit allen verlangten Grössen.']],
+ ex:{t:'Beispiel: Rechteck unter y = 4 − x² im 1. Quadranten',h:'Ecke bei (a | 4 − a²). Fläche A(a) = a·(4 − a²) = 4a − a³, Definitionsbereich 0 < a < 2.<br>A′(a) = 4 − 3a² = 0 → a = {{2|√3}} ≈ 1.155. A″ = −6a < 0 → Maximum.<br>A_max = {{2|√3}}·({{8|3}}) = {{16|3√3}} ≈ <b>3.08</b>.',plot:'ext'},
+ traps:['Die Zielfunktion darf am Ende nur eine Variable haben.','Randwerte prüfen, falls das Maximum am Rand liegen kann.','Die Frage genau lesen: Manchmal ist der Wert von a gefragt, manchmal die maximale Fläche.'],
+ vid:[['Extremwertaufgaben','Extremwertaufgaben'],['Extremwertaufgabe Rechteck','Extremwertaufgabe+Rechteck+Parabel']],
+ tasks:[
+  {q:'Gesucht ist eine positive Zahl x, für die die Summe aus Quadrat und Kehrwert minimal wird.',h:'Z(x) = x² + {{1|x}}, x > 0.',s:'Z′ = 2x − {{1|x²}} = 0 → x³ = {{1|2}} → x = ∛({{1|2}}) ≈ <b>0.794</b>. Z″ = 2 + {{2|x³}} > 0 → Minimum. Wert ≈ 1.89.'},
+  {q:'Mit 40 m Zaun soll ein rechteckiges Beet maximaler Fläche umzäunt werden. Welche Masse?',h:'2a + 2b = 40. Daraus b = 20 − a.',s:'A(a) = a(20 − a), A′ = 20 − 2a = 0 → a = 10, b = 10. <b>Quadrat 10 m × 10 m, 100 m².</b>'},
+  {q:'Einem Graph y = −{{1|2}}x⁴ + 2 (1. Quadrant) soll ein Rechteck mit Ecke im Ursprung einbeschrieben werden. Maximale Fläche?',h:'A(a) = a·f(a).',s:'A(a) = 2a − {{1|2}}a⁵. A′ = 2 − {{5|2}}a⁴ = 0 → a⁴ = {{4|5}} → a ≈ 0.946. Dann f(a) = 2 − 0.4 = 1.6. A ≈ <b>1.51</b>.'}]},
+
+{t:'Newton-Verfahren',tag:'Kapitel 9 · Vorlesung 12',
+ idea:'Gleichung f(x) = 0, die du nicht von Hand lösen kannst. Du startest bei einem Schätzwert, legst dort die Tangente an und nimmst deren Schnittpunkt mit der x-Achse als nächsten Wert. Wiederholen. Nach 3 bis 4 Schritten stimmen viele Stellen.',
+ formulas:[['Iterationsformel','x_(n+1) = x_n − {{f(x_n)|f′(x_n)}}']],
+ stepsTitle:'Rezept: Newton',
+ steps:[['Auf f(x) = 0 bringen','Alles auf eine Seite: x² + 2 = eˣ wird x² + 2 − eˣ = 0.'],['f′ bilden','Ableitung aufschreiben.'],['Startwert wählen','Aus der Aufgabe oder durch Einsetzen: Wo wechselt f das Vorzeichen?'],['Iterieren','Formel anwenden, bis sich die verlangten Stellen nicht mehr ändern.'],['Antwort','Nur so viele Stellen angeben, wie gefragt.']],
+ ex:{t:'Beispiel: √2 als Nullstelle von f(x) = x² − 2',h:'f′ = 2x, x₀ = 1.5.<br>x₁ = 1.5 − {{0.25|3}} = 1.41667<br>x₂ = 1.41667 − {{0.00694|2.83333}} = 1.41422<br>x₃ = 1.41421 → √2 = 1.41421…',plot:'newton'},
+ traps:['f′(xₙ) = 0 geht nicht: Tangente waagrecht, kein Schnittpunkt.','Taschenrechner ohne CAS: Zwischenergebnisse im Speicher halten, nicht zu früh runden.','Bei mehreren Lösungen: jede mit eigenem Startwert suchen.'],
+ vid:[['Newton-Verfahren','Newton+Verfahren']],
+ tasks:[
+  {q:'Berechne ∛5 mit Newton (f(x) = x³ − 5, x₀ = 2). Gib x₁ und x₂ an.',h:'f′ = 3x².',s:'x₁ = 2 − {{3|12}} = <b>1.75</b>. x₂ = 1.75 − {{0.359375|9.1875}} ≈ <b>1.7109</b>. (Wahrer Wert 1.70998.)'},
+  {q:'Löse x² + 2 = eˣ mit Newton, Startwert x₀ = 1.5. Gib x₁ an.',h:'f(x) = x² + 2 − eˣ, f′ = 2x − eˣ.',s:'f(1.5) = −0.2317, f′(1.5) = −1.4817. x₁ = 1.5 − {{−0.2317|−1.4817}} ≈ <b>1.3436</b>. Der nächste Schritt landet bei 1.3195, die Lösung liegt bei 1.3190.'}]},
+
+{t:'Integral und Fläche',tag:'Kapitel 10 · Vorlesung 4 und 13',
+ idea:'Integrieren ist das Rückwärtsrechnen der Ableitung. Das bestimmte Integral ∫ₐᵇ f(x) dx liefert die Fläche unter dem Graphen. Merke: Stammfunktion F finden, obere Grenze einsetzen minus untere Grenze einsetzen.',
+ formulas:[
+  ['Stammfunktionen','∫ xⁿ dx = {{x^(n+1)|n+1}} + C<br>∫ eˣ dx = eˣ + C,   ∫ {{1|x}} dx = ln|x| + C<br>∫ sin x dx = −cos x + C,   ∫ cos x dx = sin x + C'],
+  ['Verschachtelt (nur linear)','∫ f(ax+b) dx = {{1|a}}·F(ax+b) + C'],
+  ['Hauptsatz','∫ₐᵇ f(x) dx = F(b) − F(a)'],
+  ['Fläche zwischen zwei Kurven','A = ∫ₐᵇ (f(x) − g(x)) dx mit f oben, g unten. Grenzen = Schnittpunkte.']],
+ stepsTitle:'Rezept: Fläche zwischen Graph und x-Achse',
+ steps:[['Nullstellen bestimmen','Dort wechselt das Vorzeichen. Dazwischen liegt je ein Flächenstück.'],['Stammfunktion bilden','Jede Potenz um 1 erhöhen und durch den neuen Exponenten teilen.'],['Jedes Stück einzeln berechnen','F(rechts) − F(links).'],['Beträge addieren','Flächen sind nie negativ. Ein negatives Ergebnis bedeutet „Stück liegt unter der Achse“.']],
+ ex:{t:'Beispiel: Fläche von p(x) = x³ − 3x² + 4 und der x-Achse',h:'Nullstellen −1 und 2. Dazwischen ist p ≥ 0.<div class="math">F(x) = {{x⁴|4}} − x³ + 4x</div>F(2) = 4 − 8 + 8 = 4,  F(−1) = {{1|4}} + 1 − 4 = −{{11|4}}.<br><b>A = 4 + {{11|4}} = {{27|4}} = 6.75</b>',plot:'area'},
+ traps:['Bei Vorzeichenwechsel im Intervall nicht einfach von links bis rechts integrieren, sonst heben sich Stücke auf.','Stammfunktion nicht mit Ableitung verwechseln: Exponent +1, nicht −1.','Zwischen zwei Kurven immer „oben minus unten“.'],
+ vid:[['Integralrechnung Einführung','Integralrechnung+Einführung'],['Stammfunktion','Stammfunktion+bilden'],['Fläche zwischen zwei Funktionen','Fläche+zwischen+zwei+Funktionen'],['Hauptsatz','Hauptsatz+Differential+Integralrechnung']],
+ tasks:[
+  {q:'∫₀² (3x² + 1) dx',h:'F(x) = x³ + x.',s:'F(2) − F(0) = (8 + 2) − 0 = <b>10</b>.'},
+  {q:'Fläche zwischen f(x) = x² − 4 und der x-Achse.',h:'Nullstellen ±2. Parabel liegt dazwischen unterhalb.',s:'∫₋₂² (x² − 4) dx = [{{x³|3}} − 4x]₋₂² = −{{16|3}} − {{16|3}} = −{{32|3}}. <b>Fläche = {{32|3}}</b>.'},
+  {q:'Fläche zwischen y = x und y = x².',h:'Schnittpunkte x = 0 und x = 1. Oben: x.',s:'∫₀¹ (x − x²) dx = {{1|2}} − {{1|3}} = <b>{{1|6}}</b>.'},
+  {q:'Bestimme ∫ (2eˣ + {{1|x}}) dx und ∫₀<sup>π</sup> sin x dx.',h:'Tabelle.',s:'<b>2eˣ + ln|x| + C</b>.  ∫₀<sup>π</sup> sin x dx = [−cos x] = 1 + 1 = <b>2</b>.'},
+  {q:'Bestimme ∫ cos(3x) dx.',h:'Innen ist 3x linear: durch 3 teilen.',s:'<b>{{1|3}}·sin(3x) + C</b>.'}]},
+
+{t:'Prüfungstraining',tag:'Kapitel 11 · Strategie',
+ idea:'Die Prüfung im Januar dauert 90 Minuten, 6 Aufgaben zu je 12 Punkten (Beispiel HS23: 72 Punkte). Erlaubt sind eine gedruckte Formelsammlung, bis 10 A4-Seiten selbst geschriebene Zusammenfassung und ein Taschenrechner ohne CAS. Der Lösungsweg muss nachvollziehbar sein.',
+ formulas:[
+  ['Typische Aufgaben (HS23)','1 Polynome (Faktorisieren, Fläche)<br>2 Polynome (Tangente, Graph von f, f′, f″)<br>3 Folgen (Darstellungen, Grenzwerte)<br>4 Folgen und Reihen (arithmetisch, geometrisch)<br>5 Rationale Funktion, Ableitungsregeln<br>6 Extremwertaufgabe'],
+  ['Zeitplan','15 Minuten pro Aufgabe. Zuerst die Aufgaben, die du sicher kannst (Ableitungen, Grenzwerte). Danach die längeren.'],
+  ['Spick (10 A4-Seiten)','Pro Kapitel: Formelbox, Rezept, ein durchgerechnetes Beispiel. Das sind genau die Karten dieses Lernhefts.'],
+  ['Altprüfungen','Auf deinem Gerät: ZHAW/Analysis 1/Prüfungsvorbereitung (SEP HS19 bis HS23, Musterprüfungen 1 und 2, Testprüfung, mit Lösungen).']],
+ stepsTitle:'Rezept: Eine Altprüfung durchspielen',
+ steps:[['Stoppuhr auf 90 Minuten','Nur mit erlaubten Hilfsmitteln. Wie in echt.'],['Alles aufschreiben','Auch Teillösungen. Bei der Korrektur gibt es Teilpunkte.'],['Mit Lösung korrigieren','Jeden Fehler einem Kapitel zuordnen.'],['Fehlerliste führen','Kapitel mit den meisten Fehlern am nächsten Tag zuerst wiederholen.']],
+ traps:['Neues Material am Vortag der Prüfung lernen. Besser: Rezepte lesen und früh schlafen.','Die Formelsammlung (Papula) kennenlernen, damit du in der Prüfung nicht suchen musst.'],
+ vid:[['Prüfungsvorbereitung Analysis','Analysis+Prüfungsvorbereitung']],
+ tasks:[
+  {q:'Altprüfung 1 durchspielen: SEP HS 2023 (90 Min) mit Lösung korrigieren.',h:'Datei: Prüfungsvorbereitung/SEP HS 2023.pdf und SEP HS 2023 Loesungen.pdf.',s:'Fehler pro Aufgabe (1–6) notieren und dem Kapitel zuordnen.'},
+  {q:'Altprüfung 2 durchspielen: SEP HS21 (90 Min).',h:'Datei: SEP_HS21_AN1_final.pdf mit Lösungen.',s:'Wieder korrigieren, Fehlerliste ergänzen.'},
+  {q:'Altprüfung 3 und 4: HS22 und HS20.',h:'SEP_HS22_geba.pdf, AN1_SemesterendpruefungHS20.pdf.',s:'Vergleiche, wie viele Fehler pro Kapitel jetzt noch auftauchen.'}]}
+];
+
+/* Persönlicher Plan entfernt: Lernpläne macht der Lernplaner. */
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;')}
+function planHTML(){return ''}
+/* ---------- Heft ---------- */
+function taskDone(c,i){return sget('t.'+c+'.'+i,false)}
+function chProgress(c){var n=CH[c].tasks.length,d=0,i;for(i=0;i<n;i++)if(taskDone(c,i))d++;return[d,n]}
+function chipsHTML(){
+ var d=0,n=0,c,p;for(c=0;c<CH.length;c++){p=chProgress(c);d+=p[0];n+=p[1]}
+ var dd=Math.ceil((new Date(2027,0,22)-new Date(new Date().getFullYear(),new Date().getMonth(),new Date().getDate()))/864e5);
+ document.getElementById('gbar').style.width=(n?d/n*100:0)+'%';
+ return '<span class="chip"><b>'+d+'</b> von '+n+' Aufgaben</span><span class="chip">'+(dd>0?'Noch <b>'+dd+'</b> Tage bis Analysis':dd===0?'<b>Heute</b> Analysis-Prüfung':'Analysis geschafft')+'</span><span class="chip">Hilfsmittel: Papula gedruckt, 10 A4-Seiten Spick, Taschenrechner ohne CAS</span>';
+}
+var cur=sget('ch',0),tab='heft';
+(function(){var h=/^#kap(\d+)$/.exec(location.hash);if(h){cur=Math.min(+h[1],CH.length-1);sset('ch',cur);tab='heft'}})();
+window.addEventListener('hashchange',function(){var h=/^#kap(\d+)$/.exec(location.hash);if(h){cur=Math.min(+h[1],CH.length-1);sset('ch',cur);tab='heft';render();window.scrollTo(0,0)}});
+function chHTML(c){
+ var k=CH[c],s='<div class="card"><div class="kap-title"><span class="no">'+k.tag+'</span><h2>'+k.t+'</h2></div>';
+ s+='<div class="idea"><span class="hand">Worum es geht</span><p>'+k.idea+'</p></div>';
+ if(k.formulas){s+='<div class="fgrid">'+k.formulas.map(function(f){return '<div class="fbox"><span class="hand">'+f[0]+'</span><div class="math">'+f[1]+'</div></div>'}).join('')+'</div>'}
+ s+='<h3>'+k.stepsTitle+'</h3>'+k.steps.map(function(t,i){return '<div class="step"><i>'+(i+1)+'</i><div><b>'+t[0]+'</b><span>'+t[1]+'</span></div></div>'}).join('');
+ [k.ex,k.ex2].forEach(function(e){if(e){s+='<div class="ex"><h3>'+e.t+'</h3><div>'+e.h+'</div>'+(e.plot?'<div class="plot">'+PL[e.plot]()+'</div>':'')+'</div>'}});
+ s+='<div class="trap"><span class="hand">Typische Fallen</span><ul style="margin:4px 0 0;padding-left:1.2rem">'+k.traps.map(function(t){return '<li>'+t+'</li>'}).join('')+'</ul></div>';
+ s+='<div><h3>MathemaTrick-Videos</h3><p class="small muted">Links öffnen die YouTube-Suche im MathemaTrick-Kanal zum jeweiligen Thema.</p><div class="vid">'+k.vid.map(function(v){return '<a href="'+VID+v[1]+'" target="_blank" rel="noopener">▶ '+v[0]+'</a>'}).join('')+'</div></div>';
+ s+='<h3>Aufgaben</h3>';
+ k.tasks.forEach(function(t,i){var d=taskDone(c,i);
+  s+='<div class="task'+(d?' done':'')+'" id="task-'+c+'-'+i+'"><div class="q"><b>'+(i+1)+'</b><div>'+t.q+'</div></div>'+
+  '<details><summary>Tipp</summary><div class="body">'+t.h+'</div></details>'+
+  '<details><summary>Lösung</summary><div class="body">'+t.s+'</div></details>'+
+  '<label class="chk"><input type="checkbox" data-task="'+c+'.'+i+'"'+(d?' checked':'')+'> Aufgabe geschafft</label></div>'});
+ s+='<div class="nav"><button class="btn" data-go="'+(c-1)+'"'+(c===0?' disabled':'')+'>← Zurück</button><button class="btn pri" data-go="'+(c+1)+'"'+(c===CH.length-1?' disabled':'')+'>Weiter →</button></div></div>';
+ return m(s);
+}
+function heftHTML(){
+ var s='<div class="chsel">'+CH.map(function(k,i){var p=chProgress(i);return '<button data-go="'+i+'" aria-current="'+(i===cur)+'"><span class="dot '+(p[0]===p[1]?'all':p[0]?'part':'')+'"></span>'+i+'</button>'}).join('')+'</div>';
+ return s+chHTML(cur);
+}
+function render(){
+ document.getElementById('chips').innerHTML=chipsHTML();
+ ['heft'].forEach(function(t){document.getElementById('tab-'+t).setAttribute('aria-selected',t===tab)});
+ var v=document.getElementById('view');v.innerHTML=heftHTML();
+}
+document.addEventListener('click',function(e){
+ var b=e.target.closest('[data-tab]');if(b){tab=b.dataset.tab;try{history.replaceState(null,'','#'+tab)}catch(x){location.hash=tab}render();window.scrollTo(0,0);return}
+ b=e.target.closest('[data-kap]');if(b){e.preventDefault();cur=+b.dataset.kap;sset('ch',cur);tab='heft';try{history.replaceState(null,'','#kap'+cur)}catch(x){}render();window.scrollTo(0,0);return}
+ b=e.target.closest('[data-go]');if(b&&!b.disabled){cur=+b.dataset.go;sset('ch',cur);render();window.scrollTo(0,0)}
+});
+document.addEventListener('change',function(e){
+ var t=e.target;
+ if(t.dataset.task){var p=t.dataset.task.split('.');sset('t.'+p[0]+'.'+p[1],t.checked);
+  document.getElementById('task-'+p[0]+'-'+p[1]).classList.toggle('done',t.checked);document.getElementById('chips').innerHTML=chipsHTML();
+  var dots=document.querySelectorAll('.chsel .dot');CH.forEach(function(k,i){var q=chProgress(i);dots[i].className='dot '+(q[0]===q[1]?'all':q[0]?'part':'')})}
+ if(t.dataset.day){sset('day.'+t.dataset.day,t.checked)}
+});
+render();
+</script>
