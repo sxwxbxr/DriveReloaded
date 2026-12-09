@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lernplaner DS26a</title>
+<meta name="claude:search" content="Lernplattform für die Januar-Prüfungen eines Data-Science-Studiengangs: sechs interaktive Lernhefte und ein Planer, der aus Prüfungsdaten, verfügbaren Stunden und freien Tagen einen persönlichen Tages-Lernplan erzeugt. Man hakt Blöcke ab und springt direkt ins passende Kapitel. Helles, nüchternes Layout wie ein Studienskript.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE: nüchtern, wie ein gutes Studienskript, nur helles Design
+   IDEA: ein Semesterplaner aus Papier mit Fachfarben als Register
+   PICTURE: die Prüfungs-Zeitleiste und der Wochenplan selbst
+   COLOUR and TYPE: weisses Papier, Dunkelblau als Akzent, gedeckte Fachfarben; IBM Plex Sans
+   LAYOUT: eine ruhige Spalte bis 980px, Register oben, Inhalte als Karten */
+:root{--paper:#f5f6f8;--ink:#1d2433;--muted:#5d6676;--line:#dfe3ea;--card:#fff;--panel:#f7f8fa;
+--blue:#1f3f73;--blue-soft:#eef2f8;--red:#a63a32;--red-soft:#fbf3f2;--green:#2f6b4a;--green-soft:#f1f7f3;--amber:#8a6420;--amber-soft:#faf6ee;
+--s-AN:#1f3f73;--s-LA:#4f4a86;--s-DB:#2c6670;--s-PR:#8a5a2b;--s-EX:#3f6b45;--s-DS:#7a3d5c;
+--f:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif;--fc:'IBM Plex Mono',ui-monospace,Menlo,monospace;color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--f);overflow-x:clip}
+header{background:var(--card);border-bottom:1px solid var(--line)}
+.wrap{max-width:980px;margin:0 auto;padding:0 max(16px,4vw)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 0 4px;flex-wrap:wrap}
+.top h1{font-size:1.35rem;margin:0;font-weight:700}
+.status{font-size:.85rem;color:var(--muted);display:flex;gap:8px;align-items:center}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--line);display:inline-block}
+.dot.on{background:var(--green)}.dot.warn{background:var(--amber)}
+nav{display:flex;gap:2px;overflow-x:auto}
+nav a{flex:none;font-weight:600;font-size:.95rem;padding:12px 14px;color:var(--muted);text-decoration:none;border-bottom:2px solid transparent}
+nav a[aria-current="page"]{color:var(--ink);border-bottom-color:var(--blue)}
+main{padding:24px 0 72px;display:flex;flex-direction:column;gap:18px}
+h2{font-size:1.3rem;margin:0;line-height:1.25;text-wrap:balance}h3{font-size:1.02rem;margin:0}
+p{margin:0}a{color:var(--blue)}.muted{color:var(--muted)}.small{font-size:.875rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:20px 22px;display:flex;flex-direction:column;gap:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:12px}
+.btn{font:600 .92rem var(--f);border-radius:4px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:9px 14px;cursor:pointer;min-height:40px}
+.btn.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn:disabled{opacity:.45;cursor:default}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+input,select,textarea{font:16px var(--f);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:7px 9px;background:#fff}
+textarea{width:100%;min-height:140px;font-family:var(--fc);font-size:13px}
+label{font-size:.9rem;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.tl{position:relative;padding:8px 0 4px}
+.tl .ax{height:2px;background:var(--line);margin:34px 0 40px;position:relative}
+.tl .m{position:absolute;top:-30px;transform:translateX(-50%);text-align:center;font-size:.78rem;white-space:nowrap}
+.tl .m i{display:block;width:12px;height:12px;border-radius:50%;margin:4px auto 0;border:2px solid #fff;box-shadow:0 0 0 1px var(--line)}
+.tl .m.b{top:16px}.tl .m.b i{margin:0 auto 4px}
+.tl .today{position:absolute;top:-8px;bottom:-8px;width:2px;background:var(--red)}
+.subj{display:grid;grid-template-columns:auto 1fr auto auto auto;gap:8px 12px;align-items:center}
+.subj .nm{display:flex;gap:8px;align-items:center;font-weight:600}
+.sw{width:10px;height:10px;border-radius:2px;display:inline-block;flex:none}
+.hours{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.hours input{width:100%;text-align:right}
+.warn{background:var(--amber-soft);border-left:3px solid var(--amber);padding:10px 12px;border-radius:0 4px 4px 0;font-size:.92rem}
+.ok{background:var(--green-soft);border-left:3px solid var(--green);padding:10px 12px;border-radius:0 4px 4px 0;font-size:.92rem}
+.week{display:flex;flex-direction:column;gap:8px}
+.week>h3{font-size:.85rem;color:var(--muted);font-weight:600;padding-top:6px}
+.day{background:var(--card);border:1px solid var(--line);border-radius:6px;display:grid;grid-template-columns:92px 1fr;overflow:hidden}
+.day.today{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+.day .dt{padding:12px;background:var(--panel);border-right:1px solid var(--line);font-size:.85rem}
+.day .dt b{display:block;font-size:1.05rem}
+.day .bl{padding:8px 12px;display:flex;flex-direction:column;gap:6px}
+.blk{display:grid;grid-template-columns:22px 1fr auto;gap:10px;align-items:start;padding:6px 0;border-bottom:1px dashed var(--line)}
+.blk:last-child{border-bottom:0}
+.blk input{width:20px;height:20px;margin:2px 0 0;padding:0}
+.blk .t{display:flex;flex-direction:column;gap:2px}
+.blk .k{font-size:.78rem;font-weight:600;display:flex;gap:6px;align-items:center}
+.blk.done .t{opacity:.5;text-decoration:line-through}
+.blk .h{font-size:.82rem;color:var(--muted);white-space:nowrap;text-align:right}
+.exam{background:var(--red-soft);color:var(--red);font-weight:600;padding:8px 0}
+.bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden}.bar span{display:block;height:100%}
+.prog{display:grid;grid-template-columns:150px 1fr 60px;gap:10px;align-items:center;font-size:.9rem}
+.heft{display:flex;flex-direction:column;gap:8px;border-top:4px solid var(--c);text-decoration:none;color:inherit}
+.heft:hover{border-color:var(--c);box-shadow:0 1px 6px rgba(0,0,0,.06)}
+.files{display:flex;flex-direction:column}
+.files a,.files button{display:flex;justify-content:space-between;gap:12px;padding:9px 4px;border-bottom:1px solid var(--line);text-decoration:none;color:var(--ink);background:none;border-left:0;border-right:0;border-top:0;font:inherit;text-align:left;cursor:pointer}
+.files .sz{color:var(--muted);font-size:.85rem;white-space:nowrap}
+dialog{border:1px solid var(--line);border-radius:6px;max-width:520px;width:calc(100% - 32px)}
+dialog::backdrop{background:rgba(29,36,51,.35)}
+@media(max-width:600px){.subj{grid-template-columns:1fr 1fr}.subj .nm{grid-column:1/-1}.day{grid-template-columns:1fr}.day .dt{border-right:0;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:baseline}.prog{grid-template-columns:90px 1fr 46px}.hours{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media print{header,nav,.noprint{display:none!important}body{background:#fff}.day{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+ <div class="top"><h1>Lernplaner DS26a</h1><div class="status" id="status"><span class="dot"></span><span>Nur in diesem Browser gespeichert</span></div></div>
+ <nav aria-label="Bereiche">
+  <a href="#start">Übersicht</a><a href="#planer">Plan erstellen</a><a href="#plan">Mein Plan</a><a href="#hefte">Lernhefte</a><a href="#unterlagen">Unterlagen</a>
+ </nav>
+</div></header>
+<div class="wrap"><main id="view"><p class="muted">Lädt …</p></main></div>
+<dialog id="dlg"><form method="dialog" class="card" style="border:0"><h3 id="dlgT"></h3><div id="dlgB"></div><div class="row" id="dlgA"></div></form></dialog>
+
+<script>
+{
+/* ---------- Stammdaten ---------- */
+const SUBJ={
+ AN:{n:'Analysis 1',f:'an',exam:'2027-01-22',time:'11:00'},
+ LA:{n:'Lineare Algebra 1',f:'la',exam:'2027-01-26',time:'11:00'},
+ DB:{n:'Datenbanken',f:'db',exam:'2027-01-25',time:'11:00'},
+ PR:{n:'Programmieren 1',f:'pr',exam:'2027-01-28',time:'08:30'},
+ EX:{n:'Explorative Datenanalyse',f:'ex',exam:'2027-01-18',time:'08:30'},
+ DS:{n:'Data Science Grundlagen',f:'ds',exam:'2027-01-19',time:'08:30'}};
+const CH={"DB": [["Datenbanken und das relationale Modell", "0 Grundlagen"], ["Relationale Algebra", "1 Rel. Algebra"], ["Division („für alle“) und Bag-Algebra", "2 Division & Bags"], ["SQL: einfache Abfragen", "3 SELECT"], ["SQL: Joins", "4 Joins"], ["SQL: Gruppieren und Unterabfragen", "5 GROUP BY"], ["SQL: Tabellen anlegen und Daten ändern", "6 DDL & DML"], ["ER-Design: Entitäten, Beziehungen, Schlüssel", "7 ER-Design I"], ["ER-Design: ISA, ID und zusammengesetzte Typen", "8 ER-Design II"], ["Normalisierung", "9 Normalformen"], ["Transaktionen, Indexe, Integrität und Trigger", "10 Weitere Themen"], ["Prüfungstraining", "11 Prüfung"]], "DS": [["Data Products und agiles Vorgehen", "0 Lebenszyklus"], ["Aufgabendefinition und Projektcharta", "1 Aufgabe"], ["Daten, Formate und Metadaten", "2 Formate"], ["Datenbeschaffung und Data Governance", "3 Beschaffung"], ["Datenerkundung und Ähnlichkeit", "4 Erkundung"], ["Datenaufbereitung", "5 Aufbereitung"], ["Maschinelles Lernen: Grundidee", "6 ML-Basis"], ["Regression und Fehlermasse", "7 Regression"], ["Klassifikation und Konfusionsmatrix", "8 Klassifikation"], ["Unüberwachtes Lernen und Empfehlungsdienste", "9 Clustering"], ["Evaluation und Bereitstellung", "10 Bereitstellung"], ["Ethische Aspekte: der Ethik-Kodex", "11 Ethik"], ["Rechtliche Aspekte I–II: Strafrecht und Datenschutz", "12 Recht I–II"], ["Rechtliche Aspekte III: Rechte, DSGVO, Daten im Recht", "13 Recht III"], ["Excel-Werkzeugkasten für die Prüfung", "14 Excel"], ["Prüfungstraining", "15 Prüfung"]], "EX": [["Daten, Stichprobe und Bias", "0 Daten"], ["Kategorielle Variablen", "1 Kategoriell"], ["Grafiken für eine metrische Variable", "2 Grafiken"], ["Lagemasse: Mittelwert, Median, Quantile", "3 Lage"], ["Streuung und Boxplot", "4 Streuung"], ["Zwei Variablen: die richtige Grafik", "5 Bivariat"], ["Korrelation", "6 Korrelation"], ["Transformationen", "7 Transform."], ["Simpson-Paradox und mehrere Variablen", "8 Multivariat"], ["Hauptkomponentenanalyse (PCA)", "9 PCA"], ["R-Werkzeugkasten für die Prüfung", "10 R"], ["Prüfungstraining", "11 Prüfung"]], "PR": [["Programme, Variablen und Ein-/Ausgabe", "0 Grundlagen"], ["Datentypen und Ausdrücke", "1 Datentypen"], ["Strings", "2 Strings"], ["Verzweigungen", "3 if / else"], ["Schleifen", "4 Schleifen"], ["Listen", "5 Listen"], ["Funktionen", "6 Funktionen"], ["Funktionen II: Default-Parameter, mutable, Rekursion", "7 Funktionen II"], ["Tupel, Sets und mehrere Rückgabewerte", "8 Tupel"], ["Dateien lesen und schreiben", "9 Dateien"], ["Dictionaries", "10 Dictionaries"], ["Module, Regex, NumPy und Matplotlib", "11 Module"], ["Prüfungstraining", "12 Prüfung"]], "LA": [["Vektoren: Grundlagen", "0 Vektoren"], ["Skalarprodukt, Winkel, Projektion", "1 Skalarprodukt"], ["Vektorprodukt und Spatprodukt", "2 Kreuz & Spat"], ["Lineare Unabhängigkeit", "3 Unabhängigkeit"], ["Matrizen rechnen", "4 Matrizen"], ["Inverse und Matrixgleichungen", "5 Inverse"], ["Lineare Gleichungssysteme und Gauss", "6 LGS"], ["Determinanten", "7 Determinanten"], ["Geraden", "8 Geraden"], ["Ebenen", "9 Ebenen"], ["Abstände", "10 Abstände"], ["Prüfungstraining", "11 Prüfung"]], "AN": [["Fundament: Brüche, Potenzen, Gleichungen", "0 Fundament"], ["Funktionen und Polynome", "1 Funktionen und Polynome"], ["Gebrochenrationale Funktionen", "2 Gebrochenrationale Funktionen"], ["Folgen und Reihen", "3 Folgen und Reihen"], ["Grenzwerte und Stetigkeit", "4 Grenzwerte und Stetigkeit"], ["Ableitung: Idee und Grundregeln", "5 Ableitung"], ["Ableitungsregeln: Produkt, Quotient, Kette", "6 Ableitungsregeln"], ["Kurvendiskussion", "7 Kurvendiskussion"], ["Extremwertaufgaben", "8 Extremwertaufgaben"], ["Newton-Verfahren", "9 Newton-Verfahren"], ["Integral und Fläche", "10 Integral und Fläche"], ["Prüfungstraining", "11 Prüfungstraining"]]};
+const DAYS=['Mo','Di','Mi','Do','Fr','Sa','So'];
+const KEY='lernplaner.v1';
+/* DriveReloaded: gleiche Herkunft, Anmeldung über Sitzungs-Cookie */
+const DR={api:'/api',file:'Lernplaner/plan.json',folder:'Lernplaner',state:'off',rev:null,lib:null};
+
+/* ---------- Hilfen ---------- */
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pd=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const ds=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const add=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+const today=()=>ds(new Date());
+const wd=d=>(d.getDay()+6)%7;
+const fmt=s=>{const d=pd(s);return DAYS[wd(d)]+' '+d.getDate()+'.'+(d.getMonth()+1)+'.'};
+const hstr=h=>(Math.round(h*10)/10).toString().replace('.',',')+' h';
+
+function defaults(){const s={};for(const k in SUBJ)s[k]={on:true,exam:SUBJ[k].exam,time:SUBJ[k].time,factor:1};
+ return {version:1,name:'',start:'2026-12-18',subjects:s,hours:[5,5,5,5,5,3,2],off:['2026-12-24','2026-12-25','2026-12-31','2027-01-01'],baseH:2,review:true,blocks:[],warn:[],done:{},updated:0}}
+let P=load();
+function load(){try{const v=JSON.parse(localStorage.getItem(KEY));if(v&&v.version===1)return v}catch(e){}return defaults()}
+let saveT=null;
+function save(){P.updated=Date.now();try{localStorage.setItem(KEY,JSON.stringify(P))}catch(e){}
+ if(DR.state==='in'){clearTimeout(saveT);saveT=setTimeout(drSave,800)}}
+
+/* ---------- Planer ---------- */
+function generate(){
+ const start=pd(P.start),subs=Object.keys(SUBJ).filter(k=>P.subjects[k].on);
+ if(!subs.length)return {blocks:[],warn:['Wähle mindestens ein Fach.']};
+ const last=subs.reduce((m,k)=>P.subjects[k].exam>m?P.subjects[k].exam:m,'');
+ const off=new Set(P.off),days=[];
+ for(let d=new Date(start);ds(d)<=last;d=add(d,1)){
+  const key=ds(d);let cap=off.has(key)?0:+P.hours[wd(d)]||0;
+  const ex=subs.filter(k=>P.subjects[k].exam===key);
+  if(ex.length)cap=Math.min(cap,1);
+  days.push({d:key,cap,left:cap,exams:ex,items:[]});}
+ const idx={};days.forEach((x,i)=>idx[x.d]=i);
+ const q={},warn=[];
+ for(const k of subs){
+  const ch=CH[k]||[],f=+P.subjects[k].factor||1,n=ch.length;
+  q[k]=ch.slice(0,n-1).map((c,i)=>({k,c:i,t:c[0],rest:Math.max(.5,Math.round(P.baseH*f*2)/2),kind:'lernen'}));
+  /* Prüfungstraining am Tag vor der Prüfung reservieren */
+  const di=idx[ds(add(pd(P.subjects[k].exam),-1))];
+  if(di!==undefined){const day=days[di],h=Math.min(day.left,Math.max(1.5,Math.round(3*f*2)/2));
+   if(h>0){day.left-=h;day.items.push({k,c:n-1,t:ch[n-1][0],h,kind:'probe'})}
+   else warn.push(SUBJ[k].n+': Am Tag vor der Prüfung ist keine Zeit eingetragen.')}
+ }
+ const rev=[];
+ days.forEach((day,i)=>{
+  /* fällige Wiederholungen zuerst */
+  for(let r=rev.length-1;r>=0;r--){const w=rev[r];if(w.at<=i&&day.left>=.5&&day.d<P.subjects[w.k].exam){day.left-=.5;day.items.push({k:w.k,c:w.c,t:w.t,h:.5,kind:'wdh'});rev.splice(r,1)}}
+  const per={};
+  while(day.left>=.5){
+   const cand=subs.filter(k=>q[k].length&&day.d<P.subjects[k].exam).sort((a,b)=>P.subjects[a].exam.localeCompare(P.subjects[b].exam));
+   if(!cand.length)break;
+   const lim=cand.length>1?Math.max(2,Math.ceil(day.cap/2*2)/2):99;
+   const k=cand.find(x=>(per[x]||0)<lim)||cand[0];
+   const t=q[k][0],h=Math.min(t.rest,day.left,Math.max(.5,lim-(per[k]||0)));
+   t.rest-=h;day.left-=h;per[k]=(per[k]||0)+h;
+   const prev=day.items.find(x=>x.k===k&&x.c===t.c&&x.kind==='lernen');
+   if(prev)prev.h+=h;else day.items.push({k,c:t.c,t:t.t,h,kind:'lernen'});
+   if(t.rest<=0){q[k].shift();if(P.review)rev.push({k,c:t.c,t:t.t,at:i+3})}
+  }
+ });
+ for(const k of subs){const r=q[k].reduce((s,t)=>s+t.rest,0);if(r>0)warn.push(SUBJ[k].n+': '+hstr(r)+' finden vor der Prüfung keinen Platz ('+q[k].length+' Kapitel). Mehr Stunden eintragen, früher starten oder den Faktor senken.')}
+ const blocks=[];
+ days.forEach(day=>{day.items.forEach(it=>blocks.push({d:day.d,k:it.k,c:it.c,t:it.t,h:it.h,kind:it.kind,id:day.d+'|'+it.k+'|'+it.c+'|'+it.kind}));
+  day.exams.forEach(k=>blocks.push({d:day.d,k,kind:'exam',id:day.d+'|'+k+'|exam',h:0}))});
+ return {blocks,warn};
+}
+
+/* ---------- Ansichten ---------- */
+const views={start,planer,plan,hefte,unterlagen};
+function route(){const r=(location.hash||'#start').slice(1).split('-')[0];const v=views[r]?r:'start';
+ document.querySelectorAll('nav a').forEach(a=>{if(a.getAttribute('href')==='#'+v)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+ $('#view').innerHTML=views[v]();window.scrollTo(0,0);if(v==='unterlagen')drFiles();}
+
+function timeline(){
+ const subs=Object.keys(SUBJ).filter(k=>P.subjects[k].on).sort((a,b)=>P.subjects[a].exam.localeCompare(P.subjects[b].exam));
+ if(!subs.length)return '';
+ const a=pd(P.start).getTime(),b=pd(P.subjects[subs[subs.length-1]].exam).getTime(),span=Math.max(1,b-a);
+ const pos=s=>Math.min(100,Math.max(0,(pd(s).getTime()-a)/span*100));
+ let h='<div class="tl"><div class="ax">';
+ h+='<div class="m" style="left:0%">Start<br>'+fmt(P.start)+'<i style="background:var(--muted)"></i></div>';
+ subs.forEach((k,i)=>{h+='<div class="m'+(i%2?'':' b')+'" style="left:'+pos(P.subjects[k].exam)+'%">'+(i%2?esc(SUBJ[k].n.split(' ')[0])+'<br>'+fmt(P.subjects[k].exam)+'<i style="background:var(--s-'+k+')"></i>':'<i style="background:var(--s-'+k+')"></i>'+esc(SUBJ[k].n.split(' ')[0])+'<br>'+fmt(P.subjects[k].exam))+'</div>'});
+ const t=today();if(t>=P.start&&pd(t).getTime()<=b)h+='<div class="today" style="left:'+pos(t)+'%" title="Heute"></div>';
+ return h+'</div></div>';
+}
+function progress(){
+ if(!P.blocks.length)return '';
+ let h='<div class="card"><h3>Fortschritt</h3>';
+ Object.keys(SUBJ).filter(k=>P.subjects[k].on).forEach(k=>{
+  const bl=P.blocks.filter(b=>b.k===k&&b.kind!=='exam'),tot=bl.reduce((s,b)=>s+b.h,0),dn=bl.filter(b=>P.done[b.id]).reduce((s,b)=>s+b.h,0),p=tot?Math.round(dn/tot*100):0;
+  h+='<div class="prog"><span>'+esc(SUBJ[k].n)+'</span><div class="bar"><span style="width:'+p+'%;background:var(--s-'+k+')"></span></div><span class="small muted">'+p+' %</span></div>'});
+ return h+'</div>';
+}
+function start(){
+ const t=today(),todays=P.blocks.filter(b=>b.d===t);
+ let h='<div class="card"><h2>'+(P.name?'Hallo '+esc(P.name):'Prüfungen Januar 2027')+'</h2><p class="muted">Sechs Lernhefte und ein Planer, der dir aus deinen Prüfungsdaten und deiner freien Zeit einen Tagesplan baut.</p>'+timeline()+
+ '<div class="row"><a class="btn pri" href="#planer">'+(P.blocks.length?'Plan anpassen':'Plan erstellen')+'</a>'+(P.blocks.length?'<a class="btn" href="#plan">Mein Plan</a>':'')+'<a class="btn" href="#hefte">Lernhefte</a></div></div>';
+ if(P.blocks.length){h+='<div class="card"><h3>Heute, '+fmt(t)+'</h3>'+(todays.length?'<div class="bl">'+todays.map(blk).join('')+'</div>':'<p class="muted">Heute ist nichts geplant.</p>')+'</div>'+progress()}
+ return h;
+}
+function planer(){
+ let h='<div class="card"><h2>Plan erstellen</h2><p class="muted">Trag ein, wann du lernen kannst. Der Planer verteilt die Kapitel jedes Fachs auf die Tage vor der Prüfung, legt das Prüfungstraining auf den Tag davor und plant kurze Wiederholungen drei Tage nach jedem Kapitel ein.</p>'+
+ '<div class="row"><label>Dein Name (optional)<input id="pName" value="'+esc(P.name)+'" maxlength="40"></label><label>Lernstart<input type="date" id="pStart" value="'+P.start+'"></label><label>Stunden pro Kapitel<select id="pBase">'+[1,1.5,2,2.5,3,4].map(v=>'<option'+(v==P.baseH?' selected':'')+' value="'+v+'">'+hstr(v)+'</option>').join('')+'</select></label></div></div>';
+ h+='<div class="card"><h3>Fächer und Prüfungen</h3><p class="small muted">Faktor: wie schwer dir das Fach fällt. 1,5 heisst anderthalbmal so viel Zeit pro Kapitel.</p><div class="subj">';
+ for(const k in SUBJ){const s=P.subjects[k];
+  h+='<label class="nm" style="flex-direction:row;color:var(--ink)"><input type="checkbox" data-on="'+k+'"'+(s.on?' checked':'')+'><span class="sw" style="background:var(--s-'+k+')"></span>'+esc(SUBJ[k].n)+'</label><span></span>'+
+  '<input type="date" data-exam="'+k+'" value="'+s.exam+'" aria-label="Prüfungsdatum '+esc(SUBJ[k].n)+'">'+
+  '<input type="time" data-time="'+k+'" value="'+s.time+'" aria-label="Uhrzeit">'+
+  '<select data-f="'+k+'" aria-label="Faktor">'+[.7,1,1.25,1.5,2].map(v=>'<option value="'+v+'"'+(v==s.factor?' selected':'')+'>× '+String(v).replace('.',',')+'</option>').join('')+'</select>'}
+ h+='</div></div>';
+ h+='<div class="card"><h3>Lernstunden pro Wochentag</h3><div class="hours">'+DAYS.map((d,i)=>'<label>'+d+'<input type="number" min="0" max="14" step=".5" data-h="'+i+'" value="'+P.hours[i]+'"></label>').join('')+'</div>'+
+ '<h3>Freie Tage</h3><p class="small muted">An diesen Tagen wird nichts geplant.</p><div class="row" id="offs">'+P.off.slice().sort().map(o=>'<button type="button" class="btn" data-deloff="'+o+'">'+fmt(o)+' ✕</button>').join('')+'</div><div class="row"><input type="date" id="offNew" aria-label="Freier Tag"><button type="button" class="btn" id="offAdd">Freien Tag hinzufügen</button></div>'+
+ '<label style="flex-direction:row;gap:8px;color:var(--ink)"><input type="checkbox" id="pRev"'+(P.review?' checked':'')+'> Kurze Wiederholung 3 Tage nach jedem Kapitel</label></div>';
+ h+='<div class="card"><div class="row"><button class="btn pri" id="gen">Plan berechnen</button>'+(P.blocks.length?'<span class="small muted">Erledigte Blöcke bleiben abgehakt, soweit es sie im neuen Plan noch gibt.</span>':'')+'</div>'+
+ (P.warn.length?P.warn.map(w=>'<div class="warn">'+esc(w)+'</div>').join(''):P.blocks.length?'<div class="ok">Alle Kapitel haben Platz. Sieh dir den Plan unter «Mein Plan» an.</div>':'')+'</div>';
+ return h;
+}
+function blk(b){
+ if(b.kind==='exam')return '<div class="exam">Prüfung '+esc(SUBJ[b.k].n)+', '+esc(P.subjects[b.k].time)+'</div>';
+ const lab={lernen:'Lernen',wdh:'Wiederholen',probe:'Prüfungstraining'}[b.kind];
+ return '<div class="blk'+(P.done[b.id]?' done':'')+'"><input type="checkbox" data-done="'+esc(b.id)+'"'+(P.done[b.id]?' checked':'')+' aria-label="Erledigt"><div class="t"><span class="k" style="color:var(--s-'+b.k+')"><span class="sw" style="background:var(--s-'+b.k+')"></span>'+esc(SUBJ[b.k].n)+' · '+lab+'</span><a href="hefte/'+SUBJ[b.k].f+'.html#kap'+b.c+'">Kap. '+b.c+': '+esc(b.t)+'</a></div><span class="h">'+hstr(b.h)+'</span></div>';
+}
+function plan(){
+ if(!P.blocks.length)return '<div class="card"><h2>Mein Plan</h2><p class="muted">Noch kein Plan.</p><div class="row"><a class="btn pri" href="#planer">Plan erstellen</a></div></div>';
+ const t=today(),byDay={};P.blocks.forEach(b=>(byDay[b.d]=byDay[b.d]||[]).push(b));
+ let h='<div class="card noprint"><div class="row" style="justify-content:space-between"><h2>Mein Plan</h2><div class="row"><button class="btn" id="jump">Zu heute</button><button class="btn" id="exp">Plan kopieren</button><button class="btn" id="imp">Plan einfügen</button></div></div>'+timeline()+'</div>'+progress();
+ let wk=null;
+ Object.keys(byDay).sort().forEach(d=>{const dd=pd(d),mon=ds(add(dd,-wd(dd)));
+  if(mon!==wk){if(wk)h+='</div>';wk=mon;h+='<div class="week"><h3>Woche ab '+fmt(mon)+'</h3>'}
+  const tot=byDay[d].reduce((s,b)=>s+b.h,0);
+  h+='<div class="day'+(d===t?' today':'')+'" id="d'+d+'"><div class="dt"><b>'+fmt(d)+'</b><span class="muted">'+(tot?hstr(tot):'')+'</span></div><div class="bl">'+byDay[d].map(blk).join('')+'</div></div>'});
+ return h+'</div>';
+}
+function hefte(){
+ return '<div class="card"><h2>Lernhefte</h2><p class="muted">Pro Kapitel: Idee, Formeln, Rezept, Beispiele, Fallen und Aufgaben mit Lösungen. Dein Fortschritt wird im jeweiligen Heft gespeichert.</p></div><div class="grid">'+
+ Object.keys(SUBJ).map(k=>'<a class="card heft" style="--c:var(--s-'+k+')" href="hefte/'+SUBJ[k].f+'.html"><h3>'+esc(SUBJ[k].n)+'</h3><span class="small muted">'+(CH[k]||[]).length+' Kapitel · Prüfung '+fmt(P.subjects[k].exam)+'</span><span class="small">'+(CH[k]||[]).slice(0,-1).map(c=>esc(c[1].replace(/^\d+ /,''))).join(' · ')+'</span></a>').join('')+'</div>';
+}
+function unterlagen(){
+ if(DR.state==='in')return '<div class="card"><h2>Unterlagen</h2><p class="muted">Gemeinsame Bibliothek auf DriveReloaded. Dateien öffnen sich im Browser.</p><div id="lib"><p class="muted">Lädt …</p></div></div>';
+ if(DR.state==='out')return '<div class="card"><h2>Unterlagen</h2><p>Melde dich bei DriveReloaded an, um die gemeinsamen Unterlagen zu sehen und deinen Plan zu synchronisieren.</p><div class="row"><a class="btn pri" href="/">Anmelden</a></div></div>';
+ return '<div class="card"><h2>Unterlagen</h2><p class="muted">Die Folien, Serien und Lösungen liegen in der gemeinsamen Bibliothek auf DriveReloaded. Diese Ansicht funktioniert, sobald der Lernplaner dort läuft.</p></div>';
+}
+
+/* ---------- DriveReloaded ---------- */
+async function drInit(){
+ try{const h=await fetch(DR.api+'/health',{credentials:'same-origin'});if(!h.ok)throw 0}catch(e){DR.state='off';status();return}
+ try{const r=await fetch(DR.api+'/files?path=',{credentials:'same-origin'});DR.state=r.ok?'in':(r.status===401?'out':'off')}catch(e){DR.state='off'}
+ if(DR.state==='in'){
+  try{const l=await fetch(DR.api+'/libraries',{credentials:'same-origin'});if(l.ok){const a=await l.json();DR.libs=a;DR.lib=(a.find(x=>/zhaw|ds26/i.test(x.name))||a[0]||{}).path||null}}catch(e){}
+  await drLoad()}
+ status();route();
+}
+async function drLoad(){
+ const m=await fetch(DR.api+'/files/meta?path='+encodeURIComponent(DR.file),{credentials:'same-origin'});
+ if(m.status===404){DR.rev=null;if(P.updated)drSave();return}
+ if(!m.ok)return;const e=await m.json();DR.rev=e.rev;
+ const c=await fetch(DR.api+'/files/content?path='+encodeURIComponent(DR.file),{credentials:'same-origin'});if(!c.ok)return;
+ const remote=await c.json().catch(()=>null);
+ if(remote&&remote.version===1&&(remote.updated||0)>=(P.updated||0)){P=remote;try{localStorage.setItem(KEY,JSON.stringify(P))}catch(x){}}
+ else if(remote&&(P.updated||0)>(remote.updated||0))drSave();
+}
+async function drSave(){
+ try{
+  if(!DR.rev){await fetch(DR.api+'/folders',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:DR.folder})})}
+  const u=DR.api+'/files?path='+encodeURIComponent(DR.file)+(DR.rev?'&if_match='+encodeURIComponent(DR.rev):'');
+  const r=await fetch(u,{method:'PUT',credentials:'same-origin',headers:{'Content-Type':'application/octet-stream'},body:JSON.stringify(P)});
+  if(r.ok){DR.rev=(await r.json()).rev;status('Gespeichert in DriveReloaded')}
+  else if(r.status===412||r.status===409){conflict()}
+  else status('Speichern fehlgeschlagen ('+r.status+')',true);
+ }catch(e){status('Keine Verbindung zu DriveReloaded',true)}
+}
+function conflict(){ask('Plan wurde woanders geändert','<p>Auf einem anderen Gerät wurde dein Plan in der Zwischenzeit gespeichert. Welche Fassung möchtest du behalten?</p>',[['Die andere laden',async()=>{P.updated=0;await drLoad();route()}],['Diese behalten',async()=>{const m=await fetch(DR.api+'/files/meta?path='+encodeURIComponent(DR.file),{credentials:'same-origin'});if(m.ok)DR.rev=(await m.json()).rev;drSave()}]])}
+async function drFiles(path){
+ const box=$('#lib');if(!box)return;
+ if(!DR.lib){box.innerHTML='<p class="muted">Dir ist noch keine Bibliothek freigegeben. Frag die Person, die DriveReloaded betreibt.</p>';return}
+ path=path||DR.lib;
+ try{const r=await fetch(DR.api+'/files?path='+encodeURIComponent(path),{credentials:'same-origin'});if(!r.ok)throw r.status;
+  const list=await r.json(),up=path.includes('/')?path.slice(0,path.lastIndexOf('/')):null;
+  box.innerHTML='<p class="small muted">'+esc(path)+'</p><div class="files">'+(up?'<button data-dir="'+esc(up)+'">← zurück</button>':'')+
+   list.map(e=>e.is_dir?'<button data-dir="'+esc(e.path)+'"><span>📁 '+esc(e.name)+'</span><span class="sz">Ordner</span></button>':'<a href="'+DR.api+'/files/content?path='+encodeURIComponent(e.path)+'" target="_blank" rel="noopener"><span>'+esc(e.name)+'</span><span class="sz">'+(e.size>1e6?(e.size/1e6).toFixed(1)+' MB':Math.ceil(e.size/1e3)+' KB')+'</span></a>').join('')+'</div>';
+ }catch(e){box.innerHTML='<p class="muted">Die Bibliothek konnte nicht geladen werden ('+esc(e)+').</p>'}
+}
+function status(msg,bad){
+ const t={in:'Mit DriveReloaded verbunden',out:'DriveReloaded: nicht angemeldet',off:'Nur in diesem Browser gespeichert'}[DR.state];
+ $('#status').innerHTML='<span class="dot'+(bad?' warn':DR.state==='in'?' on':'')+'"></span><span>'+esc(msg||t)+'</span>';
+}
+
+/* ---------- Dialog ---------- */
+function ask(title,body,actions){const d=$('#dlg');$('#dlgT').textContent=title;$('#dlgB').innerHTML=body;
+ $('#dlgA').innerHTML=actions.map((a,i)=>'<button class="btn'+(i===actions.length-1?' pri':'')+'" value="'+i+'">'+esc(a[0])+'</button>').join('')+'<button class="btn" value="x">Abbrechen</button>';
+ d.onclose=()=>{const i=d.returnValue;if(i!=='x'&&actions[i])actions[i][1]()};
+ if(d.showModal)d.showModal();else d.setAttribute('open','')}
+
+/* ---------- Ereignisse ---------- */
+document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
+ if(d.done){if(t.checked)P.done[d.done]=1;else delete P.done[d.done];t.closest('.blk').classList.toggle('done',t.checked);save();return}
+ if(d.on){P.subjects[d.on].on=t.checked;save();return}
+ if(d.exam){if(t.value)P.subjects[d.exam].exam=t.value;save();return}
+ if(d.time){P.subjects[d.time].time=t.value;save();return}
+ if(d.f){P.subjects[d.f].factor=+t.value;save();return}
+ if(d.h){P.hours[+d.h]=Math.max(0,Math.min(14,+t.value||0));save();return}
+ if(t.id==='pName'){P.name=t.value.trim();save()}
+ if(t.id==='pStart'&&t.value){P.start=t.value;save()}
+ if(t.id==='pBase'){P.baseH=+t.value;save()}
+ if(t.id==='pRev'){P.review=t.checked;save()}
+});
+document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;
+ if(t.id==='gen'){const r=generate(),ids=new Set(r.blocks.map(b=>b.id));for(const k in P.done)if(!ids.has(k))delete P.done[k];P.blocks=r.blocks;P.warn=r.warn;save();route();if(!r.warn.length)location.hash='#plan';return}
+ if(t.id==='offAdd'){const v=$('#offNew').value;if(v&&!P.off.includes(v)){P.off.push(v);save();route()}return}
+ if(t.dataset.deloff){P.off=P.off.filter(o=>o!==t.dataset.deloff);save();route();return}
+ if(t.dataset.dir){drFiles(t.dataset.dir);return}
+ if(t.id==='jump'){const el=document.getElementById('d'+today());if(el)el.scrollIntoView({behavior:'smooth',block:'center'});return}
+ if(t.id==='exp'){const s=JSON.stringify(P);ask('Plan kopieren','<p class="small muted">Mit «Plan einfügen» kannst du ihn in einem anderen Browser wieder laden.</p><textarea readonly id="expT">'+esc(s)+'</textarea>',[['Kopieren',()=>{navigator.clipboard&&navigator.clipboard.writeText(s).catch(()=>{})}]]);setTimeout(()=>{const x=$('#expT');x&&x.select()},50);return}
+ if(t.id==='imp'){ask('Plan einfügen','<textarea id="impT" placeholder="Kopierten Plan hier einfügen"></textarea>',[['Laden',()=>{try{const v=JSON.parse($('#impT').value);if(v.version!==1)throw 0;P=v;save();route()}catch(x){ask('Das hat nicht geklappt','<p>Der eingefügte Text ist kein gültiger Plan.</p>',[])}}]]);return}
+});
+window.addEventListener('hashchange',route);
+route();status();drInit();
+}
+</script>
+</body>
+</html>

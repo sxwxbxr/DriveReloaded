@@ -1,0 +1,519 @@
+<title>Datenbanken Lernheft</title>
+<meta name="claude:search" content="Interaktives Lernheft zur Prüfungsvorbereitung mit Kapiteln aus Idee, Formeln, Rezept, Beispielen, Fallen und Aufgaben mit aufklappbaren Lösungen. Man arbeitet Kapitel für Kapitel durch und hakt Aufgaben ab. Helles, nüchternes Layout wie ein Studienskript.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&display=swap">
+<script src="../dr-sync.js" data-pfx="db." data-heft="db"></script>
+<style>
+/* Nüchternes Studienunterlagen-Layout: weisses Papier, eine dunkelblaue Akzentfarbe, klare Hierarchie, nur helles Design */
+:root{
+--paper:#f5f6f8;--ink:#1d2433;--muted:#5d6676;--line:#dfe3ea;--card:#ffffff;--panel:#f7f8fa;
+--blue:#1f3f73;--blue-soft:#eef2f8;--red:#a63a32;--red-soft:#fbf3f2;--green:#2f6b4a;--green-soft:#f1f7f3;--amber:#8a6420;--amber-soft:#faf6ee;
+--s-an:#1f3f73;--s-la:#4f4a86;--s-db:#2c6670;--s-pr:#8a5a2b;--s-ex:#3f6b45;--s-ds:#7a3d5c;
+--fd:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif;--fb:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif;--fh:'IBM Plex Sans',system-ui,sans-serif;--fm:'STIX Two Text','Times New Roman',serif;--fc:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;
+color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 var(--fb);
+padding-block:28px 72px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+h1,h2,h3,h4{font-family:var(--fd);line-height:1.25;margin:0;text-wrap:balance;color:var(--ink)}
+h1{font-size:1.75rem;font-weight:700;letter-spacing:-.01em}h2{font-size:1.35rem;font-weight:700}h3{font-size:1.02rem;font-weight:600}
+p{margin:0}a{color:var(--blue)}
+.muted{color:var(--muted)}.small{font-size:.875rem}
+.hand{font:600 .72rem/1.3 var(--fb);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:22px 24px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.head{display:flex;flex-direction:column;gap:10px;padding-bottom:6px}
+.head>.hand{color:var(--blue)!important}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:4px;padding:3px 10px;font-size:.82rem;color:var(--muted)}
+.chip b{color:var(--ink);font-weight:600}
+.bar{height:4px;border-radius:2px;background:var(--line);overflow:hidden}.bar span{display:block;height:100%;background:var(--blue);width:0;transition:width .3s}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tabs button{font:600 .95rem var(--fd);background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:10px 14px;color:var(--muted);cursor:pointer}
+.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--blue)}
+button{font:inherit;color:var(--ink)}
+button:focus-visible,summary:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.btn{font-weight:600;font-size:.92rem;border-radius:4px;border:1px solid var(--line);background:var(--card);padding:8px 14px;cursor:pointer}
+.btn.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn:disabled{opacity:.4;cursor:default}
+/* Kapitelwahl */
+.chsel{display:flex;gap:4px;flex-wrap:wrap}
+.chsel button{border:1px solid var(--line);background:var(--card);border-radius:4px;padding:5px 10px;cursor:pointer;font-weight:500;font-size:.85rem;display:flex;gap:6px;align-items:center;color:var(--muted)}
+.chsel button[aria-current="true"]{border-color:var(--blue);color:var(--blue);background:var(--blue-soft);font-weight:600}
+.chsel .dot{width:7px;height:7px;border-radius:50%;background:var(--line)}.chsel .dot.part{background:var(--amber)}.chsel .dot.all{background:var(--green)}
+/* Inhalt */
+.kap-title{display:flex;flex-direction:column;gap:4px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.kap-title .no{font:600 .72rem/1.3 var(--fb);letter-spacing:.09em;text-transform:uppercase;color:var(--blue)}
+.idea{background:var(--panel);border-left:3px solid var(--blue);padding:12px 16px;display:flex;flex-direction:column;gap:4px}
+.idea .hand{color:var(--blue)}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.fbox{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:10px 14px;display:flex;flex-direction:column;gap:4px;min-width:0;overflow-x:auto}
+.fbox .hand{color:var(--muted)}
+.math{font-family:var(--fm);font-size:1.12rem;line-height:1.85}
+.step{display:grid;grid-template-columns:1.8rem 1fr;gap:12px;align-items:start}
+.step>i{font-style:normal;font-weight:600;font-size:.85rem;width:1.8rem;height:1.8rem;border-radius:50%;border:1.5px solid var(--blue);color:var(--blue);display:grid;place-items:center}
+.step>div{display:flex;flex-direction:column;gap:1px;min-width:0}
+.trap{background:var(--red-soft);border-left:3px solid var(--red);padding:10px 16px}
+.trap .hand{color:var(--red)}
+.ex{border:1px solid var(--line);border-radius:4px;padding:14px 16px;display:flex;flex-direction:column;gap:8px;background:var(--card)}
+.ex h3::before{content:"Beispiel · ";color:var(--muted);font-weight:500}
+.plot{overflow-x:auto}.plot svg{width:100%;height:auto;min-width:420px;display:block}
+.fr{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;margin:0 2px;line-height:1.25}
+.fr>span:first-child{border-bottom:1.2px solid currentColor;padding:0 3px}.fr>span:last-child{padding:0 3px}
+.ov{border-top:1.2px solid currentColor;padding-top:1px}
+sup,sub{line-height:0}
+.vid{display:flex;gap:6px;flex-wrap:wrap}
+.vid a{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:5px 11px;text-decoration:none;font-weight:500;font-size:.88rem}
+.vid a:hover{border-color:var(--blue)}
+.task{border:1px solid var(--line);border-radius:4px;padding:14px 16px;display:flex;flex-direction:column;gap:8px;background:var(--card)}
+.task.done{border-color:#b9d3c3;background:var(--green-soft)}
+.task .q{display:flex;gap:12px;align-items:flex-start}
+.task .q>b{font-weight:600;font-size:.85rem;color:var(--blue);border:1px solid var(--blue);border-radius:3px;padding:0 7px;flex:none;margin-top:2px}
+details>summary{cursor:pointer;font-weight:500;font-size:.92rem;color:var(--blue);padding:2px 0}
+details .body{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:10px 14px;margin-top:6px;display:flex;flex-direction:column;gap:4px}
+.chk{display:flex;gap:8px;align-items:center;font-size:.9rem;color:var(--muted);cursor:pointer}
+.chk input{width:1rem;height:1rem;accent-color:var(--blue)}
+.nav{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:.92rem}th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{font-size:.74rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.scroll{overflow-x:auto}
+/* Plan */
+.legend{display:flex;gap:8px;flex-wrap:wrap}
+.tag{display:inline-block;border-radius:3px;padding:0 6px;font-size:.74rem;font-weight:600;color:#fff;white-space:nowrap}
+.tag.an{background:var(--s-an)}.tag.la{background:var(--s-la)}.tag.db{background:var(--s-db)}.tag.pr{background:var(--s-pr)}.tag.ex{background:var(--s-ex)}.tag.ds{background:var(--s-ds)}
+.hbar{display:grid;grid-template-columns:11.5rem 1fr 3.4rem;gap:8px;align-items:center;font-size:.9rem}
+.hbar .t{height:10px;background:var(--line);border-radius:2px;overflow:hidden}.hbar .t span{display:block;height:100%}
+.week{display:flex;flex-direction:column;gap:8px}
+.day{display:grid;grid-template-columns:1.4rem 4.4rem 1fr;gap:8px;padding:10px 0;border-bottom:1px solid var(--line);align-items:start}
+.day.today{background:var(--blue-soft);padding-inline:8px}
+.day.exam{background:var(--red-soft);padding-inline:8px}
+.day.off{color:var(--muted)}
+.day input{width:1rem;height:1rem;accent-color:var(--blue);margin-top:.3rem}
+.day .d{font-weight:600;line-height:1.2}.day .d small{display:block;font-weight:400;color:var(--muted)}
+.day .blk{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:.94rem}
+.day .blk div{display:flex;gap:6px;flex-wrap:wrap;align-items:baseline}
+.day .time{font-family:var(--fc);color:var(--muted);font-size:.8rem;white-space:nowrap}
+.phase{font-weight:700;margin-top:12px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.phase span{font-weight:400;font-size:.88rem;color:var(--muted)}
+@media(max-width:520px){.card{padding:16px}.day{grid-template-columns:1.4rem 1fr}.day .blk{grid-column:2}.hbar{grid-template-columns:8.5rem 1fr 3rem}.hbar .tag{white-space:normal}}
+@media(prefers-reduced-motion:reduce){.bar span{transition:none}}
+/* SVG */
+.sv-grid{stroke:#e8ebf0;stroke-width:1}.sv-ax{stroke:var(--ink);stroke-width:1.3}
+.sv-t{fill:var(--muted);font:12px var(--fb)}.sv-l{fill:var(--ink);font:500 13px var(--fb)}
+.sv-c{fill:none;stroke:var(--blue);stroke-width:2.2}.sv-r{fill:none;stroke:var(--red);stroke-width:2}.sv-g{fill:none;stroke:var(--green);stroke-width:2}
+.sv-dash{stroke-dasharray:6 5}
+.sv-fill{fill:var(--blue);fill-opacity:.08}.sv-rect{fill:#f4f1ea;stroke:#9a8a66;stroke-width:1.2}
+.m-blue{fill:var(--blue)}.m-red{fill:var(--red)}.m-green{fill:var(--green)}.m-open{fill:var(--card);stroke:var(--red);stroke-width:2}
+.sv-bar{fill:var(--blue);fill-opacity:.7}
+.code,pre.code{font:13.5px/1.55 var(--fc);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:10px 14px;overflow-x:auto;white-space:pre;margin:4px 0;color:var(--ink)}
+code{font:.9em var(--fc);background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:0 4px}
+.fbox .code{background:var(--panel)}
+.links{display:flex;flex-direction:column;gap:4px}
+</style>
+
+<main>
+<div class="head">
+ <div class="hand" style="color:var(--red)">Datenbanken · Prüfung Mo 25.01.2027, 11:00–12:30</div>
+ <h1>Datenbanken: alles für die Schlussprüfung</h1>
+ <p class="muted">Aufgebaut auf deinen Folien und Labs SW1–12 (mit Lösungen), der SEP 2025/26, der alten Beispielprüfung, den Prüfungstipps, deinen Praktika und der Zusammenfassung in deinem Ordner. Pro Kapitel: Idee, Regeln und SQL, Rezept, Beispiel, Fallen, Aufgaben.</p>
+ <div class="chips" id="chips"></div>
+ <div class="bar" aria-hidden="true"><span id="gbar"></span></div>
+</div>
+<section id="view"></section>
+</main>
+<script>
+var PFX='db.';
+/* ---------- Speicher (nur Komfort, Seite läuft auch ohne) ---------- */
+var mem={};
+function sget(k,d){try{var v=localStorage.getItem(PFX+k);return v===null?(k in mem?mem[k]:d):JSON.parse(v)}catch(e){return k in mem?mem[k]:d}}
+function sset(k,v){mem[k]=v;try{localStorage.setItem(PFX+k,JSON.stringify(v))}catch(e){}}
+
+/* ---------- Mini-Mathe-Schreibweise ---------- */
+/* {{zähler|nenner}} Bruch, ^(..) / ^x hoch, _(..) / _x tief, √(..) Wurzel */
+function m(s){
+ var keep=[];s=s.replace(/<(pre|code)\b[\s\S]*?<\/\1>/g,function(x){keep.push(x);return '\u0001'+(keep.length-1)+'\u0002'});
+ var re=/\{\{([^{}|]*)\|([^{}]*)\}\}/,p;
+ while((p=s.replace(re,'<span class="fr"><span>$1</span><span>$2</span></span>'))!==s)s=p;
+ s=s.replace(/\^\(([^()]*)\)/g,'<sup>$1</sup>').replace(/\^(-?\w)/g,'<sup>$1</sup>');
+ s=s.replace(/_\(([^()]*)\)/g,'<sub>$1</sub>').replace(/_(\w)(?!\w)/g,'<sub>$1</sub>');
+ while((p=s.replace(/√\(([^()]*)\)/g,'√<span class="ov">$1</span>'))!==s)s=p;
+ return s.replace(/\u0001(\d+)\u0002/g,function(_,i){return keep[+i]});
+}
+
+/* ---------- Diagramme ---------- */
+var pid=0;
+function plot(o){
+ var W=o.w||600,H=o.h||330,P={l:34,r:14,t:14,b:26},id='c'+(++pid);
+ var x0=o.x0,x1=o.x1,y0=o.y0,y1=o.y1;
+ function sx(x){return P.l+(x-x0)/(x1-x0)*(W-P.l-P.r)}
+ function sy(y){return H-P.b-(y-y0)/(y1-y0)*(H-P.t-P.b)}
+ var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+(o.alt||'Diagramm')+'"><defs><clipPath id="'+id+'"><rect x="'+P.l+'" y="'+P.t+'" width="'+(W-P.l-P.r)+'" height="'+(H-P.t-P.b)+'"/></clipPath></defs>';
+ var i,stx=o.stx||1,sty=o.sty||1;
+ for(i=Math.ceil(x0/stx);i*stx<=x1;i++){var X=sx(i*stx);s+='<line class="sv-grid" x1="'+X+'" x2="'+X+'" y1="'+P.t+'" y2="'+(H-P.b)+'"/>';if(i)s+='<text class="sv-t" x="'+X+'" y="'+(H-8)+'" text-anchor="middle">'+(+(i*stx).toFixed(2))+'</text>'}
+ for(i=Math.ceil(y0/sty);i*sty<=y1;i++){var Y=sy(i*sty);s+='<line class="sv-grid" y1="'+Y+'" y2="'+Y+'" x1="'+P.l+'" x2="'+(W-P.r)+'"/>';if(i)s+='<text class="sv-t" x="'+(P.l-6)+'" y="'+(Y+4)+'" text-anchor="end">'+(+(i*sty).toFixed(2))+'</text>'}
+ if(x0<=0&&x1>=0)s+='<line class="sv-ax" x1="'+sx(0)+'" x2="'+sx(0)+'" y1="'+P.t+'" y2="'+(H-P.b)+'"/>';
+ if(y0<=0&&y1>=0)s+='<line class="sv-ax" x1="'+P.l+'" x2="'+(W-P.r)+'" y1="'+sy(0)+'" y2="'+sy(0)+'"/>';
+ s+='<g clip-path="url(#'+id+')">';
+ (o.rects||[]).forEach(function(r){s+='<rect class="sv-rect" x="'+sx(r.x0)+'" y="'+sy(r.y1)+'" width="'+(sx(r.x1)-sx(r.x0))+'" height="'+(sy(r.y0)-sy(r.y1))+'"/>'});
+ if(o.fill){var a=o.fill.a,b=o.fill.b,pts=[],n=80;for(i=0;i<=n;i++){var xx=a+(b-a)*i/n;pts.push(sx(xx)+','+sy(o.fill.f(xx)))}
+  pts.push(sx(b)+','+sy(0));pts.push(sx(a)+','+sy(0));s+='<polygon class="sv-fill" points="'+pts.join(' ')+'"/>'}
+ (o.vlines||[]).forEach(function(x){s+='<line class="sv-r sv-dash" x1="'+sx(x)+'" x2="'+sx(x)+'" y1="'+P.t+'" y2="'+(H-P.b)+'"/>'});
+ (o.curves||[]).forEach(function(c){
+  var N=500,d='',pen=false,py=null,span=y1-y0;
+  for(i=0;i<=N;i++){var x=x0+(x1-x0)*i/N,y=c.f(x);
+   if(!isFinite(y)||y>y1+span||y<y0-span||(py!==null&&Math.abs(y-py)>span*1.2)){pen=false;py=null;continue}
+   d+=(pen?'L':'M')+sx(x).toFixed(1)+' '+sy(y).toFixed(1);pen=true;py=y}
+  s+='<path class="'+(c.cls||'sv-c')+(c.dash?' sv-dash':'')+'" d="'+d+'"/>'});
+ s+='</g>';
+ (o.marks||[]).forEach(function(k){var cx=sx(k.x),cy=sy(k.y);
+  s+='<circle cx="'+cx+'" cy="'+cy+'" r="5.5" class="'+(k.open?'m-open':(k.cls||'m-red'))+'"/>';
+  if(k.t)s+='<text class="sv-l" x="'+(cx+(k.dx===undefined?9:k.dx))+'" y="'+(cy+(k.dy===undefined?-9:k.dy))+'">'+k.t+'</text>'});
+ (o.labels||[]).forEach(function(k){s+='<text class="sv-l" x="'+sx(k.x)+'" y="'+sy(k.y)+'">'+k.t+'</text>'});
+ return s+'</svg>';
+}
+function barsSum(){ /* Teilsummen von 1 + 1/2 + 1/4 + ... */
+ var W=600,H=250,P={l:34,b:26,t:14,r:14},n=8,s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Teilsummen nähern sich 2">';
+ function sy(v){return H-P.b-v/2.2*(H-P.t-P.b)}
+ var bw=(W-P.l-P.r)/n,sum=0;
+ s+='<line class="sv-ax" x1="'+P.l+'" x2="'+(W-P.r)+'" y1="'+sy(0)+'" y2="'+sy(0)+'"/>';
+ for(var k=1;k<=n;k++){sum+=Math.pow(.5,k-1);var x=P.l+(k-1)*bw+6;
+  s+='<rect class="sv-bar" x="'+x+'" y="'+sy(sum)+'" width="'+(bw-12)+'" height="'+(sy(0)-sy(sum))+'"/>';
+  s+='<text class="sv-t" x="'+(x+(bw-12)/2)+'" y="'+(H-8)+'" text-anchor="middle">s'+k+'</text>';
+  s+='<text class="sv-l" x="'+(x+(bw-12)/2)+'" y="'+(sy(sum)-5)+'" text-anchor="middle">'+(+sum.toFixed(3))+'</text>'}
+ s+='<line class="sv-r sv-dash" x1="'+P.l+'" x2="'+(W-P.r)+'" y1="'+sy(2)+'" y2="'+sy(2)+'"/><text class="sv-l" x="'+(P.l+4)+'" y="'+(sy(2)-6)+'" style="fill:var(--red)">Grenzwert 2</text></svg>';
+ return s;
+}
+
+var PL={};
+function esc(x){return x.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+function C(x){return '<pre class="code">'+esc(x)+'</pre>'}
+function K(x){return '<code>'+esc(x)+'</code>'}
+var VIDNOTE='';
+VIDNOTE='Die Links öffnen eine YouTube-Suche zum Thema (Datenbanken gibt es bei MathemaTrick nicht). Die Notation in deinen Folien (Pfeile mit m, 1, ISA, ID) ist ZHAW-spezifisch: bei Abweichungen gilt immer dein Foliensatz.';
+var YT='https://www.youtube.com/results?search_query=';
+var EXAM={date:new Date(2027,0,25),chips:['Mo 25.01.2027, 11:00–12:30','90 Min, 80 Punkte, auf Moodle','SEP 2025/26: closed book, nur 4 Seiten Zusammenfassung (2 Blätter), keine KI','Teile 2025/26: ER-Design 10+20 · SQL 30 · Vermischt/Transaktionen 12 · Indexe 8']};
+
+/* ER-Diagramm im Pfeil-Stil der Vorlesung: Kasten = Entitäts- oder Beziehungstyp, Pfeil zeigt auf den referenzierten Typ, Beschriftung an der Pfeilspitze */
+function erd(W,H,nodes,edges,alt){
+ var N={},s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+alt+'">';
+ nodes.forEach(function(n){N[n.id]=n});
+ function cut(a,b){var dx=b.x-a.x,dy=b.y-a.y,hw=b.w/2+3,hh=b.h/2+3,t=Math.min(hw/Math.abs(dx||1e-9),hh/Math.abs(dy||1e-9));return [b.x-dx*t,b.y-dy*t]}
+ edges.forEach(function(e){var a=N[e.f],b=N[e.t],p=cut(b,a),q=cut(a,b),ang=Math.atan2(q[1]-p[1],q[0]-p[0]),L=11;
+  s+='<line class="sv-ax" x1="'+p[0]+'" y1="'+p[1]+'" x2="'+q[0]+'" y2="'+q[1]+'"/>';
+  s+='<path d="M'+q[0]+' '+q[1]+' L'+(q[0]-L*Math.cos(ang-0.4))+' '+(q[1]-L*Math.sin(ang-0.4))+' L'+(q[0]-L*Math.cos(ang+0.4))+' '+(q[1]-L*Math.sin(ang+0.4))+'Z" style="fill:var(--ink)"/>';
+  var lx=q[0]-24*Math.cos(ang)+12*Math.sin(ang),ly=q[1]-24*Math.sin(ang)-12*Math.cos(ang)+4;
+  s+='<text class="sv-l" x="'+lx+'" y="'+ly+'" text-anchor="middle" style="fill:var(--red)">'+e.l+'</text>'});
+ nodes.forEach(function(n){var x=n.x-n.w/2,y=n.y-n.h/2;
+  s+='<rect x="'+x+'" y="'+y+'" width="'+n.w+'" height="'+n.h+'" rx="'+(n.rel?14:4)+'" class="'+(n.rel?'sv-fill':'sv-rect')+'" style="stroke:var('+(n.rel?'--blue':'--amber')+');stroke-width:1.5"/>';
+  s+='<text class="sv-l" x="'+n.x+'" y="'+(y+18)+'" text-anchor="middle">'+n.t+'</text>';
+  (n.a||[]).forEach(function(at,i){var u=at.charAt(0)==='_';s+='<text class="sv-t" x="'+n.x+'" y="'+(y+35+i*15)+'" text-anchor="middle"'+(u?' text-decoration="underline"':'')+'>'+(u?at.slice(1):at)+'</text>'})});
+ return s+'</svg>'}
+
+PL.erPizza=function(){return erd(640,330,[
+ {id:'K',x:90,y:55,w:130,h:72,t:'Kunden',a:['_KNr','KName','KVorname']},
+ {id:'B',x:90,y:205,w:130,h:72,t:'Bestellungen',a:['_BNr','KNr, PId','Datum']},
+ {id:'P',x:90,y:300,w:130,h:40,t:'Pizzerien',a:[]},
+ {id:'U',x:300,y:205,w:120,h:72,rel:1,t:'umfasst',a:['BNr, SName','Menge']},
+ {id:'S',x:520,y:205,w:120,h:58,t:'Speisen',a:['_SName','Preis']}],
+ [{f:'B',t:'K',l:'m'},{f:'B',t:'P',l:'m'},{f:'U',t:'B',l:'m'},{f:'U',t:'S',l:'m'}],'ER-Diagramm Pizzeria mit Kunden, Bestellungen, umfasst und Speisen')};
+PL.erRules=function(){return erd(640,250,[
+ {id:'A',x:80,y:60,w:100,h:50,t:'Student',a:['_S#']},
+ {id:'C',x:320,y:60,w:130,h:58,rel:1,t:'besucht',a:['S#, V#']},
+ {id:'B',x:560,y:60,w:100,h:50,t:'Vorlesung',a:['_V#']},
+ {id:'A2',x:80,y:190,w:100,h:50,t:'Mitarbeiter',a:['_P#']},
+ {id:'C2',x:320,y:190,w:130,h:58,rel:1,t:'arbeitetIn',a:['P#, Abt#']},
+ {id:'B2',x:560,y:190,w:100,h:50,t:'Abteilung',a:['_Abt#']}],
+ [{f:'C',t:'A',l:'m'},{f:'C',t:'B',l:'m'},{f:'C2',t:'A2',l:'m'},{f:'C2',t:'B2',l:'1'}],'Zwei Beziehungstypen: m zu m und m zu 1')};
+PL.erIsa=function(){return erd(640,230,[
+ {id:'P',x:320,y:50,w:150,h:58,t:'Person',a:['_P#','Name']},
+ {id:'K',x:140,y:180,w:130,h:58,t:'Kunde',a:['P#','PinCode']},
+ {id:'M',x:320,y:180,w:130,h:58,t:'Mitarbeiter',a:['_P#','AHVNr']},
+ {id:'T',x:520,y:180,w:140,h:58,t:'Telefon',a:['P#, Nr','TelTyp']}],
+ [{f:'K',t:'P',l:'ISA'},{f:'M',t:'P',l:'ISA'},{f:'T',t:'M',l:'ID'}],'ISA- und ID-abhängige Entitätstypen')};
+PL.erFast=function(){return erd(660,420,[
+ {id:'R',x:110,y:60,w:150,h:72,t:'Restaurant',a:['_RId','Name, Ort, PLZ']},
+ {id:'M',x:330,y:60,w:150,h:88,t:'Mitarbeiter',a:['_MId','Vorname, Name','GebDatum, RId']},
+ {id:'E',x:110,y:220,w:150,h:72,t:'Eigentümer',a:['_MId','Übernahmejahr, RId']},
+ {id:'Kü',x:330,y:160,w:140,h:58,t:'Küchenkraft',a:['MId','Ausbildungsjahr']},
+ {id:'S',x:540,y:220,w:140,h:58,t:'Servicekraft',a:['_MId','ChefId']},
+ {id:'T',x:560,y:60,w:140,h:58,t:'Telefon',a:['MId, TelNr']},
+ {id:'V',x:430,y:360,w:170,h:72,rel:1,t:'Verkauf',a:['MId, GNr, KNr','Datum, Betrag, Zahlungsart']},
+ {id:'G',x:220,y:360,w:120,h:58,t:'Gericht',a:['_GNr','Name']},
+ {id:'K',x:620,y:360,w:80,h:58,t:'Kunde',a:['_KNr','Status']}],
+ [{f:'M',t:'R',l:'1'},{f:'E',t:'M',l:'ISA'},{f:'Kü',t:'M',l:'ISA'},{f:'S',t:'M',l:'ISA'},{f:'E',t:'R',l:'1'},{f:'T',t:'S',l:'ID'},{f:'S',t:'E',l:'1'},{f:'V',t:'S',l:'m'},{f:'V',t:'G',l:'m'},{f:'V',t:'K',l:'m'}],'Lösungsskizze ER-Diagramm Fast-Food-Kette')};
+PL.levels=function(){var s='<svg viewBox="0 0 600 220" role="img" aria-label="Drei-Ebenen-Architektur">',r=[['Externe Ebene','Views für einzelne Anwendungen',20],['Konzeptionelle Ebene','Tabellen, Schlüssel: WAS gespeichert ist',85],['Interne Ebene','Dateien, Indexe: WIE gespeichert wird',150]];
+ r.forEach(function(x){s+='<rect x="80" y="'+x[2]+'" width="440" height="50" rx="6" class="sv-rect"/><text class="sv-l" x="300" y="'+(x[2]+22)+'" text-anchor="middle">'+x[0]+'</text><text class="sv-t" x="300" y="'+(x[2]+40)+'" text-anchor="middle">'+x[1]+'</text>'});
+ s+='<text class="sv-t" x="535" y="82">logische</text><text class="sv-t" x="535" y="96">Unabhängigkeit</text><text class="sv-t" x="535" y="147">physische</text><text class="sv-t" x="535" y="161">Unabhängigkeit</text>';
+ return s+'</svg>'};
+
+var T_K='<table class="tbl" style="max-width:300px"><tr><th>KNr</th><th>KName</th><th>Stadt</th></tr><tr><td>1</td><td>Meier</td><td>Winterthur</td></tr><tr><td>2</td><td>Huber</td><td>Zürich</td></tr><tr><td>3</td><td>Keller</td><td>Winterthur</td></tr></table>';
+var T_B='<table class="tbl" style="max-width:300px"><tr><th>BNr</th><th>KNr</th><th>Datum</th></tr><tr><td>10</td><td>1</td><td>03.01.</td></tr><tr><td>11</td><td>1</td><td>05.01.</td></tr><tr><td>12</td><td>3</td><td>05.01.</td></tr></table>';
+var SCHEMA='<b>Schema (vereinfachte Pizzeria aus deiner Beispielprüfung):</b><br>Kunden(<u>KNr</u>, KName, KVorname) · Bestellungen(<u>BNr</u>, KNr, PId, Datum) · umfasst(BNr, SName, Menge) · Speisen(<u>SName</u>, Preis) · Pizzen(<u>SName</u>) ISA Speisen · Zutaten(<u>ZName</u>, Vegetarisch) · enthält(SName, ZName) · Pizzerien(<u>PId</u>, PName, Stadt)';
+
+var CH=[
+{t:'Datenbanken und das relationale Modell',short:'0 Grundlagen',tag:'Kapitel 0 · SW1–2',plain:1,
+ idea:'Eine Datenbank speichert Daten dauerhaft, sicher und für viele Benutzer gleichzeitig. Im relationalen Modell ist alles eine Tabelle (Relation). Jede Zeile ist ein Tupel, jede Spalte ein Attribut mit einem Wertebereich. Schlüssel machen Zeilen eindeutig und verbinden Tabellen.',
+ plot:'levels',
+ formulas:[['Relation','Menge von Tupeln = Tabelle. Keine doppelten Zeilen, Reihenfolge egal.'],['Domäne','Wertebereich eines Attributs (Integer, Text, Datum …)'],
+ ['Schlüsselkandidat','minimale Attributmenge, die jede Zeile eindeutig macht'],['Primärschlüssel (PK)','der ausgewählte Schlüsselkandidat, auf den andere verweisen. Wird unterstrichen.'],
+ ['Fremdschlüssel (FK)','Attribut, das auf den PK einer anderen Tabelle verweist (= der Pfeil im ER-Diagramm)'],['Andere Datenmodelle','Dokument (MongoDB, JSON), Key-Value (Redis), Graph (Neo4j)'],
+ ['SQL-Teile','DDL: Struktur (CREATE, ALTER, DROP)<br>DML: Inhalt (INSERT, UPDATE, DELETE)<br>DQL: Abfragen (SELECT)<br>DCL: Rechte (GRANT)']],
+ stepsTitle:'Rezept: Schlüssel einer Tabelle finden',
+ steps:[['Was ist pro Zeile einmalig?','Nummer, Kombination aus mehreren Spalten?'],['Minimal?','Kann man ein Attribut weglassen und es bleibt eindeutig? Dann ist es zu gross.'],['Alle Kandidaten notieren','z. B. {KNr} und {AHVNr}.'],['PK wählen','Nur nötig, wenn ein Pfeil auf die Tabelle zeigt.']],
+ exs:[{t:'Zwei Tabellen statt einer',h:T_K+T_B+'Bestellungen.KNr ist ein <b>Fremdschlüssel</b> auf Kunden.KNr. Würde man alles in eine Tabelle schreiben, stünde „Meier, Winterthur“ bei jeder Bestellung wieder (Redundanz). Ändert Meier die Adresse, müsste man viele Zeilen ändern (Änderungsanomalie).'}],
+ traps:['Ein Schlüssel ist eine Eigenschaft der Daten-Bedeutung, nicht der aktuellen Daten: „Name“ ist kein Schlüssel, auch wenn heute alle Namen verschieden sind.','Fremdschlüssel müssen den gleichen Datentyp haben wie der referenzierte PK.','Logische Unabhängigkeit: externe Sicht ändert sich nicht, wenn das Schema wächst. Physische: das Schema bleibt, wenn sich die Speicherung ändert.'],
+ src:'SW1 01c-intro-db.pdf, SW1 Lektion-01, SW2 02-relational_model.pdf',
+ vid:[['Relationale Datenbank einfach erklärt',YT+'relationale+datenbank+einfach+erklärt'],['Primärschlüssel Fremdschlüssel',YT+'primärschlüssel+fremdschlüssel+erklärt'],['3-Ebenen-Architektur ANSI SPARC',YT+'ansi+sparc+3+ebenen+modell']],
+ tasks:[
+  {q:'Tabelle Student(MatrNr, AHVNr, Name, Geburtstag). Nenne alle Schlüsselkandidaten.',h:'Was ist bei jedem Menschen einmalig?',s:'{MatrNr} und {AHVNr}. Name und Geburtstag können doppelt vorkommen.'},
+  {q:'Was ist eine Relation, ein Tupel, eine Domäne? Je ein Satz.',h:'Tabelle, Zeile, Wertebereich.',s:'<b>Relation</b> = Tabelle (Menge von Tupeln). <b>Tupel</b> = eine Zeile. <b>Domäne</b> = Wertebereich eines Attributs.'},
+  {q:'Ordne zu: CREATE TABLE, INSERT, SELECT, GRANT.',h:'DDL, DML, DQL, DCL.',s:'CREATE TABLE: <b>DDL</b>. INSERT: <b>DML</b>. SELECT: <b>DQL</b>. GRANT: <b>DCL</b>.'},
+  {q:'Für welche Anwendung passt eine Graph-Datenbank besser als eine relationale?',h:'Viele Verbindungen.',s:'Soziale Netzwerke, Empfehlungen („Freunde von Freunden“), Betrugserkennung.'}]},
+
+{t:'Relationale Algebra',short:'1 Rel. Algebra',tag:'Kapitel 1 · Prüfungsteil 1',
+ idea:'Relationale Algebra ist die Mathematik hinter SQL. Jeder Operator nimmt Tabellen und gibt eine Tabelle zurück. Die Tipps deiner Dozierenden: eine Operation pro Schritt, alle Klammern zählen, Projektion am Schluss nicht vergessen. Hier sind die Punkte „eher einfach zu sammeln“.',
+ formulas:[['Selektion σ (Zeilen filtern)','σ_(Preis > 20)(Speisen)'],['Projektion π (Spalten wählen)','π_(SName)(Pizzen)'],['Umbenennung ρ','ρ_(K)(Kunden) · ρ<sub>S(D, E)</sub>(R(A, B))'],
+ ['Kreuzprodukt ×','jede Zeile mit jeder: |R| · |S| Zeilen'],['Natural Join ⋈','verbindet über <b>alle gleichnamigen</b> Attribute. Keine gemeinsamen → Kreuzprodukt'],['Theta-Join ⋈_(θ)','R ⋈_(θ) S = σ_(θ)(R × S), alle Attribute bleiben, gleiche Namen qualifizieren'],
+ ['Mengen ∪ ∩ ∖','nur bei gleichem Format (vereinigungsverträglich)']],
+ stepsTitle:'Rezept: Ausdruck aufbauen',
+ steps:[['Welche Tabellen?','Alle Attribute der Frage einer Tabelle zuordnen.'],['Filtern früh','σ so früh wie möglich (effizient).'],['Verbinden','Natural Join über die Fremdschlüssel, nur so viele wie nötig.'],['Projizieren','Am Schluss π auf die gefragten Attribute.'],['„keine / nicht“?','Mit Differenz ∖: alle minus die schlechten.']],
+ exs:[{t:'Aufgabe 1a der Beispielprüfung: rein vegetarische Pizzen',h:SCHEMA+'<br><br>Idee: alle Pizzen <b>minus</b> die Pizzen mit mindestens einer nicht-vegetarischen Zutat.<br><br>π_(SName)(Pizzen) ∖ π_(SName)(enthält ⋈ σ_(Vegetarisch = false)(Zutaten))'},
+  {t:'Aufgabe 1b: Bestellungen mit einer Pizza über 20 Fr.',h:'Bestellungen ⋈ π_(BNr)(umfasst ⋈ σ_(Preis > 20)(Speisen ⋈ Pizzen))<br><br>Speisen ⋈ Pizzen sorgt dafür, dass es wirklich Pizzen sind (nicht Getränke). Das π_(BNr) vor dem Join verhindert, dass fremde Attribute im Resultat landen.'}],
+ traps:['Natural Join verbindet über <b>alle</b> gleichnamigen Attribute, auch ungewollte (z. B. „Name“ in beiden Tabellen). Dann vorher umbenennen oder projizieren.','„Keine nicht-vegetarische Zutat“ ist nicht dasselbe wie σ_(Vegetarisch = true): eine Pizza mit Salami und Tomate hätte auch eine vegetarische Zutat.','In der relationalen Algebra gibt es keine Duplikate, also nie δ verwenden.'],
+ src:'Beispielprüfung DB Aufgabe 1, Tipps für die Prüfung (Abschnitt 2), Zusammenfassung Alias',
+ vid:[['Relationale Algebra Grundlagen',YT+'relationale+algebra+selektion+projektion+join'],['Natural Join vs Theta Join',YT+'natural+join+theta+join+relationale+algebra']],
+ tasks:[
+  {q:'Kunden mit Stadt = Winterthur, nur KName. Schreibe den Ausdruck.',h:'Erst σ, dann π.',s:'π_(KName)(σ_(Stadt = \'Winterthur\')(Kunden))'},
+  {q:'R hat 4 Zeilen, S hat 5 Zeilen. Wie viele Zeilen hat R × S?',h:'Jede mit jeder.',s:'4 · 5 = <b>20</b>.'},
+  {q:'Gib die Namen aller Kunden, die schon einmal bestellt haben.',h:'Kunden ⋈ Bestellungen über KNr.',s:'π_(KName)(Kunden ⋈ Bestellungen)'},
+  {q:'Gib die KNr aller Kunden, die noch nie bestellt haben.',h:'Alle minus die mit Bestellung.',s:'π_(KNr)(Kunden) ∖ π_(KNr)(Bestellungen)'},
+  {q:'Übersetze in Prosa: π_(BNr)(umfasst) ∖ π_(BNr)(umfasst ⋈ Pizzen)',h:'Links: alle Bestellungen mit Positionen. Rechts: die mit mindestens einer Pizza.',s:'Die Bestellnummern aller Bestellungen, die <b>keine einzige Pizza</b> enthalten (nur andere Speisen wie Getränke).'}]},
+
+{t:'Division („für alle“) und Bag-Algebra',short:'2 Division & Bags',tag:'Kapitel 2 · Prüfungsteil 1',
+ idea:'Zwei Spezialfälle bringen viele Punkte: Fragen mit „alle“ (zum Beispiel Bestellungen, die alle Pizzen enthalten) und die Bag-Algebra, in der Duplikate erlaubt sind und gezählt werden. Beide folgen einem festen Muster.',
+ formulas:[['„alle“-Muster (Division)','Kandidaten ∖ π_(X)((Kandidaten × Alle) ∖ Vorhanden)'],['Bag','Multimenge: Zeilen dürfen mehrfach vorkommen'],
+ ['Bag-Union ∪','Anzahl = <b>Maximum</b> der Anzahlen'],['Bag-Concatenation ⊔','Anzahl = <b>Summe</b> der Anzahlen (= UNION ALL)'],['Bag-Durchschnitt ∩, Differenz ∖','Minimum bzw. Differenz der Anzahlen'],['Distinct δ','entfernt Duplikate, nur wenn sie wirklich stören']],
+ stepsTitle:'Rezept: „alle“-Frage',
+ steps:[['Kandidaten','Wer kommt in Frage? z. B. π_(BNr)(umfasst)'],['Ideal','Kandidaten × alle geforderten Dinge = jede Kombination, die vorhanden sein müsste.'],['Fehlend','Ideal ∖ tatsächlich vorhanden = die fehlenden Kombinationen.'],['Resultat','Kandidaten ∖ π(die mit Fehlenden).']],
+ exs:[{t:'Aufgabe 1d: Bestellungen mit ALLEN Pizzen',h:'B = π_(BNr)(umfasst)<br>Ideal = B × π_(SName)(Pizzen)<br>Fehlend = Ideal ∖ π_(BNr, SName)(umfasst)<br>Resultat = B ∖ π_(BNr)(Fehlend)'},
+  {t:'Bag-Rechnung',h:'<table class="tbl" style="max-width:420px"><tr><th>R (A)</th><th>S (A)</th><th>R ⊔ S</th><th>R ∪ S</th></tr><tr><td>1, 1, 2</td><td>1, 3</td><td>1, 1, 1, 2, 3</td><td>1, 1, 2, 3</td></tr></table>⊔: 1 kommt 2 + 1 = 3-mal. ∪: 1 kommt max(2, 1) = 2-mal.<br>Eine Projektion auf eine Spalte erzeugt in der Bag-Algebra Duplikate: π_(A) von (1, x), (1, y) gibt 1, 1.'}],
+ traps:['In der relationalen Algebra „alle“ nie mit σ lösen: das findet nur „mindestens eine“.','Bag-Union ist in deinem Kurs das Maximum, ⊔ die Summe. Nicht verwechseln.','Beim Natural Join in Bags: jede passende Kombination zählt, Anzahlen multiplizieren sich.'],
+ src:'Beispielprüfung Aufgabe 1d und 1e, Tipps für die Prüfung (Abschnitt 3 Bag Algebra)',
+ vid:[['Division relationale Algebra',YT+'division+relationale+algebra+erklärt'],['Bag Semantik Multimenge SQL',YT+'bag+semantics+relational+algebra']],
+ tasks:[
+  {q:'Gesucht: Kunden (KNr), die bei ALLEN Pizzerien bestellt haben. Schreibe den Ausdruck.',h:'Kandidaten π_(KNr)(Bestellungen), Alle = π_(PId)(Pizzerien).',s:'K = π_(KNr)(Bestellungen)<br>Fehlend = (K × π_(PId)(Pizzerien)) ∖ π_(KNr, PId)(Bestellungen)<br>Resultat = K ∖ π_(KNr)(Fehlend)'},
+  {q:'R = {a, a, b}, S = {a, b, b, c}. Berechne R ⊔ S und R ∪ S (Bag).',h:'Summe vs. Maximum pro Wert.',s:'R ⊔ S = {a, a, a, b, b, b, c}. R ∪ S = {a, a, b, b, c}.'},
+  {q:'Gleiche R, S: Berechne R ∩ S und R ∖ S (Bag).',h:'Minimum bzw. Differenz der Anzahlen.',s:'R ∩ S = {a, b} (a: min(2,1)=1, b: min(1,2)=1). R ∖ S = {a} (a: 2−1=1, b: 1−2 → 0).'},
+  {q:'Warum entstehen in der Bag-Algebra Duplikate, obwohl Basistabellen nie Duplikate haben?',h:'Welche Operationen?',s:'Durch <b>Projektion</b> (Spalten weglassen) und <b>Vereinigung</b>. Basistabellen haben einen Schlüssel, darum keine Duplikate.'}]},
+
+{t:'SQL: einfache Abfragen',short:'3 SELECT',tag:'Kapitel 3 · SW3',plain:1,
+ idea:'SQL schreibt man in einer festen Reihenfolge, die Datenbank arbeitet sie aber anders ab: zuerst FROM, dann WHERE, GROUP BY, HAVING, SELECT und zum Schluss ORDER BY. Wer diese Reihenfolge kennt, versteht fast jeden Fehler.',
+ formulas:[['Grundform',C('SELECT Spalten\nFROM Tabelle\nWHERE Bedingung\nORDER BY Spalte [ASC|DESC];')],['Bearbeitungsreihenfolge','FROM → WHERE → GROUP BY → HAVING → SELECT → ORDER BY'],
+ ['Vergleiche','= &lt;&gt; &lt; &gt; · BETWEEN 10 AND 20 (inklusive) · IN (1, 2, 3)'],['Muster','LIKE \'Pi%\' (beliebig viele Zeichen) · LIKE \'M_ier\' (genau ein Zeichen)'],['NULL','nur mit IS NULL / IS NOT NULL, nie mit = NULL'],['DISTINCT','entfernt Duplikate, nur wenn nötig']],
+ stepsTitle:'Rezept: Abfrage schreiben',
+ steps:[['FROM','Aus welcher Tabelle?'],['WHERE','Welche Zeilen?'],['SELECT','Welche Spalten? Umbenennen mit AS.'],['ORDER BY','Sortierung verlangt?']],
+ exs:[{t:'Pizzen unter 20 Fr., teuerste zuerst',h:C("SELECT SName, Preis\nFROM Speisen\nWHERE Preis < 20 AND SName LIKE 'Pizza%'\nORDER BY Preis DESC;")}],
+ traps:['= NULL ist nie wahr. Immer IS NULL.','Ein Alias aus SELECT kann man im WHERE nicht benutzen (WHERE läuft vorher).','SQL arbeitet mit Bags: SELECT KNr FROM Bestellungen liefert jede KNr so oft wie Bestellungen. Nur bei Bedarf DISTINCT.'],
+ src:'SW3 03-SQL-Intro.pdf, SW3 lab-02, Zusammenfassung Alias (SQL DQL)',
+ vid:[['SQL Grundlagen SELECT WHERE',YT+'sql+grundlagen+select+where+deutsch'],['SQL LIKE und NULL',YT+'sql+like+is+null+deutsch']],
+ tasks:[
+  {q:'Alle Kunden aus Winterthur, sortiert nach Name (Tabelle Kunden(KNr, KName, Stadt)).',h:'WHERE und ORDER BY.',s:C("SELECT *\nFROM Kunden\nWHERE Stadt = 'Winterthur'\nORDER BY KName;")},
+  {q:'Alle Speisen, deren Name mit „Pizza“ beginnt und die zwischen 15 und 22 Fr. kosten.',h:'LIKE und BETWEEN.',s:C("SELECT SName, Preis\nFROM Speisen\nWHERE SName LIKE 'Pizza%' AND Preis BETWEEN 15 AND 22;")},
+  {q:'Was ist falsch: SELECT * FROM Kunden WHERE Telefon = NULL;',h:'NULL-Vergleich.',s:'= NULL ergibt nie wahr. Richtig: <code>WHERE Telefon IS NULL</code>.'},
+  {q:'In welcher Reihenfolge werden SELECT, FROM, WHERE, ORDER BY abgearbeitet?',h:'Woher, welche Zeilen, welche Spalten, sortieren.',s:'FROM → WHERE → SELECT → ORDER BY.'}]},
+
+{t:'SQL: Joins',short:'4 Joins',tag:'Kapitel 4 · SW3–4',plain:1,
+ idea:'Mit einem Join holt man Daten aus mehreren Tabellen zusammen, verbunden über Fremdschlüssel. Der Inner Join zeigt nur Zeilen mit Partner, der Left Join behält alle links und füllt fehlende rechte Werte mit NULL.',
+ formulas:[['Inner Join',C('SELECT k.KName, b.BNr\nFROM Kunden k\nJOIN Bestellungen b ON k.KNr = b.KNr;')],['USING','bei gleichem Spaltennamen: '+K('JOIN Bestellungen USING (KNr)')],
+ ['Left Join','alle Zeilen der linken Tabelle, fehlende rechts = NULL'],['Full Join','alle Zeilen beider Seiten'],['Cross Join','Kreuzprodukt, jede mit jeder'],['Mehrere Joins','pro weitere Tabelle ein JOIN … ON …']],
+ stepsTitle:'Rezept: über mehrere Tabellen',
+ steps:[['Pfad suchen','Kunden → Bestellungen → umfasst → Speisen (den Fremdschlüsseln entlang).'],['Je Schritt ein JOIN','mit der passenden ON-Bedingung.'],['Aliase','k, b, u, s, damit es kurz bleibt.'],['Uneindeutige Namen qualifizieren','b.KNr statt KNr.']],
+ exs:[{t:'Wer hat welche Speise bestellt?',h:C('SELECT k.KName, s.SName, u.Menge\nFROM Kunden k\nJOIN Bestellungen b ON b.KNr = k.KNr\nJOIN umfasst u     ON u.BNr = b.BNr\nJOIN Speisen s     ON s.SName = u.SName;')},
+  {t:'Left Join mit den Beispieltabellen aus Kapitel 0',h:C('SELECT k.KName, b.BNr\nFROM Kunden k LEFT JOIN Bestellungen b ON b.KNr = k.KNr;')+'Resultat: Meier 10, Meier 11, <b>Huber NULL</b>, Keller 12. Huber hat nichts bestellt, bleibt aber drin.'}],
+ traps:['JOIN ohne ON wird zum Kreuzprodukt (riesig und falsch).','Eine WHERE-Bedingung auf die rechte Tabelle macht aus einem Left Join wieder einen Inner Join (NULL-Zeilen fallen raus).','Keine unnötigen Joins: die Prüfung verlangt „effiziente“ Lösungen.'],
+ src:'SW3 03-SQL-Intro.pdf (Einführung in Joins), SW4 04-er-design-01.pdf (Theta Join Rückblick), Zusammenfassung Alias',
+ vid:[['SQL Joins erklärt',YT+'sql+joins+inner+left+right+deutsch'],['SQL mehrere Tabellen verbinden',YT+'sql+mehrere+tabellen+join+deutsch']],
+ tasks:[
+  {q:'Liste KName und Datum aller Bestellungen.',h:'Kunden JOIN Bestellungen.',s:C('SELECT k.KName, b.Datum\nFROM Kunden k\nJOIN Bestellungen b ON b.KNr = k.KNr;')},
+  {q:'Liste alle Kunden, die NIE bestellt haben (mit LEFT JOIN).',h:'Left Join, dann rechte Seite IS NULL.',s:C('SELECT k.KNr, k.KName\nFROM Kunden k\nLEFT JOIN Bestellungen b ON b.KNr = k.KNr\nWHERE b.BNr IS NULL;')},
+  {q:'Welche Pizzerien (PName) liegen in derselben Stadt wie Kunde 1? (Kunden hat auch eine Spalte Stadt.)',h:'Join über Stadt.',s:C('SELECT p.PName\nFROM Pizzerien p\nJOIN Kunden k ON k.Stadt = p.Stadt\nWHERE k.KNr = 1;')},
+  {q:'Tabelle A hat 3 Zeilen, B hat 4. Wie viele Zeilen gibt A CROSS JOIN B?',h:'Kreuzprodukt.',s:'<b>12</b>.'}]},
+
+{t:'SQL: Gruppieren und Unterabfragen',short:'5 GROUP BY',tag:'Kapitel 5 · Prüfungsteil 2',plain:1,
+ idea:'Aggregatfunktionen (COUNT, SUM, AVG, MIN, MAX) fassen viele Zeilen zu einer Zahl zusammen. GROUP BY macht das pro Gruppe, HAVING filtert danach die Gruppen. Unterabfragen mit (NOT) EXISTS lösen die „alle“- und „keine“-Fragen. Das ist der Kern der SQL-Aufgaben (30 Punkte).',
+ formulas:[['Aggregat','COUNT(*) · SUM(Menge * Preis) · AVG · MIN · MAX'],['GROUP BY-Regel','Jede Spalte im SELECT, die nicht aggregiert ist, muss im GROUP BY stehen.'],
+ ['WHERE vs. HAVING','WHERE filtert Zeilen <b>vor</b> der Gruppierung, HAVING filtert Gruppen <b>danach</b> (mit Aggregaten).'],['Unterabfragen','… WHERE Preis &gt; (SELECT AVG(Preis) FROM Speisen)<br>… WHERE KNr IN (SELECT KNr FROM Bestellungen)<br>… WHERE NOT EXISTS (SELECT …)'],
+ ['„alle“ in SQL','doppeltes NOT EXISTS oder COUNT vergleichen']],
+ stepsTitle:'Rezept: Gruppenabfrage',
+ steps:[['Was ist eine Gruppe?','„pro Bestellung“ → GROUP BY BNr.'],['Was wird gerechnet?','SUM, COUNT … im SELECT.'],['Zeilenfilter?','WHERE (vor der Gruppierung).'],['Gruppenfilter?','HAVING mit Aggregat.'],['GROUP BY vollständig?','Alle nicht-aggregierten SELECT-Spalten aufnehmen.']],
+ exs:[{t:'Beispielprüfung 2c: Bestellungen über 70 Fr.',h:C('SELECT k.KName, k.KVorname, b.BNr,\n       SUM(u.Menge * s.Preis) AS Betrag,\n       COUNT(*) AS Positionen\nFROM Kunden k\nJOIN Bestellungen b ON b.KNr = k.KNr\nJOIN umfasst u     ON u.BNr = b.BNr\nJOIN Speisen s     ON s.SName = u.SName\nGROUP BY k.KName, k.KVorname, b.BNr\nHAVING SUM(u.Menge * s.Preis) > 70;')},
+  {t:'Beispielprüfung 2e: Pizzen mit ALLEN Zutaten, höchstens 20 Fr.',h:'Doppeltes NOT EXISTS: „Es gibt keine Zutat, die in dieser Pizza fehlt.“'+C('SELECT p.SName\nFROM Pizzen p JOIN Speisen s ON s.SName = p.SName\nWHERE s.Preis <= 20\n  AND NOT EXISTS (\n    SELECT * FROM Zutaten z\n    WHERE NOT EXISTS (\n      SELECT * FROM enthält e\n      WHERE e.SName = p.SName AND e.ZName = z.ZName));')+'Alternative mit Zählen:'+C('... GROUP BY p.SName\nHAVING COUNT(*) = (SELECT COUNT(*) FROM Zutaten)')}],
+ traps:['Aggregat im WHERE ist verboten, gehört ins HAVING.','COUNT(*) zählt Zeilen, COUNT(Spalte) zählt nur Nicht-NULL-Werte.','DISTINCT zusammen mit GROUP BY ist überflüssig.','SUM auf eine leere Menge gibt NULL, nicht 0.'],
+ src:'Beispielprüfung Aufgabe 2c–2e, Tipps für die Prüfung (SQL DML), Zusammenfassung Alias (GROUP BY, HAVING, Unterabfragen)',
+ vid:[['SQL GROUP BY HAVING',YT+'sql+group+by+having+deutsch'],['SQL Unterabfragen EXISTS',YT+'sql+subquery+exists+not+exists+deutsch'],['SQL Division für alle',YT+'sql+division+not+exists+doppelt']],
+ tasks:[
+  {q:'Anzahl Bestellungen pro Kunde (KNr und Anzahl).',h:'GROUP BY KNr.',s:C('SELECT KNr, COUNT(*) AS Anzahl\nFROM Bestellungen\nGROUP BY KNr;')},
+  {q:'Nur Kunden mit mehr als 3 Bestellungen, mit Name.',h:'Join + HAVING.',s:C('SELECT k.KNr, k.KName, COUNT(*) AS Anzahl\nFROM Kunden k JOIN Bestellungen b ON b.KNr = k.KNr\nGROUP BY k.KNr, k.KName\nHAVING COUNT(*) > 3;')},
+  {q:'Alle Speisen, die teurer sind als der Durchschnittspreis.',h:'Unterabfrage im WHERE.',s:C('SELECT SName, Preis\nFROM Speisen\nWHERE Preis > (SELECT AVG(Preis) FROM Speisen);')},
+  {q:'Beispielprüfung 2d (vereinfacht): Menge bestellter rein vegetarischer Pizzen pro Pizza und Jahr.',h:'Vegetarisch = es gibt keine nicht-vegetarische Zutat (NOT EXISTS). Jahr mit EXTRACT.',s:C('SELECT SUM(u.Menge) AS Menge, u.SName,\n       EXTRACT(YEAR FROM b.Datum) AS Jahr\nFROM umfasst u\nJOIN Bestellungen b ON b.BNr = u.BNr\nJOIN Pizzen p ON p.SName = u.SName\nWHERE NOT EXISTS (\n  SELECT * FROM enthält e JOIN Zutaten z ON z.ZName = e.ZName\n  WHERE e.SName = u.SName AND z.Vegetarisch = FALSE)\nGROUP BY u.SName, EXTRACT(YEAR FROM b.Datum);')},
+  {q:'Warum ist das falsch: SELECT KNr, KName, COUNT(*) FROM Kunden JOIN Bestellungen USING (KNr) GROUP BY KNr;',h:'GROUP BY-Regel.',s:'KName steht im SELECT, aber nicht im GROUP BY und ist nicht aggregiert. Richtig: <code>GROUP BY KNr, KName</code>.'}]},
+
+{t:'SQL: Tabellen anlegen und Daten ändern',short:'6 DDL & DML',tag:'Kapitel 6 · Prüfungsteil 2',plain:1,
+ idea:'Mit DDL baust du aus dem ER-Diagramm echte Tabellen. Die Regeln aus deinen Prüfungstipps sind streng: jedes Attribut NOT NULL, jeder PK als PRIMARY KEY, jeder weitere Schlüsselkandidat als UNIQUE, jeder Pfeil genau ein FOREIGN KEY. Mit DML fügst du Daten ein, änderst und löschst sie.',
+ formulas:[['CREATE TABLE',C('CREATE TABLE Name (\n  Attr typ NOT NULL,\n  ...,\n  PRIMARY KEY (...),\n  UNIQUE (...),\n  FOREIGN KEY (...) REFERENCES Tabelle (...)\n);')],['Datentypen','INTEGER · SERIAL · VARCHAR(n) · CHAR(n) · DECIMAL(p,s) · DATE · TIME · BOOLEAN'],
+ ['Weitere Constraints','CHECK (Note &gt;= 1 AND Note &lt;= 6) · DEFAULT 0 · ON DELETE CASCADE'],['DML',C("INSERT INTO T (a, b) VALUES (1, 'x');\nUPDATE T SET b = 'y' WHERE a = 1;\nDELETE FROM T WHERE a = 1;")],['ALTER / DROP',C('ALTER TABLE T ADD Datum DATE NOT NULL;\nDROP TABLE T;')]],
+ stepsTitle:'Rezept: Tabelle aus dem ER-Diagramm',
+ steps:[['Attribute','Alle Attribute mit Typ und NOT NULL.'],['PRIMARY KEY','nur wenn ein Pfeil auf die Tabelle zeigt.'],['UNIQUE','für jeden weiteren Schlüsselkandidaten (und für den einzigen, wenn kein PK).'],['FOREIGN KEY','einer pro ausgehendem Pfeil, gleicher Typ wie der referenzierte PK.']],
+ exs:[{t:'Beispielprüfung 2a: Bestellungen und umfasst',h:C('CREATE TABLE Bestellungen (\n  BNr   INTEGER NOT NULL,\n  KNr   INTEGER NOT NULL,\n  PId   INTEGER NOT NULL,\n  Datum DATE    NOT NULL,\n  PRIMARY KEY (BNr),\n  FOREIGN KEY (KNr) REFERENCES Kunden (KNr),\n  FOREIGN KEY (PId) REFERENCES Pizzerien (PId)\n);\n\nCREATE TABLE umfasst (\n  BNr   INTEGER     NOT NULL,\n  SName VARCHAR(50) NOT NULL,\n  Menge INTEGER     NOT NULL CHECK (Menge > 0),\n  UNIQUE (BNr, SName),\n  FOREIGN KEY (BNr)   REFERENCES Bestellungen (BNr),\n  FOREIGN KEY (SName) REFERENCES Speisen (SName)\n);')+'umfasst ist m:m, darum Schlüsselkandidat {BNr, SName}. Kein Pfeil zeigt auf umfasst, also UNIQUE statt PRIMARY KEY. (In deiner Original-Prüfung ist Bestellungen ID-abhängig von Kunden, dann wäre der Schlüssel {KNr, BNr}.)'},
+  {t:'Beispielprüfung 2b: zwei Positionen einfügen',h:C("INSERT INTO umfasst (BNr, SName, Menge) VALUES\n  (10, 'Margherita', 2),\n  (10, 'Funghi', 1);")}],
+ traps:['UPDATE oder DELETE ohne WHERE trifft alle Zeilen.','Reihenfolge beim Anlegen: zuerst die referenzierten Tabellen (Kunden), dann die mit Fremdschlüssel.','Für PK und UNIQUE keinen Index anlegen, das macht das DBMS selbst.'],
+ src:'Tipps für die Prüfung (SQL DDL), Beispielprüfung 2a–2b, Zusammenfassung Alias (DDL, DML, Constraints)',
+ vid:[['SQL CREATE TABLE Primary Foreign Key',YT+'sql+create+table+primary+key+foreign+key+deutsch'],['SQL INSERT UPDATE DELETE',YT+'sql+insert+update+delete+deutsch']],
+ tasks:[
+  {q:'Schreibe CREATE TABLE für Kunden(KNr, KName, KVorname, Email). KNr ist PK, Email ist ebenfalls eindeutig.',h:'PK + UNIQUE.',s:C('CREATE TABLE Kunden (\n  KNr      INTEGER      NOT NULL,\n  KName    VARCHAR(50)  NOT NULL,\n  KVorname VARCHAR(50)  NOT NULL,\n  Email    VARCHAR(100) NOT NULL,\n  PRIMARY KEY (KNr),\n  UNIQUE (Email)\n);')},
+  {q:'Erhöhe alle Preise von Pizzen um 10 %.',h:'UPDATE mit Rechnung und IN.',s:C('UPDATE Speisen\nSET Preis = Preis * 1.1\nWHERE SName IN (SELECT SName FROM Pizzen);')},
+  {q:'Lösche alle Bestellpositionen der Bestellung 12.',h:'DELETE mit WHERE.',s:C('DELETE FROM umfasst WHERE BNr = 12;')},
+  {q:'Füge eine Spalte Telefon (Text, darf leer sein) zur Tabelle Kunden hinzu.',h:'ALTER TABLE … ADD.',s:C('ALTER TABLE Kunden ADD Telefon VARCHAR(20);')}]},
+
+{t:'ER-Design: Entitäten, Beziehungen, Schlüssel',short:'7 ER-Design I',tag:'Kapitel 7 · SW4–6 · Prüfungsteil 3',
+ idea:'Im ER-Diagramm deines Kurses ist jeder Kasten eine spätere Tabelle. Beziehungstypen (abgerundet) haben Pfeile zu den Entitätstypen, die sie verbinden. An die Pfeilspitze schreibt man die Kardinalität: m oder 1. Daraus folgen die Schlüssel ganz mechanisch.',
+ plot:'erRules',
+ formulas:[['Pfeil','zeigt von der Tabelle mit dem Fremdschlüssel zur referenzierten Tabelle. Jeder Pfeil = ein FOREIGN KEY.'],['m bei A, m bei B','„Ein A hat 0..m B, ein B hat 0..m A“ → Schlüssel {A#, B#}'],
+ ['m bei A, 1 bei B','„Ein A hat 0..1 B“ → Schlüssel {A#}'],['1 bei A, 1 bei B','zwei Schlüssel: {A#} und {B#}'],['Dreistellig','je 1-Pfeil ein Schlüssel aus allen anderen FKs; kein 1-Pfeil → alle FKs zusammen'],['Primärschlüssel','nur dort, wo ein Pfeil hinzeigt, unterstreichen']],
+ stepsTitle:'Rezept: Text in ER-Diagramm übersetzen',
+ steps:[['Substantive','→ Entitätstypen mit Attributen und Identifikationsnummer.'],['Verben','„arbeitet in“, „verkauft“ → Beziehungstypen.'],['Kardinalität pro Pfeil','Satz bilden: „Ein Mitarbeiter arbeitet in 1 Abteilung“ → 1 an den Pfeil zur Abteilung.'],['Schlüssel','nach der Regel oben, Schlüsselkandidaten anschreiben.'],['PKs unterstreichen','überall, wo ein Pfeil eingeht.']],
+ exs:[{t:'Die Grafik oben gelesen',h:'<b>besucht</b>: Ein Student besucht m Vorlesungen, eine Vorlesung hat m Studenten → Schlüsselkandidat <b>{S#, V#}</b>.<br><b>arbeitetIn</b>: Pfeil zur Abteilung hat 1, also arbeitet jeder Mitarbeiter in höchstens 1 Abteilung → Schlüssel <b>{P#}</b>. Man könnte arbeitetIn auch weglassen und Abt# direkt in Mitarbeiter schreiben.'}],
+ traps:['Beziehungstypen haben keinen Primärschlüssel, ausser ein Pfeil zeigt auf sie (dann zusammengesetzter Typ).','Die Kardinalität steht an der Pfeil<b>spitze</b>, nicht am Anfang.','„Halten Sie sich genau an den Text“: nichts dazuerfinden, was nicht dasteht.'],
+ src:'SW4 04-er-design-01.pdf, SW5 05-er-design-02.pdf (Handyzubehör-Shop), Tipps für die Prüfung (Abschnitt 4 ERM mit Tabelle), Bewertetes Praktikum 1 ER-Design mit Lösung',
+ vid:[['ER-Modell einfach erklärt',YT+'er+modell+entity+relationship+einfach+erklärt'],['Kardinalitäten 1:n n:m',YT+'kardinalitäten+1+n+m+n+er+modell']],
+ tasks:[
+  {q:'Ein Autor schreibt beliebig viele Bücher, ein Buch hat beliebig viele Autoren. Welcher Schlüssel hat der Beziehungstyp „schreibt“?',h:'m und m.',s:'{AutorNr, ISBN} (zusammengesetzt).'},
+  {q:'Ein Auto hat genau einen Halter, ein Halter hat beliebig viele Autos. Beziehungstyp „hält“ zwischen Auto und Halter: Wo steht die 1, was ist der Schlüssel?',h:'Satz: „Ein Auto hat 0..1 Halter.“',s:'1 an den Pfeil zum <b>Halter</b>, m an den Pfeil zum Auto. Schlüssel {AutoNr}.'},
+  {q:'Ein Land hat genau eine Hauptstadt, eine Stadt ist Hauptstadt höchstens eines Landes. Schlüssel von „istHauptstadt“?',h:'1:1.',s:'Zwei Schlüsselkandidaten: {LandId} und {StadtId}.'},
+  {q:'Dreistelliger Beziehungstyp „Prüfung“ zwischen Student, Fach und Dozent: Ein Student hat pro Fach genau 1 Dozent als Prüfer (Pfeil zu Dozent = 1, andere m). Schlüssel?',h:'Pro 1-Pfeil ein Schlüssel aus den anderen FKs.',s:'{S#, Fach#}.'}]},
+
+{t:'ER-Design: ISA, ID und zusammengesetzte Typen',short:'8 ER-Design II',tag:'Kapitel 8 · SW5–6 · Prüfungsteil 3',
+ idea:'Drei besondere Bausteine kommen in jeder Prüfung vor. ISA heisst „ist ein“: ein Kunde ist eine Person. ID heisst „existiert nur mit“: eine Telefonnummer gehört zu genau einem Mitarbeiter. Zusammengesetzt heisst: auf einen Beziehungstyp zeigt selbst ein Pfeil.',
+ plot:'erIsa',
+ formulas:[['ISA','Untertyp erbt alle Attribute, Schlüssel {FK} = Schlüssel des Obertyps.<br>„Ein A kann 1 B sein, ein B ist genau 1 A.“'],['ID','Untertyp existiert nur mit Obertyp, Schlüssel {FK, Zusatzattribut}, z. B. {P#, Nr}.<br>„Ein A hat 0..m B, ein B gehört zu genau 1 A.“'],
+ ['Mehrwertiges Attribut','„beliebig viele Telefonnummern“ → eigener ID-abhängiger Entitätstyp'],['Zusammengesetzter Typ','Beziehungstyp, auf den ein Pfeil zeigt → bekommt einen PK'],['Rekursiv','z. B. Vorgesetzter: Beziehung von Mitarbeiter zu Mitarbeiter mit zwei Rollen (Chef#, Untergeb#)']],
+ stepsTitle:'Rezept: Fast-Food-Aufgabe der Beispielprüfung',
+ steps:[['Hierarchie','Mitarbeiter mit ISA-Untertypen Eigentümer, Küchenkraft, Servicekraft und ihren Zusatzattributen.'],['Einfache Beziehungen','Mitarbeiter → Restaurant (1). Eigentümer besitzt höchstens 1 Restaurant und umgekehrt (1:1).'],['Mehrwertig','Telefonnummern der Servicekraft → ID-Typ.'],['Vorgesetzter','Servicekraft → Eigentümer mit 1.'],['Angebot','Restaurant–Gericht m:m.'],['Verkauf','dreistellig Servicekraft–Gericht–Kunde, alle m, Attribute Datum, Betrag, Zahlungsart.']],
+ exs:[{t:'Lösungsskizze Fast-Food-Kette',h:'Vereinfachte Skizze (Angebot Restaurant–Gericht m:m der Übersicht halber weggelassen). Die 1:1-Beziehung „besitzt“ ist hier als Fremdschlüssel RId mit 1 in Eigentümer gezeichnet, Schlüssel dort {MId} und {RId}.',plot:'erFast'}],
+ traps:['Bei ISA: keine eigene neue Nummer im Untertyp, der Schlüssel wird vererbt.','Bei ID: der Schlüssel ist zusammengesetzt aus FK + eigenem Attribut, nicht nur das eigene Attribut.','Nur Primärschlüssel unterstreichen, wo wirklich ein Pfeil hinzeigt (Küchenkraft oben hat keinen).','Zeit optimieren: im ER-Teil schnell Punkte holen, nicht stundenlang perfektionieren (Tipps der Dozierenden).'],
+ src:'SW4 04-er-design-01.pdf (ISA, ID, zusammengesetzt), SW6 06-er-design-03.pdf, Beispielprüfung Aufgabe 3, Praktikum 1 Lösung',
+ vid:[['ER Generalisierung ISA',YT+'er+modell+generalisierung+spezialisierung+is-a'],['Schwache Entität ID-abhängig',YT+'schwache+entität+er+modell+erklärt']],
+ tasks:[
+  {q:'Ein Bankkonto ist entweder ein Sparkonto (mit Zinssatz) oder ein Privatkonto (mit Kreditlimite). Welche Konstruktion, welche Schlüssel?',h:'„ist entweder ein …“',s:'Konto(<u>KontoNr</u>, Saldo). Sparkonto ISA Konto mit {KontoNr}, Zinssatz. Privatkonto ISA Konto mit {KontoNr}, Kreditlimite.'},
+  {q:'Ein Gebäude hat Räume mit Raumnummern, die nur innerhalb des Gebäudes eindeutig sind. Konstruktion und Schlüssel von Raum?',h:'Existiert nur mit Gebäude.',s:'Raum <b>ID-abhängig</b> von Gebäude, Schlüssel {GebNr, RaumNr}.'},
+  {q:'Eine Person kann beliebig viele E-Mail-Adressen haben. Wie modellierst du das?',h:'Mehrwertiges Attribut.',s:'Eigener Entitätstyp EMail(P#, Adresse), ID-abhängig von Person, Schlüssel {P#, Adresse}.'},
+  {q:'Zu einem Verkauf (Beziehung Kunde–Produkt) sollen später Reklamationen erfasst werden, die sich auf genau einen Verkauf beziehen. Was passiert mit dem Beziehungstyp Verkauf?',h:'Pfeil auf eine Beziehung.',s:'Verkauf wird <b>zusammengesetzter Entitätstyp</b> und braucht einen Primärschlüssel, z. B. {KNr, PNr, Datum} oder eine Verkaufsnummer. Reklamation zeigt mit Pfeil (1) darauf.'}]},
+
+{t:'Normalisierung',short:'9 Normalformen',tag:'Kapitel 9 · SW6',plain:1,
+ idea:'Ein schlechtes Tabellendesign speichert dieselbe Information mehrfach. Das führt zu Fehlern beim Einfügen, Ändern und Löschen (Anomalien). Normalformen sind Regeln, die das verhindern. Ein sauberes ER-Diagramm ergibt meist automatisch Tabellen in 3NF.',
+ formulas:[['Anomalien','<b>Einfüge-</b>: Kurs kann nicht ohne Student gespeichert werden<br><b>Änderungs-</b>: Adresse in vielen Zeilen ändern<br><b>Lösch-</b>: letzter Student weg → Kursinfo weg'],['Funktionale Abhängigkeit','A → B: Kennt man A, kennt man B eindeutig.'],
+ ['1NF','alle Werte atomar (keine Listen in einer Zelle)'],['2NF','1NF und kein Nichtschlüsselattribut hängt nur von einem <b>Teil</b> eines zusammengesetzten Schlüssels ab'],['3NF','2NF und keine <b>transitive</b> Abhängigkeit (Nichtschlüssel → Nichtschlüssel)'],['BCNF','jeder Determinant (linke Seite einer Abhängigkeit) ist ein Schlüsselkandidat']],
+ stepsTitle:'Rezept: Tabelle normalisieren',
+ steps:[['Schlüssel bestimmen','Was macht eine Zeile eindeutig?'],['Abhängigkeiten notieren','Welche Spalte bestimmt welche?'],['Teilabhängigkeit?','→ in eigene Tabelle (2NF).'],['Nichtschlüssel → Nichtschlüssel?','→ in eigene Tabelle (3NF).']],
+ exs:[{t:'Von einer Tabelle zu drei',h:'Bestellung(BNr, KNr, KName, SName, Menge, Preis) mit Schlüssel {BNr, SName}.<br>• BNr → KNr, und KNr → KName (transitiv)<br>• SName → Preis (nur Teil des Schlüssels → verletzt 2NF)<br><br>Zerlegung: <b>Bestellungen</b>(BNr, KNr) · <b>Kunden</b>(KNr, KName) · <b>Speisen</b>(SName, Preis) · <b>umfasst</b>(BNr, SName, Menge). Genau das Pizzeria-Schema.'}],
+ traps:['„Telefon: 079…, 078…“ in einer Zelle verletzt schon 1NF.','2NF-Probleme gibt es nur bei zusammengesetzten Schlüsseln.','3NF: Nichtschlüssel hängt von Nichtschlüssel ab (z. B. PLZ → Ort).'],
+ src:'SW6 06-er-design-03.pdf (Exkurs Normalisierung, Normalformen)',
+ vid:[['Normalisierung 1NF 2NF 3NF',YT+'normalisierung+1nf+2nf+3nf+einfach+erklärt'],['Anomalien Datenbank',YT+'anomalien+datenbank+einfügeanomalie']],
+ tasks:[
+  {q:'Student(MatrNr, Name, PLZ, Ort). Welche Normalform ist verletzt?',h:'PLZ → Ort.',s:'<b>3NF</b>: Ort hängt transitiv über PLZ ab. Zerlegen in Student(MatrNr, Name, PLZ) und Ort(PLZ, Ort).'},
+  {q:'Prüfung(MatrNr, FachNr, Note, Fachname) mit Schlüssel {MatrNr, FachNr}. Welche Normalform ist verletzt?',h:'Fachname hängt wovon ab?',s:'<b>2NF</b>: Fachname hängt nur von FachNr (Teil des Schlüssels). Zerlegen in Prüfung(MatrNr, FachNr, Note) und Fach(FachNr, Fachname).'},
+  {q:'Nenne die drei Anomalien mit je einem Beispiel aus Prüfung(MatrNr, FachNr, Note, Fachname).',h:'Einfügen, Ändern, Löschen.',s:'Einfügen: neues Fach ohne Prüfung nicht speicherbar. Ändern: Fachname in jeder Zeile ändern. Löschen: letzte Prüfung gelöscht → Fachname weg.'}]},
+
+{t:'Transaktionen, Indexe, Integrität und Trigger',short:'10 Weitere Themen',tag:'Kapitel 10 · SW10–11 · Prüfungsteile 4–5',plain:1,
+ idea:'Die letzten Prüfungsteile fragen nach Konzepten. Transaktionen sorgen dafür, dass zusammengehörige Änderungen ganz oder gar nicht passieren und sich gleichzeitige Benutzer nicht stören. Indexe machen Abfragen schneller, kosten aber Speicher und verlangsamen Schreibzugriffe. In der SEP 2025/26 gab es dafür 12 Punkte (vermischt und Transaktionen) und 8 Punkte (Indexe).',
+ formulas:[['ACID','<b>A</b>tomarität: alles oder nichts (Commit oder Rollback) · <b>C</b>onsistency: DB bleibt konsistent · <b>I</b>solation: parallele Transaktionen stören sich nicht · <b>D</b>auerhaftigkeit: nach Commit bleibt es, auch nach Absturz (Recovery)'],
+  ['SQL',C('BEGIN TRANSACTION;\nUPDATE konto SET saldo = saldo - 100 WHERE id = \'B\';\nUPDATE konto SET saldo = saldo + 100 WHERE id = \'A\';\nCOMMIT;   -- oder ROLLBACK;\nSET TRANSACTION ISOLATION LEVEL SERIALIZABLE;')],
+  ['4 Probleme','<b>Lost Update</b>: zwei lesen, beide schreiben, ein Update geht verloren · <b>Dirty Read</b>: liest nicht bestätigte Änderung (später Rollback) · <b>Non-Repeatable Read</b>: gleiche Zeile zweimal gelesen, anderer Wert · <b>Phantom Read</b>: zweites Mal neue/fehlende Zeilen (z. B. COUNT)'],
+  ['Isolationsebenen','READ UNCOMMITTED: alles möglich · READ COMMITTED: verhindert Dirty Read und Lost Update · REPEATABLE READ: zusätzlich Non-Repeatable Read · SERIALIZABLE: verhindert alles. In PostgreSQL: READ UNCOMMITTED = READ COMMITTED.'],
+  ['Datenorganisation','Heap (unsortiert, schnelles Einfügen, Tablescan) · Hash (schnell bei Gleichheit, nicht für Bereiche/Sortierung) · ISAM (sortiert + Indexdatei) · B*-Baum (balanciert, ideal für überwiegend Lesen) · Sekundärindex (zusätzliches Merkmal)'],
+  ['Index in SQL',C('CREATE INDEX idx_rental_customer_date\n  ON rental (customer_id, rental_date);\nEXPLAIN ANALYZE SELECT ...;   -- Ausführungsplan')],
+  ['Wann lohnt sich ein Index?','oft abgefragte Attribute (WHERE) · Fremdschlüssel und Join-Attribute · bei Mehr-Attribut-Bedingungen zusammengesetzter Index · <b>nicht</b> bei niedriger Kardinalität (Geschlecht, Ja/Nein). PostgreSQL legt Indexe für Primärschlüssel und UNIQUE automatisch an.'],
+  ['Integrität','Bereich (Datentyp, NOT NULL, CHECK) · Entität (PK eindeutig) · Referentiell (FK). Regeln über mehrere Zeilen: CHECK mit Funktion oder Trigger.']],
+ stepsTitle:'Rezept: Transaktionsablauf deuten',
+ steps:[['Beide lesen, beide schreiben?','→ Lost Update. Endwert = was der zuletzt Schreibende berechnet hat.'],['Liest T1 vor dem COMMIT von T2?','→ Dirty Read.'],['T1 liest dieselbe Zeile zweimal, anders?','→ Non-Repeatable Read.'],['Zweites Mal mehr oder weniger Zeilen?','→ Phantom Read.']],
+ exs:[{t:'SEP 2025/26, Aufgabe 4d/4e',h:'<table class="tbl" style="max-width:520px"><tr><th></th><th>T1</th><th>T2</th></tr><tr><td>1</td><td>SELECT Wert INTO W</td><td></td></tr><tr><td>2</td><td></td><td>SELECT Wert INTO W</td></tr><tr><td>3</td><td>UPDATE … SET Wert = W + 200</td><td></td></tr><tr><td>4</td><td></td><td>UPDATE … SET Wert = W + 50</td></tr></table>Startwert 100. Beide lesen 100. T1 schreibt 300, T2 überschreibt mit 100 + 50. <b>Lost Update</b>, Endwert <b>150</b>.'},
+  {t:'SEP 2025/26, Aufgabe 5: Index auf buchung',h:'Ein Index ist eine <b>zusätzliche, redundante Datenstruktur</b>: braucht Speicher (5b falsch) und muss bei INSERT/UPDATE/DELETE nachgeführt werden (5a falsch). Der Index selbst ist in der PDF nur als Bild drin. Falls er zusammengesetzt ist, z. B. (konto_id, buchungszeit), gilt: Er hilft bei Abfragen, die nach dem <b>ersten</b> Attribut filtern (konto_id). Eine Abfrage nur auf buchungszeit profitiert davon kaum, weil das zweite Attribut allein nicht sortiert vorliegt.'},
+  {t:'SEP 2025/26, Aufgabe 4b: gleiche Abfrage, andere Reihenfolge',h:'Eine Relation ist eine <b>Menge</b>, ohne ORDER BY ist die Reihenfolge nicht festgelegt (z. B. je nach Ausführungsplan oder Cache). Für gleiche Reihenfolge: <b>ORDER BY</b> auf eindeutige Spalten, z. B. ORDER BY pnr.'}],
+ traps:['Lost Update ist praktisch nie tolerierbar, die anderen Probleme manchmal schon.','Mehr Indexe sind nicht immer besser: Speicher, langsamere Schreibzugriffe, Optimizer kann sich irren.','PostgreSQL speichert als Heap und hat keinen echten Clustered Index. CLUSTER sortiert nur einmalig.','Ein Index nützt bei LIKE \'%xy\' nichts.'],
+ src:'SW10 10a-indexe-gerj.pdf, Lektion-10, lab-09 + S_Praktikum_09.sql; SW11 10b-transactions-fues.pdf, Lektion-11, lab-10 + S_Praktikum_10.sql; Prüfungsvorbereitung XV.DB SEP_questions_2025_26.pdf, Beispielpruefung-DB.pdf Aufgabe 4',
+ tasks:[
+  {q:'SEP 2025/26 4a: Ordne zu (strukturiert, semi-strukturiert, unstrukturiert): Roman, HTML-Seite, Tabelle mit Börsenkursen.',h:'Tabelle, Tags, Fliesstext.',s:'Roman: <b>unstrukturiert</b>. HTML-Seite: <b>semi-strukturiert</b>. Börsenkurs-Tabelle: <b>strukturiert</b>.'},
+  {q:'SEP 2025/26 4c: Überweisung CHF 100 von B nach A. Stromausfall nach der Abbuchung bei B, vor der Gutschrift bei A. Was muss passieren?',h:'Alles oder nichts.',s:'Wegen <b>Atomarität</b> muss die ganze Transaktion zurückgesetzt werden (Rollback beim Recovery). Die Abbuchung bei B wird rückgängig gemacht, es darf kein halber Zustand bleiben.'},
+  {q:'T2 ändert einen Wert, T1 liest ihn, danach macht T2 ROLLBACK. Welches Problem, welche Isolationsebene hilft?',h:'Gelesen vor dem COMMIT.',s:'<b>Dirty Read</b>. Hilft: <b>READ COMMITTED</b>.'},
+  {q:'T1 zählt die Bestellungen (COUNT), T2 fügt eine neue ein und committet, T1 zählt nochmals. Problem?',h:'Neue Zeile.',s:'<b>Phantom Read</b>. Hilft: SERIALIZABLE.'},
+  {q:'Wahr oder falsch: Ein Index beschleunigt Abfragen und hat keinen Einfluss auf INSERT.',h:'Index muss nachgeführt werden.',s:'<b>Falsch.</b> Jeder INSERT, UPDATE und DELETE muss auch den Index anpassen und wird dadurch langsamer.'},
+  {q:'Lohnt sich ein Index auf Kunden.Geschlecht (2 Werte, 1 Mio. Zeilen)?',h:'Kardinalität.',s:'<b>Nein</b>: niedrige Kardinalität, jede Suche trifft rund die Hälfte der Zeilen.'},
+  {q:'Schreibe einen Index für Abfragen, die oft nach customer_id und rental_date filtern.',h:'CREATE INDEX mit zwei Spalten.',s:C('CREATE INDEX idx_rental_customer_date\n  ON rental (customer_id, rental_date);')},
+  {q:'Mit welcher Constraint stellst du sicher, dass eine Note zwischen 1 und 6 liegt?',h:'Pro Zeile.',s:C('Note DECIMAL(2,1) NOT NULL CHECK (Note >= 1 AND Note <= 6)')}]},
+
+{t:'Prüfungstraining',short:'11 Prüfung',tag:'Kapitel 11 · gemischt',
+ idea:'Die alte Beispielprüfung hat 80 Punkte in 90 Minuten: 20 Rel. Algebra, 30 SQL, 20 ER-Design, 10 Weitere Themen. Das ist gut eine Minute pro Punkt. Beginne mit dem, was dir am leichtesten fällt. Diese Aufgaben laufen alle auf dem Pizzeria-Schema.',
+ plot:'erPizza',
+ formulas:[['Zeitplan','Rel. Algebra 20 Min · SQL 30 Min · ER 25 Min · Theorie 10 Min · Kontrolle 5 Min'],['Pflicht','leserlich schreiben, nie rot, nie zwei Lösungen hinschreiben']],
+ stepsTitle:'Rezept für die ganze Prüfung',
+ steps:[['Alles lesen','und mit der leichtesten Aufgabe anfangen.'],['Rel. Algebra sauber','eine Operation pro Schritt, Klammern zählen.'],['SQL','GROUP BY-Regel, NOT EXISTS für „alle/keine“, ORDER BY nicht vergessen.'],['ER','Zeit begrenzen, Schlüssel und Kardinalitäten anschreiben.']],
+ exs:[{t:'Schema',h:SCHEMA}],
+ traps:['Bei Multiple Choice in Aufgabe 4: falsche Kreuze geben Abzug, Minimum 0.','Effizienz zählt: keine unnötigen Joins.','Bei „Menge“ und „Preis“: Betrag = SUM(Menge * Preis), nicht SUM(Preis).'],
+ src:'Beispielprüfung DB (HS 2019/20), Tipps für die Prüfung',
+ vid:[['SQL Übungen mit Lösung',YT+'sql+übungen+mit+lösungen+deutsch']],
+ tasks:[
+  {q:'Rel. Algebra: Namen (PName) der Pizzerien in Winterthur, bei denen schon bestellt wurde.',h:'Pizzerien ⋈ Bestellungen, σ auf Stadt.',s:'π_(PName)(σ_(Stadt = \'Winterthur\')(Pizzerien) ⋈ π_(PId)(Bestellungen))'},
+  {q:'SQL: Umsatz pro Pizzeria (PName, Umsatz), absteigend sortiert.',h:'Bestellungen → umfasst → Speisen, GROUP BY Pizzeria.',s:C('SELECT p.PName, SUM(u.Menge * s.Preis) AS Umsatz\nFROM Pizzerien p\nJOIN Bestellungen b ON b.PId = p.PId\nJOIN umfasst u     ON u.BNr = b.BNr\nJOIN Speisen s     ON s.SName = u.SName\nGROUP BY p.PId, p.PName\nORDER BY Umsatz DESC;')},
+  {q:'SQL: Kunden (KName), die noch nie eine Pizza mit Zutat „Salami“ bestellt haben.',h:'NOT EXISTS mit Unterabfrage über Bestellungen, umfasst, enthält.',s:C("SELECT k.KName\nFROM Kunden k\nWHERE NOT EXISTS (\n  SELECT * FROM Bestellungen b\n  JOIN umfasst u ON u.BNr = b.BNr\n  JOIN enthält e ON e.SName = u.SName\n  WHERE b.KNr = k.KNr AND e.ZName = 'Salami');")},
+  {q:'Rel. Algebra: Zutaten (ZName), die in keiner Pizza vorkommen.',h:'Alle minus verwendete.',s:'π_(ZName)(Zutaten) ∖ π_(ZName)(enthält)'},
+  {q:'ER: Ein Fitnessstudio hat Mitglieder (MNr, Name) und Kurse (KursNr, Titel). Mitglieder buchen beliebig viele Kurse an einem Datum, ein Kurs hat viele Mitglieder. Jeder Kurs wird von genau einem Trainer (TNr, Name) geleitet. Skizziere Tabellen und Schlüssel.',h:'Buchung m:m mit Attribut Datum, leitet als 1.',s:'Mitglied(<u>MNr</u>, Name) · Kurs(<u>KursNr</u>, Titel, TNr → Trainer mit 1) · Trainer(<u>TNr</u>, Name) · bucht(MNr, KursNr, Datum) mit Pfeilen m zu Mitglied und m zu Kurs, Schlüssel {MNr, KursNr} (oder {MNr, KursNr, Datum}, wenn man denselben Kurs mehrmals buchen kann).'},
+  {q:'Theorie: Zwei Kassen buchen gleichzeitig vom gleichen Lagerbestand 10 ab: beide lesen 10, beide schreiben 9. Welches Problem?',h:'Ein Update geht verloren.',s:'<b>Lost Update</b>: richtig wäre 8. Praktisch nie tolerierbar, durch Sperren bzw. strengere Isolation vermeiden.'}]}
+];
+
+function taskDone(c,i){return sget('t.'+c+'.'+i,false)}
+function chProgress(c){var n=CH[c].tasks.length,d=0,i;for(i=0;i<n;i++)if(taskDone(c,i))d++;return[d,n]}
+function chipsHTML(){
+ var d=0,n=0,c,p;for(c=0;c<CH.length;c++){p=chProgress(c);d+=p[0];n+=p[1]}
+ var t=new Date(),dd=Math.ceil((EXAM.date-new Date(t.getFullYear(),t.getMonth(),t.getDate()))/864e5);
+ document.getElementById('gbar').style.width=(n?d/n*100:0)+'%';
+ return '<span class="chip"><b>'+d+'</b> von '+n+' Aufgaben</span><span class="chip">'+(dd>0?'Noch <b>'+dd+'</b> Tage bis zur Prüfung':dd===0?'<b>Heute</b> Prüfung':'Prüfung vorbei')+'</span>'+EXAM.chips.map(function(c){return '<span class="chip">'+c+'</span>'}).join('');
+}
+var cur=Math.min(sget('ch',0),CH.length-1);
+function kapHash(){var h=/^#kap(\d+)$/.exec(location.hash);if(h){cur=Math.min(+h[1],CH.length-1);sset('ch',cur);return true}return false}
+kapHash();
+window.addEventListener('hashchange',function(){if(kapHash()){render();window.scrollTo(0,0)}});
+function chHTML(c){
+ var k=CH[c],s='<div class="card"><div class="kap-title"><span class="no">'+k.tag+'</span><h2>'+k.t+'</h2></div>';
+ s+='<div class="idea"><span class="hand">Worum es geht</span><p>'+k.idea+'</p></div>';
+ if(k.plot)s+='<div class="plot">'+PL[k.plot]()+'</div>';
+ if(k.formulas){s+='<div class="fgrid">'+k.formulas.map(function(f){return '<div class="fbox"><span class="hand">'+f[0]+'</span><div'+(k.plain?'':' class="math"')+'>'+f[1]+'</div></div>'}).join('')+'</div>'}
+ if(k.steps){s+='<h3>'+k.stepsTitle+'</h3>'+k.steps.map(function(t,i){return '<div class="step"><i>'+(i+1)+'</i><div><b>'+t[0]+'</b><span>'+t[1]+'</span></div></div>'}).join('')}
+ (k.exs||[]).forEach(function(e){s+='<div class="ex"><h3>'+e.t+'</h3><div>'+e.h+'</div>'+(e.plot?'<div class="plot">'+PL[e.plot]()+'</div>':'')+'</div>'});
+ s+='<div class="trap"><span class="hand">Typische Fallen</span><ul style="margin:4px 0 0;padding-left:1.2rem">'+k.traps.map(function(t){return '<li>'+t+'</li>'}).join('')+'</ul></div>';
+ if(k.src)s+='<p class="small muted">Grundlage aus deinen Unterlagen: '+k.src+'</p>';
+ var out=m(s);
+ if(k.vid&&k.vid.length)out+='<div><h3>Videos</h3><p class="small muted">'+(VIDNOTE||'')+'</p><div class="vid">'+k.vid.map(function(v){return '<a href="'+v[1]+'" target="_blank" rel="noopener">▶ '+v[0]+'</a>'}).join('')+'</div></div>';
+ s='<h3>Aufgaben</h3>';
+ k.tasks.forEach(function(t,i){var d=taskDone(c,i);
+  s+='<div class="task'+(d?' done':'')+'" id="task-'+c+'-'+i+'"><div class="q"><b>'+(i+1)+'</b><div>'+t.q+'</div></div>'+
+  '<details><summary>Tipp</summary><div class="body">'+t.h+'</div></details>'+
+  '<details><summary>Lösung</summary><div class="body">'+t.s+'</div></details>'+
+  '<label class="chk"><input type="checkbox" data-task="'+c+'.'+i+'"'+(d?' checked':'')+'> Aufgabe geschafft</label></div>'});
+ s+='<div class="nav"><button class="btn" data-go="'+(c-1)+'"'+(c===0?' disabled':'')+'>← Zurück</button><button class="btn pri" data-go="'+(c+1)+'"'+(c===CH.length-1?' disabled':'')+'>Weiter →</button></div></div>';
+ return out+m(s);
+}
+function render(){
+ document.getElementById('chips').innerHTML=chipsHTML();
+ var s='<div class="chsel">'+CH.map(function(k,i){var p=chProgress(i);return '<button data-go="'+i+'" title="'+k.t.replace(/"/g,'')+'" aria-current="'+(i===cur)+'"><span class="dot '+(p[0]===p[1]?'all':p[0]?'part':'')+'"></span>'+(k.short||i)+'</button>'}).join('')+'</div>';
+ document.getElementById('view').innerHTML=s+chHTML(cur);
+}
+document.addEventListener('click',function(e){
+ var b=e.target.closest('[data-go]');if(b&&!b.disabled){cur=+b.dataset.go;sset('ch',cur);render();window.scrollTo(0,0)}
+});
+document.addEventListener('change',function(e){
+ var t=e.target;
+ if(t.dataset.task){var p=t.dataset.task.split('.');sset('t.'+p[0]+'.'+p[1],t.checked);
+  document.getElementById('task-'+p[0]+'-'+p[1]).classList.toggle('done',t.checked);document.getElementById('chips').innerHTML=chipsHTML();
+  var dots=document.querySelectorAll('.chsel .dot');CH.forEach(function(k,i){var q=chProgress(i);dots[i].className='dot '+(q[0]===q[1]?'all':q[0]?'part':'')})}
+});
+render();
+</script>

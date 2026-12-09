@@ -1,0 +1,476 @@
+<title>Lineare Algebra Lernheft</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&display=swap">
+<script src="../dr-sync.js" data-pfx="la1." data-heft="la"></script>
+<style>
+/* Nüchternes Studienunterlagen-Layout: weisses Papier, eine dunkelblaue Akzentfarbe, klare Hierarchie, nur helles Design */
+:root{
+--paper:#f5f6f8;--ink:#1d2433;--muted:#5d6676;--line:#dfe3ea;--card:#ffffff;--panel:#f7f8fa;
+--blue:#1f3f73;--blue-soft:#eef2f8;--red:#a63a32;--red-soft:#fbf3f2;--green:#2f6b4a;--green-soft:#f1f7f3;--amber:#8a6420;--amber-soft:#faf6ee;
+--s-an:#1f3f73;--s-la:#4f4a86;--s-db:#2c6670;--s-pr:#8a5a2b;--s-ex:#3f6b45;--s-ds:#7a3d5c;
+--fd:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif;--fb:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif;--fh:'IBM Plex Sans',system-ui,sans-serif;--fm:'STIX Two Text','Times New Roman',serif;--fc:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;
+color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 var(--fb);
+padding-block:28px 72px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+h1,h2,h3,h4{font-family:var(--fd);line-height:1.25;margin:0;text-wrap:balance;color:var(--ink)}
+h1{font-size:1.75rem;font-weight:700;letter-spacing:-.01em}h2{font-size:1.35rem;font-weight:700}h3{font-size:1.02rem;font-weight:600}
+p{margin:0}a{color:var(--blue)}
+.muted{color:var(--muted)}.small{font-size:.875rem}
+.hand{font:600 .72rem/1.3 var(--fb);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:22px 24px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.head{display:flex;flex-direction:column;gap:10px;padding-bottom:6px}
+.head>.hand{color:var(--blue)!important}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:4px;padding:3px 10px;font-size:.82rem;color:var(--muted)}
+.chip b{color:var(--ink);font-weight:600}
+.bar{height:4px;border-radius:2px;background:var(--line);overflow:hidden}.bar span{display:block;height:100%;background:var(--blue);width:0;transition:width .3s}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tabs button{font:600 .95rem var(--fd);background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:10px 14px;color:var(--muted);cursor:pointer}
+.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--blue)}
+button{font:inherit;color:var(--ink)}
+button:focus-visible,summary:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.btn{font-weight:600;font-size:.92rem;border-radius:4px;border:1px solid var(--line);background:var(--card);padding:8px 14px;cursor:pointer}
+.btn.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn:disabled{opacity:.4;cursor:default}
+/* Kapitelwahl */
+.chsel{display:flex;gap:4px;flex-wrap:wrap}
+.chsel button{border:1px solid var(--line);background:var(--card);border-radius:4px;padding:5px 10px;cursor:pointer;font-weight:500;font-size:.85rem;display:flex;gap:6px;align-items:center;color:var(--muted)}
+.chsel button[aria-current="true"]{border-color:var(--blue);color:var(--blue);background:var(--blue-soft);font-weight:600}
+.chsel .dot{width:7px;height:7px;border-radius:50%;background:var(--line)}.chsel .dot.part{background:var(--amber)}.chsel .dot.all{background:var(--green)}
+/* Inhalt */
+.kap-title{display:flex;flex-direction:column;gap:4px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.kap-title .no{font:600 .72rem/1.3 var(--fb);letter-spacing:.09em;text-transform:uppercase;color:var(--blue)}
+.idea{background:var(--panel);border-left:3px solid var(--blue);padding:12px 16px;display:flex;flex-direction:column;gap:4px}
+.idea .hand{color:var(--blue)}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.fbox{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:10px 14px;display:flex;flex-direction:column;gap:4px;min-width:0;overflow-x:auto}
+.fbox .hand{color:var(--muted)}
+.math{font-family:var(--fm);font-size:1.12rem;line-height:1.85}
+.step{display:grid;grid-template-columns:1.8rem 1fr;gap:12px;align-items:start}
+.step>i{font-style:normal;font-weight:600;font-size:.85rem;width:1.8rem;height:1.8rem;border-radius:50%;border:1.5px solid var(--blue);color:var(--blue);display:grid;place-items:center}
+.step>div{display:flex;flex-direction:column;gap:1px;min-width:0}
+.trap{background:var(--red-soft);border-left:3px solid var(--red);padding:10px 16px}
+.trap .hand{color:var(--red)}
+.ex{border:1px solid var(--line);border-radius:4px;padding:14px 16px;display:flex;flex-direction:column;gap:8px;background:var(--card)}
+.ex h3::before{content:"Beispiel · ";color:var(--muted);font-weight:500}
+.plot{overflow-x:auto}.plot svg{width:100%;height:auto;min-width:420px;display:block}
+.fr{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;margin:0 2px;line-height:1.25}
+.fr>span:first-child{border-bottom:1.2px solid currentColor;padding:0 3px}.fr>span:last-child{padding:0 3px}
+.ov{border-top:1.2px solid currentColor;padding-top:1px}
+sup,sub{line-height:0}
+.vid{display:flex;gap:6px;flex-wrap:wrap}
+.vid a{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:5px 11px;text-decoration:none;font-weight:500;font-size:.88rem}
+.vid a:hover{border-color:var(--blue)}
+.task{border:1px solid var(--line);border-radius:4px;padding:14px 16px;display:flex;flex-direction:column;gap:8px;background:var(--card)}
+.task.done{border-color:#b9d3c3;background:var(--green-soft)}
+.task .q{display:flex;gap:12px;align-items:flex-start}
+.task .q>b{font-weight:600;font-size:.85rem;color:var(--blue);border:1px solid var(--blue);border-radius:3px;padding:0 7px;flex:none;margin-top:2px}
+details>summary{cursor:pointer;font-weight:500;font-size:.92rem;color:var(--blue);padding:2px 0}
+details .body{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:10px 14px;margin-top:6px;display:flex;flex-direction:column;gap:4px}
+.chk{display:flex;gap:8px;align-items:center;font-size:.9rem;color:var(--muted);cursor:pointer}
+.chk input{width:1rem;height:1rem;accent-color:var(--blue)}
+.nav{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:.92rem}th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{font-size:.74rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.scroll{overflow-x:auto}
+/* Plan */
+.legend{display:flex;gap:8px;flex-wrap:wrap}
+.tag{display:inline-block;border-radius:3px;padding:0 6px;font-size:.74rem;font-weight:600;color:#fff;white-space:nowrap}
+.tag.an{background:var(--s-an)}.tag.la{background:var(--s-la)}.tag.db{background:var(--s-db)}.tag.pr{background:var(--s-pr)}.tag.ex{background:var(--s-ex)}.tag.ds{background:var(--s-ds)}
+.hbar{display:grid;grid-template-columns:11.5rem 1fr 3.4rem;gap:8px;align-items:center;font-size:.9rem}
+.hbar .t{height:10px;background:var(--line);border-radius:2px;overflow:hidden}.hbar .t span{display:block;height:100%}
+.week{display:flex;flex-direction:column;gap:8px}
+.day{display:grid;grid-template-columns:1.4rem 4.4rem 1fr;gap:8px;padding:10px 0;border-bottom:1px solid var(--line);align-items:start}
+.day.today{background:var(--blue-soft);padding-inline:8px}
+.day.exam{background:var(--red-soft);padding-inline:8px}
+.day.off{color:var(--muted)}
+.day input{width:1rem;height:1rem;accent-color:var(--blue);margin-top:.3rem}
+.day .d{font-weight:600;line-height:1.2}.day .d small{display:block;font-weight:400;color:var(--muted)}
+.day .blk{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:.94rem}
+.day .blk div{display:flex;gap:6px;flex-wrap:wrap;align-items:baseline}
+.day .time{font-family:var(--fc);color:var(--muted);font-size:.8rem;white-space:nowrap}
+.phase{font-weight:700;margin-top:12px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.phase span{font-weight:400;font-size:.88rem;color:var(--muted)}
+@media(max-width:520px){.card{padding:16px}.day{grid-template-columns:1.4rem 1fr}.day .blk{grid-column:2}.hbar{grid-template-columns:8.5rem 1fr 3rem}.hbar .tag{white-space:normal}}
+@media(prefers-reduced-motion:reduce){.bar span{transition:none}}
+/* SVG */
+.sv-grid{stroke:#e8ebf0;stroke-width:1}.sv-ax{stroke:var(--ink);stroke-width:1.3}
+.sv-t{fill:var(--muted);font:12px var(--fb)}.sv-l{fill:var(--ink);font:500 13px var(--fb)}
+.sv-c{fill:none;stroke:var(--blue);stroke-width:2.2}.sv-r{fill:none;stroke:var(--red);stroke-width:2}.sv-g{fill:none;stroke:var(--green);stroke-width:2}
+.sv-dash{stroke-dasharray:6 5}
+.sv-fill{fill:var(--blue);fill-opacity:.08}.sv-rect{fill:#f4f1ea;stroke:#9a8a66;stroke-width:1.2}
+.m-blue{fill:var(--blue)}.m-red{fill:var(--red)}.m-green{fill:var(--green)}.m-open{fill:var(--card);stroke:var(--red);stroke-width:2}
+.sv-bar{fill:var(--blue);fill-opacity:.7}
+.code,pre.code{font:13.5px/1.55 var(--fc);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:10px 14px;overflow-x:auto;white-space:pre;margin:4px 0;color:var(--ink)}
+code{font:.9em var(--fc);background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:0 4px}
+.fbox .code{background:var(--panel)}
+.links{display:flex;flex-direction:column;gap:4px}
+</style>
+
+<main>
+<div class="head">
+ <div class="hand" style="color:var(--red)">Lineare Algebra 1 · Prüfung Di 26.01.2027, 11:00–12:30</div>
+ <h1>Lineare Algebra 1: alles für die Schlussprüfung</h1>
+ <p class="muted">Aufgebaut auf deinem Skript HS26 (Kap. 1–5), den Präsentationen, den Übungen und den alten SEP mit Musterlösungen. Kapitel 0–6 fassen dein Lernheft zur Zwischenprüfung zusammen, ab Kapitel 6 kommt neuer Stoff: LGS, Determinanten, Geraden, Ebenen, Abstände.</p>
+ <div class="chips" id="chips"></div>
+ <div class="bar" aria-hidden="true"><span id="gbar"></span></div>
+</div>
+<section id="view"></section>
+</main>
+<script>
+var PFX='la1.';
+/* ---------- Speicher (nur Komfort, Seite läuft auch ohne) ---------- */
+var mem={};
+function sget(k,d){try{var v=localStorage.getItem(PFX+k);return v===null?(k in mem?mem[k]:d):JSON.parse(v)}catch(e){return k in mem?mem[k]:d}}
+function sset(k,v){mem[k]=v;try{localStorage.setItem(PFX+k,JSON.stringify(v))}catch(e){}}
+
+/* ---------- Mini-Mathe-Schreibweise ---------- */
+/* {{zähler|nenner}} Bruch, ^(..) / ^x hoch, _(..) / _x tief, √(..) Wurzel */
+function m(s){
+ var keep=[];s=s.replace(/<(pre|code)\b[\s\S]*?<\/\1>/g,function(x){keep.push(x);return '\u0001'+(keep.length-1)+'\u0002'});
+ var re=/\{\{([^{}|]*)\|([^{}]*)\}\}/,p;
+ while((p=s.replace(re,'<span class="fr"><span>$1</span><span>$2</span></span>'))!==s)s=p;
+ s=s.replace(/\^\(([^()]*)\)/g,'<sup>$1</sup>').replace(/\^(-?\w)/g,'<sup>$1</sup>');
+ s=s.replace(/_\(([^()]*)\)/g,'<sub>$1</sub>').replace(/_(\w)(?!\w)/g,'<sub>$1</sub>');
+ while((p=s.replace(/√\(([^()]*)\)/g,'√<span class="ov">$1</span>'))!==s)s=p;
+ return s.replace(/\u0001(\d+)\u0002/g,function(_,i){return keep[+i]});
+}
+
+/* ---------- Diagramme ---------- */
+var pid=0;
+function plot(o){
+ var W=o.w||600,H=o.h||330,P={l:34,r:14,t:14,b:26},id='c'+(++pid);
+ var x0=o.x0,x1=o.x1,y0=o.y0,y1=o.y1;
+ function sx(x){return P.l+(x-x0)/(x1-x0)*(W-P.l-P.r)}
+ function sy(y){return H-P.b-(y-y0)/(y1-y0)*(H-P.t-P.b)}
+ var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+(o.alt||'Diagramm')+'"><defs><clipPath id="'+id+'"><rect x="'+P.l+'" y="'+P.t+'" width="'+(W-P.l-P.r)+'" height="'+(H-P.t-P.b)+'"/></clipPath></defs>';
+ var i,stx=o.stx||1,sty=o.sty||1;
+ for(i=Math.ceil(x0/stx);i*stx<=x1;i++){var X=sx(i*stx);s+='<line class="sv-grid" x1="'+X+'" x2="'+X+'" y1="'+P.t+'" y2="'+(H-P.b)+'"/>';if(i)s+='<text class="sv-t" x="'+X+'" y="'+(H-8)+'" text-anchor="middle">'+(+(i*stx).toFixed(2))+'</text>'}
+ for(i=Math.ceil(y0/sty);i*sty<=y1;i++){var Y=sy(i*sty);s+='<line class="sv-grid" y1="'+Y+'" y2="'+Y+'" x1="'+P.l+'" x2="'+(W-P.r)+'"/>';if(i)s+='<text class="sv-t" x="'+(P.l-6)+'" y="'+(Y+4)+'" text-anchor="end">'+(+(i*sty).toFixed(2))+'</text>'}
+ if(x0<=0&&x1>=0)s+='<line class="sv-ax" x1="'+sx(0)+'" x2="'+sx(0)+'" y1="'+P.t+'" y2="'+(H-P.b)+'"/>';
+ if(y0<=0&&y1>=0)s+='<line class="sv-ax" x1="'+P.l+'" x2="'+(W-P.r)+'" y1="'+sy(0)+'" y2="'+sy(0)+'"/>';
+ s+='<g clip-path="url(#'+id+')">';
+ (o.rects||[]).forEach(function(r){s+='<rect class="sv-rect" x="'+sx(r.x0)+'" y="'+sy(r.y1)+'" width="'+(sx(r.x1)-sx(r.x0))+'" height="'+(sy(r.y0)-sy(r.y1))+'"/>'});
+ if(o.fill){var a=o.fill.a,b=o.fill.b,pts=[],n=80;for(i=0;i<=n;i++){var xx=a+(b-a)*i/n;pts.push(sx(xx)+','+sy(o.fill.f(xx)))}
+  pts.push(sx(b)+','+sy(0));pts.push(sx(a)+','+sy(0));s+='<polygon class="sv-fill" points="'+pts.join(' ')+'"/>'}
+ (o.vlines||[]).forEach(function(x){s+='<line class="sv-r sv-dash" x1="'+sx(x)+'" x2="'+sx(x)+'" y1="'+P.t+'" y2="'+(H-P.b)+'"/>'});
+ (o.curves||[]).forEach(function(c){
+  var N=500,d='',pen=false,py=null,span=y1-y0;
+  for(i=0;i<=N;i++){var x=x0+(x1-x0)*i/N,y=c.f(x);
+   if(!isFinite(y)||y>y1+span||y<y0-span||(py!==null&&Math.abs(y-py)>span*1.2)){pen=false;py=null;continue}
+   d+=(pen?'L':'M')+sx(x).toFixed(1)+' '+sy(y).toFixed(1);pen=true;py=y}
+  s+='<path class="'+(c.cls||'sv-c')+(c.dash?' sv-dash':'')+'" d="'+d+'"/>'});
+ s+='</g>';
+ (o.marks||[]).forEach(function(k){var cx=sx(k.x),cy=sy(k.y);
+  s+='<circle cx="'+cx+'" cy="'+cy+'" r="5.5" class="'+(k.open?'m-open':(k.cls||'m-red'))+'"/>';
+  if(k.t)s+='<text class="sv-l" x="'+(cx+(k.dx===undefined?9:k.dx))+'" y="'+(cy+(k.dy===undefined?-9:k.dy))+'">'+k.t+'</text>'});
+ (o.labels||[]).forEach(function(k){s+='<text class="sv-l" x="'+sx(k.x)+'" y="'+sy(k.y)+'">'+k.t+'</text>'});
+ return s+'</svg>';
+}
+function barsSum(){ /* Teilsummen von 1 + 1/2 + 1/4 + ... */
+ var W=600,H=250,P={l:34,b:26,t:14,r:14},n=8,s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Teilsummen nähern sich 2">';
+ function sy(v){return H-P.b-v/2.2*(H-P.t-P.b)}
+ var bw=(W-P.l-P.r)/n,sum=0;
+ s+='<line class="sv-ax" x1="'+P.l+'" x2="'+(W-P.r)+'" y1="'+sy(0)+'" y2="'+sy(0)+'"/>';
+ for(var k=1;k<=n;k++){sum+=Math.pow(.5,k-1);var x=P.l+(k-1)*bw+6;
+  s+='<rect class="sv-bar" x="'+x+'" y="'+sy(sum)+'" width="'+(bw-12)+'" height="'+(sy(0)-sy(sum))+'"/>';
+  s+='<text class="sv-t" x="'+(x+(bw-12)/2)+'" y="'+(H-8)+'" text-anchor="middle">s'+k+'</text>';
+  s+='<text class="sv-l" x="'+(x+(bw-12)/2)+'" y="'+(sy(sum)-5)+'" text-anchor="middle">'+(+sum.toFixed(3))+'</text>'}
+ s+='<line class="sv-r sv-dash" x1="'+P.l+'" x2="'+(W-P.r)+'" y1="'+sy(2)+'" y2="'+sy(2)+'"/><text class="sv-l" x="'+(P.l+4)+'" y="'+(sy(2)-6)+'" style="fill:var(--red)">Grenzwert 2</text></svg>';
+ return s;
+}
+
+var PL={};
+function esc(x){return x.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+function C(x){return '<pre class="code">'+esc(x)+'</pre>'}
+function K(x){return '<code>'+esc(x)+'</code>'}
+var VIDNOTE='';
+document.head.insertAdjacentHTML('beforeend','<style>.vc{position:relative;display:inline-block}.vc::after{content:"\\2192";position:absolute;left:0;right:0;top:-.6em;text-align:center;font-size:.7em;line-height:1}</style>');
+VIDNOTE='Die Links öffnen die Suche im MathemaTrick-Kanal zum Thema.';
+var MT='https://www.youtube.com/@MathemaTrick/search?query=';
+var EXAM={date:new Date(2027,0,26),chips:['Di 26.01.2027, 11:00–12:30','90 Min, 5 Aufgaben','Hilfsmittel laut alten SEP: einfacher TR, 8 Seiten eigene Notizen','Rechenweg muss nachvollziehbar sein']};
+
+/* Spaltenvektoren, Matrizen, Determinanten sauber darstellen */
+function grid(rows,br){var s='<span style="display:inline-table;vertical-align:middle;border-left:1.6px solid currentColor;border-right:1.6px solid currentColor;border-radius:'+(br?'7px':'0')+';padding:1px 3px;margin:2px 4px;line-height:1.35">';
+ rows.forEach(function(r){s+='<span style="display:table-row">'+r.map(function(c){return '<span style="display:table-cell;text-align:center;padding:0 6px">'+c+'</span>'}).join('')+'</span>'});return s+'</span>'}
+function V(){return grid([].slice.call(arguments).map(function(x){return [x]}),1)}
+function Mx(r){return grid(r,1)}
+function Dt(r){return grid(r,0)}
+function Aug(r,k){return grid(r.map(function(row){return row.map(function(c,i){return i===k?'<span style="border-left:1.2px solid currentColor;padding-left:8px">'+c+'</span>':c})}),1)}
+
+function arrows(o){var W=600,H=o.H||300,x0=o.x0,x1=o.x1,y0=o.y0,y1=o.y1;function X(x){return 30+(x-x0)/(x1-x0)*(W-50)}function Y(y){return H-25-(y-y0)/(y1-y0)*(H-45)}
+ var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+o.alt+'">',i;
+ for(i=Math.ceil(x0);i<=x1;i++)s+='<line class="sv-grid" x1="'+X(i)+'" x2="'+X(i)+'" y1="'+Y(y0)+'" y2="'+Y(y1)+'"/>';
+ for(i=Math.ceil(y0);i<=y1;i++)s+='<line class="sv-grid" y1="'+Y(i)+'" y2="'+Y(i)+'" x1="'+X(x0)+'" x2="'+X(x1)+'"/>';
+ (o.lines||[]).forEach(function(l){s+='<line class="'+(l.cls||'sv-g')+(l.dash?' sv-dash':'')+'" x1="'+X(l.a[0])+'" y1="'+Y(l.a[1])+'" x2="'+X(l.b[0])+'" y2="'+Y(l.b[1])+'"/>'});
+ (o.ar||[]).forEach(function(a){var p=[X(a.a[0]),Y(a.a[1])],q=[X(a.b[0]),Y(a.b[1])],g=Math.atan2(q[1]-p[1],q[0]-p[0]),L=12,c=a.c||'--blue';
+  s+='<line x1="'+p[0]+'" y1="'+p[1]+'" x2="'+(q[0]-8*Math.cos(g))+'" y2="'+(q[1]-8*Math.sin(g))+'" style="stroke:var('+c+');stroke-width:2.6"'+(a.dash?' stroke-dasharray="6 5"':'')+'/>';
+  s+='<path d="M'+q[0]+' '+q[1]+' L'+(q[0]-L*Math.cos(g-0.4))+' '+(q[1]-L*Math.sin(g-0.4))+' L'+(q[0]-L*Math.cos(g+0.4))+' '+(q[1]-L*Math.sin(g+0.4))+'Z" style="fill:var('+c+')"/>';
+  if(a.t)s+='<text class="sv-l" x="'+((p[0]+q[0])/2+(a.dx||8))+'" y="'+((p[1]+q[1])/2+(a.dy||-8))+'" style="fill:var('+c+')">'+a.t+'</text>'});
+ (o.pts||[]).forEach(function(p){s+='<circle cx="'+X(p[0])+'" cy="'+Y(p[1])+'" r="4.5" style="fill:var(--ink)"/><text class="sv-l" x="'+(X(p[0])+8)+'" y="'+(Y(p[1])-8)+'">'+p[2]+'</text>'});
+ return s+'</svg>'}
+PL.add=function(){return arrows({x0:0,x1:7,y0:0,y1:5,alt:'Vektoraddition',ar:[{a:[0,0],b:[4,1],t:'a',dy:18},{a:[4,1],b:[6,4],t:'b',dx:10},{a:[0,0],b:[6,4],t:'a + b',c:'--red',dx:-70,dy:-6}]})};
+PL.proj=function(){return arrows({x0:0,x1:7,y0:-0.5,y1:4.5,alt:'Orthogonale Projektion von a auf b',ar:[{a:[0,0],b:[6,0],t:'b',dy:20},{a:[0,0],b:[3,3.5],t:'a',dx:-24},{a:[0,0],b:[3,0],t:'Projektion',c:'--red',dx:-40,dy:-10}],lines:[{a:[3,3.5],b:[3,0],dash:1}]})};
+PL.cross=function(){return arrows({x0:0,x1:7,y0:0,y1:5,alt:'Parallelogramm aufgespannt von a und b',lines:[{a:[4,0.5],b:[6,3.5],dash:1},{a:[2,3],b:[6,3.5],dash:1}],ar:[{a:[0,0],b:[4,0.5],t:'a',dy:20},{a:[0,0],b:[2,3],t:'b',dx:-22}],pts:[[3,1.7,'Fläche = |a × b|']]})};
+PL.line2=function(){return arrows({x0:-1,x1:6,y0:-1,y1:7,H:330,alt:'Gerade 3x − y − 6 = 0 mit Normalenvektor',lines:[{a:[1.5,-1.5],b:[4.33,7]}],ar:[{a:[3,3],b:[4.5,2.5],t:'n',c:'--red',dx:6,dy:16}],pts:[[3,3,'P(3; 3)']]})};
+
+var CH=[
+{t:'Vektoren: Grundlagen',short:'0 Vektoren',tag:'Kapitel 0 · Skript 1.1–1.2.4',
+ idea:'Ein Vektor ist ein Pfeil mit Länge und Richtung. Im Raum schreibt man ihn als Spalte mit drei Zahlen. Zwei Punkte geben einen Verbindungsvektor: Spitze minus Fuss. Das hast du im Lernheft zur Zwischenprüfung schon geübt, hier ist die Kurzfassung für die Schlussprüfung.',
+ plot:'add',
+ formulas:[['Verbindungsvektor','<span class="vc">AB</span> = B − A (Endpunkt minus Anfangspunkt)'],['Betrag (Länge)','|<span class="vc">a</span>| = √(a_x^2 + a_y^2 + a_z^2)'],['Einheitsvektor','<span class="vc">e</span> = {{1||<span class="vc">a</span>|}} · <span class="vc">a</span> (Länge 1, gleiche Richtung)'],
+ ['Mittelpunkt','M = {{1|2}}(A + B)'],['Schwerpunkt Dreieck','S = {{1|3}}(A + B + C)'],['Rechnen','komponentenweise: '+V('1','2','3')+' + '+V('4','0','−1')+' = '+V('5','2','2')]],
+ stepsTitle:'Rezept: Punkte aus Mittel- oder Schwerpunkt',
+ steps:[['Formel hinschreiben','M = ½(A + B) oder S = ⅓(A + B + C).'],['Nach dem gesuchten Punkt auflösen','B = 2M − A, C = 3S − A − B.'],['Komponentenweise rechnen','jede Zeile einzeln.']],
+ exs:[{t:'SEP HS20, Aufgabe 1a',h:'Gegeben A(1; 0; −1), Mittelpunkt M(1; 2; −1) von AB, Schwerpunkt S(3; −1; 2).<br>B = 2M − A = '+V('2 − 1','4 − 0','−2 + 1')+' = '+V('1','4','−1')+'<br>C = 3S − A − B = '+V('9 − 1 − 1','−3 − 0 − 4','6 + 1 + 1')+' = '+V('7','−7','8')}],
+ traps:['<span class="vc">AB</span> = B − A, nicht A − B.','Betrag ist immer positiv: Quadrate, dann Wurzel.','Punkte schreibt man mit Strichpunkt (1; 0; −1), Vektoren als Spalte.'],
+ src:'Skript HS26 Kap. 1.1–1.2.4, Präsi Kap01, Übungen Kap01, SEP HS20 Aufgabe 1, dein Lernheft Kap 1–3',
+ vid:[['Vektoren Grundlagen',MT+'Vektoren+Grundlagen'],['Betrag eines Vektors',MT+'Betrag+Vektor'],['Mittelpunkt einer Strecke',MT+'Mittelpunkt+Strecke+Vektor']],
+ tasks:[
+  {q:'A(2; −1; 3), B(5; 3; 3). Berechne <span class="vc">AB</span> und |<span class="vc">AB</span>|.',h:'B − A, dann Pythagoras.',s:'<span class="vc">AB</span> = '+V('3','4','0')+', |<span class="vc">AB</span>| = √(9 + 16 + 0) = <b>5</b>.'},
+  {q:'Bestimme den Einheitsvektor zu <span class="vc">a</span> = (2; −1; 2).',h:'|<span class="vc">a</span>| = 3.',s:'<span class="vc">e</span> = {{1|3}} · '+V('2','−1','2')+' = '+V('2/3','−1/3','2/3')},
+  {q:'A(0; 0; 0), B(4; 2; 0), S(2; 2; 1) ist der Schwerpunkt von ABC. Bestimme C.',h:'C = 3S − A − B.',s:'C = '+V('6 − 0 − 4','6 − 0 − 2','3 − 0 − 0')+' = <b>(2; 4; 3)</b>.'},
+  {q:'Für welche t hat <span class="vc">a</span> = (t; 2; 2) den Betrag 3?',h:'t² + 4 + 4 = 9.',s:'t² = 1 → <b>t = 1</b> oder <b>t = −1</b>.'}]},
+
+{t:'Skalarprodukt, Winkel, Projektion',short:'1 Skalarprodukt',tag:'Kapitel 1 · Skript 1.2.5',
+ idea:'Das Skalarprodukt multipliziert zwei Vektoren zu einer Zahl. Ist sie null, stehen die Vektoren senkrecht. Damit berechnet man Winkel und die orthogonale Projektion, also den „Schatten“ eines Vektors auf einen anderen. Kommt in fast jeder SEP vor.',
+ plot:'proj',
+ formulas:[['Skalarprodukt','<span class="vc">a</span> · <span class="vc">b</span> = a_x b_x + a_y b_y + a_z b_z'],['Winkel','cos φ = {{<span class="vc">a</span> · <span class="vc">b</span>||<span class="vc">a</span>| · |<span class="vc">b</span>|}}'],['Senkrecht','<span class="vc">a</span> ⊥ <span class="vc">b</span> ⟺ <span class="vc">a</span> · <span class="vc">b</span> = 0'],
+ ['Projektion von <span class="vc">a</span> auf <span class="vc">b</span>','<span class="vc">a</span>_b = {{<span class="vc">a</span> · <span class="vc">b</span>||<span class="vc">b</span>|^2}} · <span class="vc">b</span>']],
+ stepsTitle:'Rezept: Winkel im Dreieck bei Ecke Q',
+ steps:[['Beide Vektoren ab Q','<span class="vc">QP</span> = P − Q und <span class="vc">QR</span> = R − Q.'],['Skalarprodukt','zeilenweise multiplizieren und addieren.'],['Beträge','beide Längen.'],['Winkel','cos φ = …, dann cos⁻¹ im TR (Grad-Modus!).']],
+ exs:[{t:'SEP HS21, Aufgabe 1.2',h:'P(1; 1; 2), Q(−1; 0; 2), R(1; 1; 1), Winkel β bei Q.<br><span class="vc">QP</span> = '+V('2','1','0')+', <span class="vc">QR</span> = '+V('2','1','−1')+'<br><span class="vc">QP</span> · <span class="vc">QR</span> = 4 + 1 + 0 = 5, |<span class="vc">QP</span>| = √5, |<span class="vc">QR</span>| = √6<br>cos β = {{5|√30}} ≈ 0.9129 → <b>β ≈ 24.09°</b>'},
+  {t:'SEP HS20, Aufgabe 1b: Projektion',h:'<span class="vc">AS</span> = '+V('2','−1','3')+', <span class="vc">AM</span> = '+V('0','2','0')+'<br><span class="vc">AS</span> · <span class="vc">AM</span> = −2, |<span class="vc">AM</span>|² = 4<br><span class="vc">v</span> = {{−2|4}} · '+V('0','2','0')+' = '+V('0','−1','0')}],
+ traps:['Beim Winkel im Dreieck müssen beide Vektoren an der gleichen Ecke beginnen.','Bei der Projektion durch |<span class="vc">b</span>|² teilen (ohne Wurzel), nicht durch |<span class="vc">b</span>|.','<span class="vc">a</span> · <span class="vc">b</span> ist eine Zahl, kein Vektor. „(<span class="vc">a</span> · <span class="vc">b</span>) × <span class="vc">c</span>“ ist darum sinnlos (SEP HS20, 2a).'],
+ src:'Skript HS26 Kap. 1.2.5, Präsi Kap01, SEP HS20 Aufgabe 1, SEP HS21 Aufgabe 1',
+ vid:[['Skalarprodukt',MT+'Skalarprodukt'],['Winkel zwischen Vektoren',MT+'Winkel+zwischen+zwei+Vektoren'],['Orthogonale Projektion',MT+'Projektion+Vektor']],
+ tasks:[
+  {q:'Sind <span class="vc">a</span> = (1; −3; 2) und <span class="vc">b</span> = (4; 2; 1) orthogonal?',h:'Skalarprodukt.',s:'4 − 6 + 2 = 0 → <b>ja, orthogonal</b>.'},
+  {q:'Winkel zwischen <span class="vc">a</span> = (1; 0; 1) und <span class="vc">b</span> = (0; 1; 1)?',h:'<span class="vc">a</span> · <span class="vc">b</span> = 1, Beträge √2.',s:'cos φ = 1/2 → <b>φ = 60°</b>.'},
+  {q:'Projiziere <span class="vc">a</span> = (3; 4; 0) auf <span class="vc">b</span> = (1; 0; 0).',h:'Formel mit |<span class="vc">b</span>|² = 1.',s:'<span class="vc">a</span> · <span class="vc">b</span> = 3 → <span class="vc">a</span>_b = <b>(3; 0; 0)</b>.'},
+  {q:'Bestimme t so, dass (t; 2; −1) senkrecht auf (3; t; 4) steht.',h:'Skalarprodukt = 0.',s:'3t + 2t − 4 = 0 → <b>t = 0.8</b>.'}]},
+
+{t:'Vektorprodukt und Spatprodukt',short:'2 Kreuz & Spat',tag:'Kapitel 2 · Skript 1.2.6–1.2.7',
+ idea:'Das Vektorprodukt (Kreuzprodukt) gibt einen neuen Vektor, der senkrecht auf beiden steht. Seine Länge ist die Fläche des Parallelogramms. Das Spatprodukt gibt das Volumen des Spats und ist null, wenn drei Vektoren in einer Ebene liegen. Beides brauchst du später für Ebenen und Abstände.',
+ plot:'cross',
+ formulas:[['Vektorprodukt',V('a_x','a_y','a_z')+' × '+V('b_x','b_y','b_z')+' = '+V('a_y b_z − a_z b_y','a_z b_x − a_x b_z','a_x b_y − a_y b_x')],['Fläche','Parallelogramm: |<span class="vc">a</span> × <span class="vc">b</span>| · Dreieck: {{1|2}}|<span class="vc">a</span> × <span class="vc">b</span>|'],
+ ['Spatprodukt','[<span class="vc">a</span>, <span class="vc">b</span>, <span class="vc">c</span>] = (<span class="vc">a</span> × <span class="vc">b</span>) · <span class="vc">c</span> = det(<span class="vc">a</span>, <span class="vc">b</span>, <span class="vc">c</span>)'],['Volumen','Spat: |[<span class="vc">a</span>, <span class="vc">b</span>, <span class="vc">c</span>]| · Tetraeder: {{1|6}}|[<span class="vc">a</span>, <span class="vc">b</span>, <span class="vc">c</span>]|'],['Eigenschaften','<span class="vc">a</span> × <span class="vc">b</span> = −(<span class="vc">b</span> × <span class="vc">a</span>) · <span class="vc">a</span> × <span class="vc">a</span> = <span class="vc">0</span>']],
+ stepsTitle:'Rezept: Kreuzprodukt ohne Fehler',
+ steps:[['Vektoren doppelt untereinander','<span class="vc">a</span> und <span class="vc">b</span> zweimal hinschreiben.'],['Erste und letzte Zeile streichen','Es bleiben 4 Zeilen.'],['Über Kreuz','je „runter-mal-runter minus hoch-mal-hoch“ für die 3 Komponenten.'],['Kontrolle','Ergebnis · <span class="vc">a</span> = 0 und Ergebnis · <span class="vc">b</span> = 0.']],
+ exs:[{t:'Fläche und Volumen',h:'<span class="vc">a</span> = '+V('1','2','3')+', <span class="vc">b</span> = '+V('4','5','6')+'<br><span class="vc">a</span> × <span class="vc">b</span> = '+V('2·6 − 3·5','3·4 − 1·6','1·5 − 2·4')+' = '+V('−3','6','−3')+'<br>Kontrolle: (−3) + 12 − 9 = 0 ✓<br>Parallelogramm = √(9 + 36 + 9) = √54 ≈ 7.35<br>Mit <span class="vc">c</span> = (1; 0; 1): Spatprodukt = −3 + 0 − 3 = −6 → Volumen <b>6</b>'}],
+ traps:['Mittlere Komponente ist der häufigste Fehler: a_z b_x − a_x b_z.','Kreuzprodukt gibt es nur im ℝ³.','Volumen ist der Betrag des Spatprodukts, das Vorzeichen fällt weg.'],
+ src:'Skript HS26 Kap. 1.2.6–1.2.7, Präsi Kap01, Übungen Kap01, dein Lernheft Kap 1',
+ vid:[['Kreuzprodukt',MT+'Kreuzprodukt'],['Spatprodukt',MT+'Spatprodukt'],['Fläche Dreieck mit Vektoren',MT+'Flächeninhalt+Dreieck+Vektoren']],
+ tasks:[
+  {q:'Berechne (1; 0; 0) × (0; 1; 0).',h:'Einheitsvektoren.',s:'<b>(0; 0; 1)</b>, also <span class="vc">e</span>_x × <span class="vc">e</span>_y = <span class="vc">e</span>_z.'},
+  {q:'Fläche des Dreiecks A(0; 0; 0), B(2; 0; 0), C(0; 3; 0)?',h:'½|<span class="vc">AB</span> × <span class="vc">AC</span>|.',s:'<span class="vc">AB</span> × <span class="vc">AC</span> = (0; 0; 6) → Fläche = ½ · 6 = <b>3</b>.'},
+  {q:'Berechne (2; 1; 0) × (1; 3; −1).',h:'Formel komponentenweise.',s:'(1·(−1) − 0·3; 0·1 − 2·(−1); 2·3 − 1·1) = <b>(−1; 2; 5)</b>.'},
+  {q:'Volumen des Spats aus <span class="vc">a</span> = (1; 0; 0), <span class="vc">b</span> = (0; 2; 0), <span class="vc">c</span> = (1; 1; 3)?',h:'(<span class="vc">a</span> × <span class="vc">b</span>) · <span class="vc">c</span>.',s:'<span class="vc">a</span> × <span class="vc">b</span> = (0; 0; 2), mal <span class="vc">c</span> = 6 → Volumen <b>6</b>.'}]},
+
+{t:'Lineare Unabhängigkeit',short:'3 Unabhängigkeit',tag:'Kapitel 3 · Skript 1.3',
+ idea:'Vektoren sind linear abhängig, wenn einer aus den anderen zusammengebaut werden kann. Zwei abhängige Vektoren sind kollinear (gleiche Richtung), drei abhängige im Raum sind komplanar (in einer Ebene). Prüfen geht schnell mit Vielfachen, dem Spatprodukt oder einem LGS.',
+ formulas:[['Linearkombination','λ_1 <span class="vc">a</span>_1 + λ_2 <span class="vc">a</span>_2 + … + λ_n <span class="vc">a</span>_n'],['Linear unabhängig','λ_1 <span class="vc">a</span>_1 + … + λ_n <span class="vc">a</span>_n = <span class="vc">0</span> nur für alle λ = 0'],['Zwei Vektoren','abhängig ⟺ kollinear ⟺ <span class="vc">b</span> = k · <span class="vc">a</span>'],
+ ['Drei Vektoren im ℝ³','abhängig ⟺ komplanar ⟺ Spatprodukt = 0'],['Mehr als n Vektoren im ℝⁿ','immer abhängig']],
+ stepsTitle:'Rezept: drei Vektoren prüfen',
+ steps:[['Spatprodukt oder Determinante','Matrix mit den Vektoren als Spalten.'],['= 0?','abhängig (komplanar).'],['≠ 0?','unabhängig.'],['Alternativ','LGS λ_1 <span class="vc">a</span> + λ_2 <span class="vc">b</span> + λ_3 <span class="vc">c</span> = <span class="vc">0</span> mit Gauss lösen.']],
+ exs:[{t:'Komplanar?',h:'<span class="vc">a</span> = '+V('1','0','1')+', <span class="vc">b</span> = '+V('0','1','1')+', <span class="vc">c</span> = '+V('1','1','2')+'<br><span class="vc">a</span> × <span class="vc">b</span> = (−1; −1; 1), mal <span class="vc">c</span>: −1 − 1 + 2 = <b>0</b> → komplanar, abhängig. Tatsächlich ist <span class="vc">c</span> = <span class="vc">a</span> + <span class="vc">b</span>.'}],
+ traps:['Gleicher Betrag heisst nicht kollinear (SEP HS20, 2b: falsch).','Der Nullvektor macht jede Menge abhängig.','Für einen „nicht-komplanaren“ Vektor (SEP HS20, 1d) einfach <span class="vc">a</span> × <span class="vc">b</span> nehmen und auf die gewünschte Länge skalieren.'],
+ src:'Skript HS26 Kap. 1.3, Kap. 3.6.2, Präsi Kap01/03, SEP HS20 Aufgabe 1d und 2b',
+ vid:[['Lineare Abhängigkeit',MT+'lineare+Abhängigkeit'],['Kollinear komplanar',MT+'komplanar']],
+ tasks:[
+  {q:'Sind (2; −4; 6) und (−1; 2; −3) kollinear?',h:'Ist einer ein Vielfaches?',s:'Ja: (2; −4; 6) = −2 · (−1; 2; −3).'},
+  {q:'Sind (1; 2; 0), (0; 1; 1), (1; 0; 1) linear unabhängig?',h:'Spatprodukt.',s:'(1; 2; 0) × (0; 1; 1) = (2; −1; 1), mal (1; 0; 1) = 3 ≠ 0 → <b>unabhängig</b>.'},
+  {q:'Für welches t sind (1; 1; 0), (0; 1; 1), (1; t; 1) komplanar?',h:'Spatprodukt = 0 setzen.',s:'(1; 1; 0) × (0; 1; 1) = (1; −1; 1), mal (1; t; 1) = 2 − t = 0 → <b>t = 2</b>.'},
+  {q:'Gib einen Vektor der Länge 2 an, der nicht komplanar zu <span class="vc">a</span> = (1; 0; 0) und <span class="vc">b</span> = (0; 1; 0) ist.',h:'Senkrecht auf beiden.',s:'<span class="vc">a</span> × <span class="vc">b</span> = (0; 0; 1), Länge 2: <b>(0; 0; 2)</b>.'}]},
+
+{t:'Matrizen rechnen',short:'4 Matrizen',tag:'Kapitel 4 · Skript 2.1–2.2',
+ idea:'Eine Matrix ist eine Zahlentabelle. Addieren geht Element für Element, multiplizieren geht „Zeile mal Spalte“. Achtung: A · B ist meistens nicht B · A. Potenzen von Dreiecksmatrizen mit Nullen auf der Diagonale werden irgendwann zur Nullmatrix (SEP HS21).',
+ formulas:[['Typ','m × n = m Zeilen, n Spalten'],['Produkt','(m × n) · (n × p) = (m × p). Innere Zahlen müssen gleich sein.'],['Element c_ij','Zeile i von A mal Spalte j von B (Skalarprodukt)'],
+ ['Transponieren','Zeilen werden Spalten: (A^T)_(ij) = a_(ji)<br>(A · B)^T = B^T · A^T'],['Spezielle','Einheitsmatrix I · Diagonal- · obere/untere Dreiecks- · symmetrisch (A^T = A)'],['Nicht kommutativ','A · B ≠ B · A (im Allgemeinen)']],
+ stepsTitle:'Rezept: Matrizen multiplizieren',
+ steps:[['Typen prüfen','geht es überhaupt? Ergebnis-Typ notieren.'],['Falk-Schema','B rechts oben, A links unten.'],['Jedes Feld','Zeile von A mal Spalte von B.'],['Kontrolle','ein Feld nochmals nachrechnen.']],
+ exs:[{t:'Nicht kommutativ',h:'A = '+Mx([['1','2'],['3','4']])+', B = '+Mx([['0','1'],['1','0']])+'<br>A · B = '+Mx([['2','1'],['4','3']])+' aber B · A = '+Mx([['3','4'],['1','2']])},
+  {t:'Potenzen wie in SEP HS21, Aufgabe 2.1',h:'D = '+Mx([['0','1','2'],['0','0','3'],['0','0','0']])+' → D² = '+Mx([['0','0','3'],['0','0','0'],['0','0','0']])+' → D³ = 0<br>Also D⁴ = D¹² = <b>Nullmatrix</b>. Eine obere Dreiecksmatrix mit Nullen auf der Diagonale (n × n) wird spätestens bei Dⁿ null.'}],
+ traps:['(2 × 3) · (2 × 3) geht nicht.','(A · B)^T = B^T · A^T, Reihenfolge dreht!','(A + B)² = A² + AB + BA + B², nicht A² + 2AB + B².'],
+ src:'Skript HS26 Kap. 2, Präsi Kap02, Übungen + Musterlösungen Kap02, SEP HS21 Aufgabe 2, deine 8-Seiten-Zusammenfassung',
+ vid:[['Matrizen multiplizieren',MT+'Matrizen+multiplizieren'],['Falk-Schema',MT+'Falk+Schema'],['Transponierte Matrix',MT+'transponierte+Matrix']],
+ tasks:[
+  {q:'A ist 2 × 3, B ist 3 × 4. Welchen Typ hat A · B? Geht B · A?',h:'Innere Zahlen.',s:'A · B ist <b>2 × 4</b>. B · A: (3 × 4)(2 × 3) geht <b>nicht</b>.'},
+  {q:'Berechne '+Mx([['1','0','2'],['−1','3','1']])+' · '+V('2','1','−1'),h:'Zeile mal Spalte.',s:V('2 + 0 − 2','−2 + 3 − 1')+' = <b>'+V('0','0')+'</b>'},
+  {q:'Berechne A^T zu A = '+Mx([['1','2','3'],['4','5','6']]),h:'Zeilen werden Spalten.',s:Mx([['1','4'],['2','5'],['3','6']])},
+  {q:'Berechne A² für A = '+Mx([['1','1'],['0','1']])+'. Was vermutest du für Aⁿ?',h:'Zeile mal Spalte.',s:'A² = '+Mx([['1','2'],['0','1']])+'. Vermutung Aⁿ = '+Mx([['1','n'],['0','1']])}]},
+
+{t:'Inverse und Matrixgleichungen',short:'5 Inverse',tag:'Kapitel 5 · Skript 2.2.3, 3.6.1',
+ idea:'Die Inverse A⁻¹ macht A rückgängig: A · A⁻¹ = I. Damit löst man Matrixgleichungen wie Zahlengleichungen, nur muss man auf die Seite achten, von der man multipliziert. Für 2 × 2 gibt es eine Kurzformel, grössere invertiert man mit Gauss-Jordan.',
+ formulas:[['2 × 2 Inverse','A = '+Mx([['a','b'],['c','d']])+' → A⁻¹ = {{1|ad − bc}} '+Mx([['d','−b'],['−c','a']])],['Existenz','A⁻¹ existiert ⟺ det A ≠ 0 (A regulär)'],
+ ['Rechenregeln','(A · B)⁻¹ = B⁻¹ · A⁻¹ · (A⁻¹)⁻¹ = A · (A^T)⁻¹ = (A⁻¹)^T'],['Gleichungen','A · X = B → X = A⁻¹ · B<br>X · A = B → X = B · A⁻¹'],['Gauss-Jordan','(A | I) umformen bis (I | A⁻¹)']],
+ stepsTitle:'Rezept: Matrixgleichung nach X auflösen',
+ steps:[['Transponierte auflösen','(A^T)^T = A, (AB)^T = B^T A^T.'],['X-Terme sammeln','auf eine Seite, ausklammern: links oder rechts!'],['Mit Inverser multiplizieren','von der richtigen Seite.'],['Vereinfachen','I · X = X.']],
+ exs:[{t:'SEP HS21, Aufgabe 2.2',h:'M symmetrisch (M^T = M), löse (M · X^T)^T − X · M + 3X = I<br>(M · X^T)^T = (X^T)^T · M^T = X · M<br>→ X · M − X · M + 3X = I → 3X = I → <b>X = {{1|3}} I</b>'},
+  {t:'2 × 2 Inverse',h:'A = '+Mx([['2','1'],['5','3']])+', det = 6 − 5 = 1 → A⁻¹ = '+Mx([['3','−1'],['−5','2']])+'<br>Probe: A · A⁻¹ = '+Mx([['6 − 5','−2 + 2'],['15 − 15','−5 + 6']])+' = I ✓'}],
+ traps:['A · X = B → X = A⁻¹ B, nicht B A⁻¹.','Ausklammern: X · A + X = X · (A + I), nicht X(A + 1).','„Durch eine Matrix teilen“ gibt es nicht.'],
+ src:'Skript HS26 Kap. 2.2.3 und 3.6.1, Präsi Kap02/03, SEP HS21 Aufgabe 2.2, Übungen Zwischenprüfung Serie 2',
+ vid:[['Inverse Matrix 2x2',MT+'inverse+Matrix+2x2'],['Inverse mit Gauss-Jordan',MT+'inverse+Matrix+Gauß'],['Matrixgleichungen lösen',MT+'Matrizengleichung']],
+ tasks:[
+  {q:'Inverse von '+Mx([['4','7'],['2','4']])+'?',h:'det = 16 − 14 = 2.',s:'A⁻¹ = {{1|2}} '+Mx([['4','−7'],['−2','4']])+' = '+Mx([['2','−3.5'],['−1','2']])},
+  {q:'Löse A · X + B = C nach X auf.',h:'B rüber, dann von links mit A⁻¹.',s:'X = A⁻¹ · (C − B).'},
+  {q:'Löse X · A − 2X = B nach X auf.',h:'X rechts ausklammern.',s:'X · (A − 2I) = B → X = B · (A − 2I)⁻¹.'},
+  {q:'Hat '+Mx([['2','4'],['1','2']])+' eine Inverse?',h:'Determinante.',s:'det = 4 − 4 = 0 → <b>nein</b>, singulär.'}]},
+
+{t:'Lineare Gleichungssysteme und Gauss',short:'6 LGS',tag:'Kapitel 6 · Skript 3',
+ idea:'Ein LGS schreibt man als erweiterte Matrix (A | b) und formt mit Gauss in Zeilenstufenform um. Dann liest man ab: eine Lösung, keine oder unendlich viele. Bei unendlich vielen setzt man freie Variablen als Parameter und schreibt die Lösung als Vektor. In der Zwischenprüfung war das noch nicht dran, in der Schlussprüfung sicher.',
+ formulas:[['Erlaubte Umformungen','Zeilen tauschen · Zeile mit k ≠ 0 multiplizieren · Vielfaches einer Zeile addieren'],['Zeilenstufenform','unter jeder führenden Zahl (Pivot) nur Nullen, jede Stufe weiter rechts'],
+ ['Rang','rg(A) = Anzahl Nicht-Nullzeilen in Stufenform'],['Lösbarkeit (n Unbekannte)','rg(A) = rg(A|b) = n → genau eine Lösung<br>rg(A) = rg(A|b) &lt; n → unendlich viele, n − rg Parameter<br>rg(A) &lt; rg(A|b) → keine (Zeile 0 = c ≠ 0)']],
+ stepsTitle:'Rezept: Gauss',
+ steps:[['Erweiterte Matrix','Koeffizienten und rechte Seite.'],['Spalte für Spalte nullen','unter dem Pivot: Zeile k − Faktor · Pivotzeile.'],['Rang ablesen','Lösbarkeit entscheiden.'],['Rückwärts einsetzen','von unten nach oben; freie Variablen = Parameter s, t.']],
+ exs:[{t:'Genau eine Lösung',h:'x + y + z = 6, 2x − y + z = 3, x + 2y − z = 2<br>'+Aug([['1','1','1','6'],['2','−1','1','3'],['1','2','−1','2']],3)+' → Z2 − 2Z1, Z3 − Z1 → '+Aug([['1','1','1','6'],['0','−3','−1','−9'],['0','1','−2','−4']],3)+' → 3Z3 + Z2 → '+Aug([['1','1','1','6'],['0','−3','−1','−9'],['0','0','−7','−21']],3)+'<br>z = 3, −3y − 3 = −9 → y = 2, x = 6 − 2 − 3 = 1 → <b>(1; 2; 3)</b>'},
+  {t:'SEP HS21, Aufgabe 3.1: unendlich viele',h:Aug([['1','2','0','−1','1','3'],['0','0','1','0','2','−1'],['0','0','0','1','0','1'],['0','0','0','0','0','0']],5)+'<br>Stufenform ✓. Pivots in Spalten 1, 3, 4 → freie Variablen x_2 = s, x_5 = t<br>x_4 = 1, x_3 = −1 − 2t, x_1 = 3 − 2s + x_4 − t = 4 − 2s − t<br><span class="vc">x</span> = '+V('4','0','−1','1','0')+' + s '+V('−2','1','0','0','0')+' + t '+V('−1','0','−2','0','1')}],
+ traps:['Beim Subtrahieren die rechte Seite mitnehmen.','Nullzeile 0 = 0 ist harmlos, 0 = 5 heisst keine Lösung.','Freie Variablen sind die Spalten ohne Pivot, nicht einfach „die letzten“.'],
+ src:'Skript HS26 Kap. 3, Präsi Kap03, Übungen Kap03, SEP HS21 Aufgabe 3, SEP 2018/2020',
+ vid:[['Gauß-Verfahren',MT+'Gauß+Verfahren'],['LGS unendlich viele Lösungen',MT+'unendlich+viele+Lösungen+Gleichungssystem'],['Rang einer Matrix',MT+'Rang+Matrix']],
+ tasks:[
+  {q:'Löse: x + 2y = 5, 3x − y = 1.',h:'Z2 − 3Z1.',s:'−7y = −14 → y = 2, x = 1 → <b>(1; 2)</b>.'},
+  {q:'Wie viele Lösungen? '+Aug([['1','2','−1','3'],['0','1','4','2'],['0','0','0','5']],3),h:'Letzte Zeile lesen.',s:'0 = 5 ist falsch → <b>keine Lösung</b> (rg A = 2 &lt; rg(A|b) = 3).'},
+  {q:'Löse '+Aug([['1','−1','2','1'],['0','1','−1','2']],3)+' in vektorieller Form.',h:'z = t frei.',s:'y = 2 + t, x = 1 + y − 2t = 3 − t → <span class="vc">x</span> = '+V('3','2','0')+' + t '+V('−1','1','1')},
+  {q:'Für welches a hat x + y = 2, 2x + ay = 4 unendlich viele Lösungen?',h:'Z2 − 2Z1.',s:'(a − 2)y = 0 → für <b>a = 2</b> Nullzeile → unendlich viele. Sonst genau eine (y = 0, x = 2).'}]},
+
+{t:'Determinanten',short:'7 Determinanten',tag:'Kapitel 7 · Skript 4',
+ idea:'Die Determinante ist eine Zahl, die man aus einer quadratischen Matrix berechnet. Ist sie null, ist die Matrix nicht invertierbar und das LGS nicht eindeutig lösbar. 2 × 2 und 3 × 3 rechnet man mit Formeln, grössere mit Laplace (Entwicklung nach einer Zeile mit vielen Nullen).',
+ formulas:[['2 × 2',Dt([['a','b'],['c','d']])+' = ad − bc'],['3 × 3 (Sarrus)','drei Diagonalen nach rechts unten plus, drei nach links unten minus'],
+ ['Laplace','det A = Σ (−1)^(i+j) a_(ij) · det A_(ij) (Zeile oder Spalte mit vielen Nullen wählen)'],['Vorzeichenschachbrett',Mx([['+','−','+','−'],['−','+','−','+'],['+','−','+','−'],['−','+','−','+']])],
+ ['Eigenschaften','det A^T = det A · Zeilen tauschen → Vorzeichen wechselt · Faktor aus Zeile ziehen · Vielfaches addieren ändert nichts · det(AB) = det A · det B · Dreiecksmatrix: Produkt der Diagonale'],['Cramer','x_i = {{det A_i|det A}} (A_i: Spalte i durch b ersetzt)']],
+ stepsTitle:'Rezept: grosse Determinante',
+ steps:[['Nullen suchen','Zeile oder Spalte mit den meisten Nullen.'],['Evtl. Nullen erzeugen','Vielfache addieren (ändert det nicht).'],['Entwickeln','mit Vorzeichen aus dem Schachbrett.'],['3 × 3 Rest','mit Sarrus.']],
+ exs:[{t:'Sarrus',h:Dt([['1','2','3'],['0','1','4'],['5','6','0']])+' = 1·1·0 + 2·4·5 + 3·0·6 − 3·1·5 − 1·4·6 − 2·0·0 = 0 + 40 + 0 − 15 − 24 − 0 = <b>1</b>'},
+  {t:'Laplace 4 × 4',h:Dt([['2','0','1','3'],['0','1','0','0'],['1','0','3','1'],['0','0','2','1']])+'<br>Zeile 2 hat nur eine 1 (Position 2,2, Vorzeichen +):<br>= 1 · '+Dt([['2','1','3'],['1','3','1'],['0','2','1']])+' = 6 + 0 + 6 − 0 − 4 − 1 = <b>7</b>'},
+  {t:'Cramer',h:'2x + y = 5, x − y = 1<br>D = '+Dt([['2','1'],['1','−1']])+' = −3, D_x = '+Dt([['5','1'],['1','−1']])+' = −6, D_y = '+Dt([['2','5'],['1','1']])+' = −3<br>x = 2, y = 1'}],
+ traps:['Sarrus gilt nur für 3 × 3!','det(A + B) ≠ det A + det B.','det(k · A) = kⁿ · det A für n × n (jede Zeile bekommt k).'],
+ src:'Skript HS26 Kap. 4, Präsi Kap04 (Eigenschaften 1–8, Laplace, Cramer), Übungen Kap04',
+ vid:[['Determinante 2x2 und 3x3',MT+'Determinante+berechnen'],['Regel von Sarrus',MT+'Sarrus'],['Laplace Entwicklungssatz',MT+'Laplace+Determinante'],['Cramersche Regel',MT+'Cramersche+Regel']],
+ tasks:[
+  {q:'Berechne '+Dt([['3','−2'],['4','1']]),h:'ad − bc.',s:'3 + 8 = <b>11</b>.'},
+  {q:'Berechne '+Dt([['2','0','1'],['1','3','2'],['1','1','1']]),h:'Sarrus.',s:'6 + 0 + 1 − 3 − 4 − 0 = <b>0</b> → Matrix nicht invertierbar.'},
+  {q:'det A = 4, A ist 3 × 3. Was ist det(2A), det(A^T), det(A⁻¹)?',h:'Eigenschaften.',s:'det(2A) = 2³ · 4 = <b>32</b>, det(A^T) = <b>4</b>, det(A⁻¹) = <b>1/4</b>.'},
+  {q:'Für welche t ist '+Mx([['t','2'],['3','t − 1']])+' nicht invertierbar?',h:'det = 0.',s:'t(t − 1) − 6 = t² − t − 6 = (t − 3)(t + 2) = 0 → <b>t = 3</b> oder <b>t = −2</b>.'},
+  {q:'Determinante der Dreiecksmatrix '+Mx([['2','5','7'],['0','−1','3'],['0','0','4']])+'?',h:'Diagonale.',s:'2 · (−1) · 4 = <b>−8</b>.'}]},
+
+{t:'Geraden',short:'8 Geraden',tag:'Kapitel 8 · Skript 5.1',
+ idea:'Eine Gerade beschreibt man mit einem Aufpunkt und einem Richtungsvektor. In der Ebene (ℝ²) gibt es zusätzlich die Koordinatenform ax + by + c = 0, deren Koeffizienten (a; b) einen Normalenvektor bilden. Zwei Geraden im Raum sind identisch, parallel, schneidend oder windschief.',
+ plot:'line2',
+ formulas:[['Parameterform','g: <span class="vc">x</span> = A + λ · <span class="vc">v</span>'],['Koordinatenform (nur ℝ²)','ax + by + c = 0, Normalenvektor <span class="vc">n</span> = (a; b)'],['Normalenform (ℝ²)','<span class="vc">n</span> · (<span class="vc">x</span> − A) = 0. Mit |<span class="vc">n</span>| = 1: Hessesche Normalform'],
+ ['Lage im Raum','Richtungen kollinear? ja → identisch oder parallel (Punkt einsetzen)<br>nein → gleichsetzen: lösbar → Schnittpunkt, unlösbar → windschief']],
+ stepsTitle:'Rezept: Lage zweier Geraden',
+ steps:[['Richtungsvektoren vergleichen','Vielfache?'],['Falls ja','Aufpunkt von h in g einsetzen: liegt drauf → identisch, sonst parallel.'],['Falls nein','g = h gleichsetzen, 3 Gleichungen, 2 Unbekannte.'],['Auswerten','eine Lösung → Schnittpunkt einsetzen, Widerspruch → windschief.']],
+ exs:[{t:'Koordinatenform im ℝ² (Präsi Beispiel 5.1.5)',h:'Gerade durch A(4; 6) mit <span class="vc">n</span> = (3; −1): 3x − y + c = 0, A einsetzen: 12 − 6 + c = 0 → c = −6<br><b>g: 3x − y − 6 = 0</b>. Liegt P(−1; −9) drauf? −3 + 9 − 6 = 0 ✓ ja.'},
+  {t:'Windschief oder schneidend?',h:'g: '+V('1','0','0')+' + λ'+V('1','1','0')+', h: '+V('0','1','1')+' + μ'+V('1','−1','0')+'<br>Richtungen nicht kollinear. Gleichsetzen: 1 + λ = μ, λ = 1 − μ, <b>0 = 1</b> → Widerspruch → <b>windschief</b>.<br>Mit h₂: '+V('0','1','0')+' + μ'+V('1','−1','0')+' wäre die dritte Zeile 0 = 0, dann λ = 0, μ = 1 → Schnittpunkt (1; 0; 0).'}],
+ traps:['Im Raum gibt es keine Koordinatenform für Geraden, nur Parameterform.','Beim Gleichsetzen zwei verschiedene Parameter (λ, μ) benutzen.','Alle drei Gleichungen prüfen, nicht nur zwei.'],
+ src:'Skript HS26 Kap. 5.1, Präsi Kap05 (Def. 5.1.1–5.1.4, Beispiele 5.1.1–5.1.6), Übungen Kap05',
+ vid:[['Geradengleichung aufstellen',MT+'Geradengleichung+Vektoren'],['Lagebeziehung zweier Geraden',MT+'Lagebeziehung+Geraden'],['Windschiefe Geraden',MT+'windschief']],
+ tasks:[
+  {q:'Gerade durch A(1; 2; 3) und B(3; 2; 0) in Parameterform?',h:'Richtung = B − A.',s:'g: <span class="vc">x</span> = (1; 2; 3) + λ(2; 0; −3).'},
+  {q:'Liegt P(5; 2; −3) auf dieser Geraden?',h:'Einsetzen.',s:'1 + 2λ = 5 → λ = 2. Dann 3 − 3·2 = −3 ✓ und 2 = 2 ✓ → <b>ja</b>.'},
+  {q:'Koordinatenform der Geraden im ℝ² durch (2; 1) mit Richtung (1; 3)?',h:'Normalenvektor (3; −1).',s:'3x − y + c = 0, (2; 1): 6 − 1 + c = 0 → <b>3x − y − 5 = 0</b>.'},
+  {q:'g: (0; 0; 0) + λ(1; 2; 1), h: (1; 1; 1) + μ(2; 4; 2). Lage?',h:'Richtungen kollinear.',s:'(2; 4; 2) = 2·(1; 2; 1). (1; 1; 1) auf g? λ = 1 gibt (1; 2; 1) ≠ (1; 1; 1) → <b>parallel</b>.'}]},
+
+{t:'Ebenen',short:'9 Ebenen',tag:'Kapitel 9 · Skript 5.2',
+ idea:'Eine Ebene braucht einen Punkt und zwei Richtungen (Parameterform) oder einen Punkt und einen Normalenvektor (Koordinatenform ax + by + cz + d = 0). Umrechnen geht mit dem Kreuzprodukt. In der SEP kommen Lage von Ebenen und Schnittpunkt Gerade–Ebene fast sicher.',
+ formulas:[['Parameterform','E: <span class="vc">x</span> = A + λ <span class="vc">u</span> + μ <span class="vc">v</span>'],['Koordinatenform','ax + by + cz + d = 0, <span class="vc">n</span> = (a; b; c)'],['Parameter → Koordinate','<span class="vc">n</span> = <span class="vc">u</span> × <span class="vc">v</span>, d aus Punkt A'],
+ ['Lage zweier Ebenen','<span class="vc">n</span>_1, <span class="vc">n</span>_2 kollinear → parallel oder identisch (Punkt prüfen), sonst Schnittgerade'],['Gerade ∩ Ebene','x, y, z der Geraden in die Koordinatenform einsetzen, nach t lösen']],
+ stepsTitle:'Rezept: Schnittpunkt Gerade und Ebene',
+ steps:[['Gerade zeilenweise','x = …, y = …, z = … mit t.'],['In E einsetzen','eine Gleichung in t.'],['Lösen','eine Lösung → Punkt. 0 = 0 → Gerade liegt in E. 0 = c → parallel.'],['t zurück einsetzen','Schnittpunkt angeben und Probe.']],
+ exs:[{t:'Ebene durch drei Punkte',h:'P_1(1; 0; 0), P_2(0; 2; 0), P_3(0; 0; 3)<br><span class="vc">u</span> = '+V('−1','2','0')+', <span class="vc">v</span> = '+V('−1','0','3')+', <span class="vc">n</span> = <span class="vc">u</span> × <span class="vc">v</span> = '+V('6','3','2')+'<br>6x + 3y + 2z + d = 0, P_1: 6 + d = 0 → <b>E: 6x + 3y + 2z − 6 = 0</b>'},
+  {t:'SEP HS20, Aufgabe 2.1: Lage',h:'E_1: 2x + 3y − z − 5 = 0, E_2: <span class="vc">x</span> = '+V('0','−1','2')+' + λ'+V('−1','1','1')+' + μ'+V('1','0','2')+'<br><span class="vc">n</span>_2 = '+V('−1','1','1')+' × '+V('1','0','2')+' = '+V('2','3','−1')+' = <span class="vc">n</span>_1 → parallel oder identisch.<br>Punkt (0; −1; 2) in E_1: 0 − 3 − 2 − 5 = −10 ≠ 0 → <b>echt parallel</b>.'},
+  {t:'SEP HS20, Aufgabe 2.2: Schnittpunkt',h:'E_3: y − 5z − 7 = 0, g: '+V('1','0','−1')+' + t'+V('0','−1','1')+'<br>Einsetzen: −t − 5(−1 + t) − 7 = −6t − 2 = 0 → t = −{{1|3}}<br>S = <b>(1; {{1|3}}; −{{4|3}})</b>. Probe: {{1|3}} + {{20|3}} − 7 = 0 ✓'}],
+ traps:['Bei der Lage zweier Ebenen zuerst Normalenvektoren vergleichen, nicht Parameter gleichsetzen.','d hat das Vorzeichen so, dass der Punkt die Gleichung erfüllt: d = −<span class="vc">n</span> · A.','Fehlt in der Koordinatenform eine Variable (z. B. y − 5z − 7 = 0), ist ihr Koeffizient 0, nicht 1.'],
+ src:'Skript HS26 Kap. 5.2, Präsi Kap05, Übungen Kap05, SEP HS20 Aufgabe 2.1–2.2',
+ vid:[['Ebenengleichung Parameterform',MT+'Ebenengleichung+Parameterform'],['Koordinatenform Ebene',MT+'Koordinatenform+Ebene'],['Schnittpunkt Gerade Ebene',MT+'Schnittpunkt+Gerade+Ebene'],['Lage zweier Ebenen',MT+'Lagebeziehung+Ebenen']],
+ tasks:[
+  {q:'Koordinatenform der Ebene durch A(1; 1; 1) mit <span class="vc">n</span> = (2; −1; 3)?',h:'d = −<span class="vc">n</span> · A.',s:'2 − 1 + 3 = 4 → <b>2x − y + 3z − 4 = 0</b>.'},
+  {q:'Wandle E: <span class="vc">x</span> = (1; 0; 2) + λ(1; 1; 0) + μ(0; 1; 1) in Koordinatenform um.',h:'<span class="vc">n</span> = (1; 1; 0) × (0; 1; 1).',s:'<span class="vc">n</span> = (1; −1; 1), d = −(1 − 0 + 2) = −3 → <b>x − y + z − 3 = 0</b>.'},
+  {q:'Schnittpunkt von g: (0; 0; 0) + t(1; 1; 1) mit E: x + 2y + 3z − 12 = 0?',h:'x = y = z = t.',s:'6t = 12 → t = 2 → <b>S(2; 2; 2)</b>.'},
+  {q:'Lage von E_1: x + y + z = 1 und E_2: 2x + 2y + 2z = 2?',h:'Normalenvektoren und Konstante.',s:'E_2 ist das Doppelte von E_1 → <b>identisch</b>.'}]},
+
+{t:'Abstände',short:'10 Abstände',tag:'Kapitel 10 · Skript 5.3',
+ idea:'Für jeden Abstand gibt es eine feste Formel. Punkt–Ebene geht am schnellsten mit der Hesseschen Normalform: Punkt einsetzen und durch die Länge des Normalenvektors teilen. Für Geraden im Raum braucht man das Kreuzprodukt.',
+ formulas:[['Punkt–Gerade im ℝ²','d = {{&#124;a x_0 + b y_0 + c&#124;|√(a^2 + b^2)}}'],['Punkt–Ebene','d = {{&#124;a x_0 + b y_0 + c z_0 + d&#124;|√(a^2 + b^2 + c^2)}}'],
+ ['Punkt–Gerade im ℝ³','d = {{&#124;<span class="vc">AP</span> × <span class="vc">v</span>&#124;||<span class="vc">v</span>|}} (A Aufpunkt, <span class="vc">v</span> Richtung)'],['Windschiefe Geraden','d = {{&#124;(B − A) · (<span class="vc">u</span> × <span class="vc">v</span>)&#124;||<span class="vc">u</span> × <span class="vc">v</span>|}}']],
+ stepsTitle:'Rezept: Punkte mit gegebenem Abstand finden',
+ steps:[['Allgemeiner Punkt','z. B. auf der z-Achse Q(0; 0; z).'],['In die Abstandsformel','mit dem gewünschten Abstand gleichsetzen.'],['Betrag auflösen','zwei Fälle: + und −.'],['Beide Punkte angeben','meistens zwei Lösungen.']],
+ exs:[{t:'SEP HS20, Aufgabe 2.3',h:'E_4: 2x − y + 2z − 5 = 0, P(2; 1; 3)<br>(a) d = {{&#124;4 − 1 + 6 − 5&#124;|√9}} = <b>{{4|3}}</b><br>(b) Q(0; 0; z): {{&#124;2z − 5&#124;|3}} = {{4|3}} → 2z − 5 = ±4 → z = 4.5 oder z = 0.5<br><b>Q_1(0; 0; 4.5), Q_2(0; 0; 0.5)</b>'},
+  {t:'Windschiefe Geraden aus Kapitel 8',h:'<span class="vc">u</span> × <span class="vc">v</span> = '+V('1','1','0')+' × '+V('1','−1','0')+' = '+V('0','0','−2')+', B − A = '+V('−1','1','1')+'<br>d = {{&#124;0 + 0 − 2&#124;|2}} = <b>1</b>'}],
+ traps:['Betrag im Zähler nicht vergessen.','Die Konstante d der Ebene nicht mit dem Abstand d verwechseln: schreib den Abstand als D.','Punkt–Gerade im Raum: durch |<span class="vc">v</span>| teilen, nicht durch |<span class="vc">v</span>|².'],
+ src:'Skript HS26 Kap. 5.3.1–5.3.4, Präsi Kap05, SEP HS20 Aufgabe 2.3',
+ vid:[['Abstand Punkt Ebene',MT+'Abstand+Punkt+Ebene'],['Hessesche Normalform',MT+'Hessesche+Normalform'],['Abstand Punkt Gerade',MT+'Abstand+Punkt+Gerade'],['Abstand windschiefer Geraden',MT+'Abstand+windschiefe+Geraden']],
+ tasks:[
+  {q:'Abstand von P(1; 2; 3) zur Ebene x + 2y + 2z − 2 = 0?',h:'|1 + 4 + 6 − 2| / 3.',s:'9/3 = <b>3</b>.'},
+  {q:'Abstand von P(0; 0) zur Geraden 3x − y − 6 = 0?',h:'Formel im ℝ².',s:'|−6| / √10 ≈ <b>1.90</b>.'},
+  {q:'Abstand von P(1; 3; 4) zur Geraden g: (1; 0; 0) + λ(0; 1; 0)?',h:'<span class="vc">AP</span> = (0; 3; 4).',s:'<span class="vc">AP</span> × <span class="vc">v</span> = (−4; 0; 0), Länge 4, |<span class="vc">v</span>| = 1 → <b>4</b>.'},
+  {q:'Welche Punkte auf der x-Achse haben von E: 2x + y − 2z + 1 = 0 den Abstand 1?',h:'Q(x; 0; 0).',s:'|2x + 1|/3 = 1 → 2x + 1 = ±3 → <b>x = 1</b> oder <b>x = −2</b>.'}]},
+
+{t:'Prüfungstraining',short:'11 Prüfung',tag:'Kapitel 11 · gemischt',
+ idea:'Die SEP hat 5 Aufgaben in 90 Minuten, typisch: 1 Vektoren, 2 Geraden/Ebenen, 3 Matrizen, 4 LGS, 5 Determinanten oder gemischt. Rechne die alten Prüfungen aus deinem Ordner (SEP 2018, 2020, HS20, HS21) komplett auf Zeit und vergleiche mit den Musterlösungen. Diese Aufgaben sind ein Aufwärmen dazu.',
+ formulas:[['Zeitplan','18 Min pro Aufgabe, am Ende 5 Min Kontrolle'],['8 Seiten Notizen','Formeln aus jedem Kapitel + je ein durchgerechnetes Beispiel']],
+ stepsTitle:'Rezept für die SEP',
+ steps:[['Alle Aufgaben anschauen','mit der sichersten beginnen.'],['Rechenweg zeigen','jeder Schritt gibt Punkte.'],['Probe machen','Kreuzprodukt · Ausgangsvektor = 0, Punkt in Ebene einsetzen, A · A⁻¹ = I.'],['Falsches deutlich streichen','zwei Lösungswege = 0 Punkte.']],
+ exs:[{t:'Wahr oder falsch begründen (SEP HS20, 2)',h:'„<span class="vc">a</span> · (<span class="vc">b</span> × <span class="vc">c</span>) = (<span class="vc">a</span> · <span class="vc">b</span>) × (<span class="vc">a</span> · <span class="vc">c</span>)“: <b>falsch</b>, rechts stehen Zahlen, das Kreuzprodukt von Zahlen gibt es nicht.<br>„Gleicher Betrag → kollinear“: <b>falsch</b>, Gegenbeispiel (1; 0) und (0; 1).'}],
+ traps:['TR im Grad-Modus für Winkel.','Exakte Werte (√30, 4/3) stehen lassen, wenn nicht gerundet verlangt.','Bei Begründungsaufgaben immer ein Gegenbeispiel oder eine Rechnung.'],
+ src:'SEP 2018 + Musterlösung, Prüfung 2020 + Musterlösung, SEP HS20 + Musterlösung, SEP HS21 + Musterlösung, Papula-Klausuraufgaben',
+ vid:[['Vektoren Abiturvorbereitung',MT+'Vektoren+Abitur'],['Matrizen Übersicht',MT+'Matrizen']],
+ tasks:[
+  {q:'Dreieck A(1; 0; 0), B(0; 1; 0), C(0; 0; 1): Fläche und Winkel bei A.',h:'<span class="vc">AB</span> = (−1; 1; 0), <span class="vc">AC</span> = (−1; 0; 1).',s:'<span class="vc">AB</span> × <span class="vc">AC</span> = (1; 1; 1) → Fläche = ½√3 ≈ <b>0.866</b>. cos α = 1/(√2·√2) = 1/2 → <b>α = 60°</b> (gleichseitig).'},
+  {q:'Ebene E durch A, B, C von oben in Koordinatenform und Abstand von O(0; 0; 0) zu E.',h:'<span class="vc">n</span> = (1; 1; 1).',s:'E: x + y + z − 1 = 0. Abstand = 1/√3 ≈ <b>0.577</b>.'},
+  {q:'Löse: x + y − z = 1, 2x + 3y + z = 4, 3x + 4y = 5.',h:'Z3 = Z1 + Z2? Rang prüfen.',s:'Z3 − Z1 − Z2 gibt 0 = 0 → rg = 2, ein Parameter. Z2 − 2Z1: y + 3z = 2 → z = t, y = 2 − 3t, x = 1 − y + z = −1 + 4t → <span class="vc">x</span> = (−1; 2; 0) + t(4; −3; 1).'},
+  {q:'A = '+Mx([['1','2'],['3','4']])+'. Berechne det A, A⁻¹ und löse A <span class="vc">x</span> = (5; 6).',h:'det = −2.',s:'A⁻¹ = −½ '+Mx([['4','−2'],['−3','1']])+' = '+Mx([['−2','1'],['1.5','−0.5']])+'. <span class="vc">x</span> = A⁻¹(5; 6) = (−10 + 6; 7.5 − 3) = <b>(−4; 4.5)</b>.'},
+  {q:'Für welches a hat das LGS mit Matrix '+Mx([['1','1','1'],['1','2','3'],['1','3','a']])+' keine eindeutige Lösung?',h:'Determinante = 0.',s:'det = 1(2a − 9) − 1(a − 3) + 1(3 − 2) = a − 5 → <b>a = 5</b>.'}]}
+];
+
+function taskDone(c,i){return sget('t.'+c+'.'+i,false)}
+function chProgress(c){var n=CH[c].tasks.length,d=0,i;for(i=0;i<n;i++)if(taskDone(c,i))d++;return[d,n]}
+function chipsHTML(){
+ var d=0,n=0,c,p;for(c=0;c<CH.length;c++){p=chProgress(c);d+=p[0];n+=p[1]}
+ var t=new Date(),dd=Math.ceil((EXAM.date-new Date(t.getFullYear(),t.getMonth(),t.getDate()))/864e5);
+ document.getElementById('gbar').style.width=(n?d/n*100:0)+'%';
+ return '<span class="chip"><b>'+d+'</b> von '+n+' Aufgaben</span><span class="chip">'+(dd>0?'Noch <b>'+dd+'</b> Tage bis zur Prüfung':dd===0?'<b>Heute</b> Prüfung':'Prüfung vorbei')+'</span>'+EXAM.chips.map(function(c){return '<span class="chip">'+c+'</span>'}).join('');
+}
+var cur=Math.min(sget('ch',0),CH.length-1);
+function kapHash(){var h=/^#kap(\d+)$/.exec(location.hash);if(h){cur=Math.min(+h[1],CH.length-1);sset('ch',cur);return true}return false}
+kapHash();
+window.addEventListener('hashchange',function(){if(kapHash()){render();window.scrollTo(0,0)}});
+function chHTML(c){
+ var k=CH[c],s='<div class="card"><div class="kap-title"><span class="no">'+k.tag+'</span><h2>'+k.t+'</h2></div>';
+ s+='<div class="idea"><span class="hand">Worum es geht</span><p>'+k.idea+'</p></div>';
+ if(k.plot)s+='<div class="plot">'+PL[k.plot]()+'</div>';
+ if(k.formulas){s+='<div class="fgrid">'+k.formulas.map(function(f){return '<div class="fbox"><span class="hand">'+f[0]+'</span><div'+(k.plain?'':' class="math"')+'>'+f[1]+'</div></div>'}).join('')+'</div>'}
+ if(k.steps){s+='<h3>'+k.stepsTitle+'</h3>'+k.steps.map(function(t,i){return '<div class="step"><i>'+(i+1)+'</i><div><b>'+t[0]+'</b><span>'+t[1]+'</span></div></div>'}).join('')}
+ (k.exs||[]).forEach(function(e){s+='<div class="ex"><h3>'+e.t+'</h3><div>'+e.h+'</div>'+(e.plot?'<div class="plot">'+PL[e.plot]()+'</div>':'')+'</div>'});
+ s+='<div class="trap"><span class="hand">Typische Fallen</span><ul style="margin:4px 0 0;padding-left:1.2rem">'+k.traps.map(function(t){return '<li>'+t+'</li>'}).join('')+'</ul></div>';
+ if(k.src)s+='<p class="small muted">Grundlage aus deinen Unterlagen: '+k.src+'</p>';
+ var out=m(s);
+ if(k.vid&&k.vid.length)out+='<div><h3>Videos</h3><p class="small muted">'+(VIDNOTE||'')+'</p><div class="vid">'+k.vid.map(function(v){return '<a href="'+v[1]+'" target="_blank" rel="noopener">▶ '+v[0]+'</a>'}).join('')+'</div></div>';
+ s='<h3>Aufgaben</h3>';
+ k.tasks.forEach(function(t,i){var d=taskDone(c,i);
+  s+='<div class="task'+(d?' done':'')+'" id="task-'+c+'-'+i+'"><div class="q"><b>'+(i+1)+'</b><div>'+t.q+'</div></div>'+
+  '<details><summary>Tipp</summary><div class="body">'+t.h+'</div></details>'+
+  '<details><summary>Lösung</summary><div class="body">'+t.s+'</div></details>'+
+  '<label class="chk"><input type="checkbox" data-task="'+c+'.'+i+'"'+(d?' checked':'')+'> Aufgabe geschafft</label></div>'});
+ s+='<div class="nav"><button class="btn" data-go="'+(c-1)+'"'+(c===0?' disabled':'')+'>← Zurück</button><button class="btn pri" data-go="'+(c+1)+'"'+(c===CH.length-1?' disabled':'')+'>Weiter →</button></div></div>';
+ return out+m(s);
+}
+function render(){
+ document.getElementById('chips').innerHTML=chipsHTML();
+ var s='<div class="chsel">'+CH.map(function(k,i){var p=chProgress(i);return '<button data-go="'+i+'" title="'+k.t.replace(/"/g,'')+'" aria-current="'+(i===cur)+'"><span class="dot '+(p[0]===p[1]?'all':p[0]?'part':'')+'"></span>'+(k.short||i)+'</button>'}).join('')+'</div>';
+ document.getElementById('view').innerHTML=s+chHTML(cur);
+}
+document.addEventListener('click',function(e){
+ var b=e.target.closest('[data-go]');if(b&&!b.disabled){cur=+b.dataset.go;sset('ch',cur);render();window.scrollTo(0,0)}
+});
+document.addEventListener('change',function(e){
+ var t=e.target;
+ if(t.dataset.task){var p=t.dataset.task.split('.');sset('t.'+p[0]+'.'+p[1],t.checked);
+  document.getElementById('task-'+p[0]+'-'+p[1]).classList.toggle('done',t.checked);document.getElementById('chips').innerHTML=chipsHTML();
+  var dots=document.querySelectorAll('.chsel .dot');CH.forEach(function(k,i){var q=chProgress(i);dots[i].className='dot '+(q[0]===q[1]?'all':q[0]?'part':'')})}
+});
+render();
+</script>

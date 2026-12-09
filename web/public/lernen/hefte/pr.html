@@ -1,0 +1,473 @@
+<title>Programmieren 1 Lernheft</title>
+<meta name="claude:search" content="Interaktives Lernheft zur Prüfungsvorbereitung mit Kapiteln aus Idee, Formeln, Rezept, Beispielen, Fallen und Aufgaben mit aufklappbaren Lösungen. Man arbeitet Kapitel für Kapitel durch und hakt Aufgaben ab. Helles, nüchternes Layout wie ein Studienskript.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&display=swap">
+<script src="../dr-sync.js" data-pfx="prog1." data-heft="pr"></script>
+<style>
+/* Nüchternes Studienunterlagen-Layout: weisses Papier, eine dunkelblaue Akzentfarbe, klare Hierarchie, nur helles Design */
+:root{
+--paper:#f5f6f8;--ink:#1d2433;--muted:#5d6676;--line:#dfe3ea;--card:#ffffff;--panel:#f7f8fa;
+--blue:#1f3f73;--blue-soft:#eef2f8;--red:#a63a32;--red-soft:#fbf3f2;--green:#2f6b4a;--green-soft:#f1f7f3;--amber:#8a6420;--amber-soft:#faf6ee;
+--s-an:#1f3f73;--s-la:#4f4a86;--s-db:#2c6670;--s-pr:#8a5a2b;--s-ex:#3f6b45;--s-ds:#7a3d5c;
+--fd:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif;--fb:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif;--fh:'IBM Plex Sans',system-ui,sans-serif;--fm:'STIX Two Text','Times New Roman',serif;--fc:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;
+color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 var(--fb);
+padding-block:28px 72px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+h1,h2,h3,h4{font-family:var(--fd);line-height:1.25;margin:0;text-wrap:balance;color:var(--ink)}
+h1{font-size:1.75rem;font-weight:700;letter-spacing:-.01em}h2{font-size:1.35rem;font-weight:700}h3{font-size:1.02rem;font-weight:600}
+p{margin:0}a{color:var(--blue)}
+.muted{color:var(--muted)}.small{font-size:.875rem}
+.hand{font:600 .72rem/1.3 var(--fb);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:22px 24px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.head{display:flex;flex-direction:column;gap:10px;padding-bottom:6px}
+.head>.hand{color:var(--blue)!important}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:4px;padding:3px 10px;font-size:.82rem;color:var(--muted)}
+.chip b{color:var(--ink);font-weight:600}
+.bar{height:4px;border-radius:2px;background:var(--line);overflow:hidden}.bar span{display:block;height:100%;background:var(--blue);width:0;transition:width .3s}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tabs button{font:600 .95rem var(--fd);background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:10px 14px;color:var(--muted);cursor:pointer}
+.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--blue)}
+button{font:inherit;color:var(--ink)}
+button:focus-visible,summary:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.btn{font-weight:600;font-size:.92rem;border-radius:4px;border:1px solid var(--line);background:var(--card);padding:8px 14px;cursor:pointer}
+.btn.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn:disabled{opacity:.4;cursor:default}
+/* Kapitelwahl */
+.chsel{display:flex;gap:4px;flex-wrap:wrap}
+.chsel button{border:1px solid var(--line);background:var(--card);border-radius:4px;padding:5px 10px;cursor:pointer;font-weight:500;font-size:.85rem;display:flex;gap:6px;align-items:center;color:var(--muted)}
+.chsel button[aria-current="true"]{border-color:var(--blue);color:var(--blue);background:var(--blue-soft);font-weight:600}
+.chsel .dot{width:7px;height:7px;border-radius:50%;background:var(--line)}.chsel .dot.part{background:var(--amber)}.chsel .dot.all{background:var(--green)}
+/* Inhalt */
+.kap-title{display:flex;flex-direction:column;gap:4px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.kap-title .no{font:600 .72rem/1.3 var(--fb);letter-spacing:.09em;text-transform:uppercase;color:var(--blue)}
+.idea{background:var(--panel);border-left:3px solid var(--blue);padding:12px 16px;display:flex;flex-direction:column;gap:4px}
+.idea .hand{color:var(--blue)}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.fbox{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:10px 14px;display:flex;flex-direction:column;gap:4px;min-width:0;overflow-x:auto}
+.fbox .hand{color:var(--muted)}
+.math{font-family:var(--fm);font-size:1.12rem;line-height:1.85}
+.step{display:grid;grid-template-columns:1.8rem 1fr;gap:12px;align-items:start}
+.step>i{font-style:normal;font-weight:600;font-size:.85rem;width:1.8rem;height:1.8rem;border-radius:50%;border:1.5px solid var(--blue);color:var(--blue);display:grid;place-items:center}
+.step>div{display:flex;flex-direction:column;gap:1px;min-width:0}
+.trap{background:var(--red-soft);border-left:3px solid var(--red);padding:10px 16px}
+.trap .hand{color:var(--red)}
+.ex{border:1px solid var(--line);border-radius:4px;padding:14px 16px;display:flex;flex-direction:column;gap:8px;background:var(--card)}
+.ex h3::before{content:"Beispiel · ";color:var(--muted);font-weight:500}
+.plot{overflow-x:auto}.plot svg{width:100%;height:auto;min-width:420px;display:block}
+.fr{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;margin:0 2px;line-height:1.25}
+.fr>span:first-child{border-bottom:1.2px solid currentColor;padding:0 3px}.fr>span:last-child{padding:0 3px}
+.ov{border-top:1.2px solid currentColor;padding-top:1px}
+sup,sub{line-height:0}
+.vid{display:flex;gap:6px;flex-wrap:wrap}
+.vid a{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:5px 11px;text-decoration:none;font-weight:500;font-size:.88rem}
+.vid a:hover{border-color:var(--blue)}
+.task{border:1px solid var(--line);border-radius:4px;padding:14px 16px;display:flex;flex-direction:column;gap:8px;background:var(--card)}
+.task.done{border-color:#b9d3c3;background:var(--green-soft)}
+.task .q{display:flex;gap:12px;align-items:flex-start}
+.task .q>b{font-weight:600;font-size:.85rem;color:var(--blue);border:1px solid var(--blue);border-radius:3px;padding:0 7px;flex:none;margin-top:2px}
+details>summary{cursor:pointer;font-weight:500;font-size:.92rem;color:var(--blue);padding:2px 0}
+details .body{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:10px 14px;margin-top:6px;display:flex;flex-direction:column;gap:4px}
+.chk{display:flex;gap:8px;align-items:center;font-size:.9rem;color:var(--muted);cursor:pointer}
+.chk input{width:1rem;height:1rem;accent-color:var(--blue)}
+.nav{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:.92rem}th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{font-size:.74rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.scroll{overflow-x:auto}
+/* Plan */
+.legend{display:flex;gap:8px;flex-wrap:wrap}
+.tag{display:inline-block;border-radius:3px;padding:0 6px;font-size:.74rem;font-weight:600;color:#fff;white-space:nowrap}
+.tag.an{background:var(--s-an)}.tag.la{background:var(--s-la)}.tag.db{background:var(--s-db)}.tag.pr{background:var(--s-pr)}.tag.ex{background:var(--s-ex)}.tag.ds{background:var(--s-ds)}
+.hbar{display:grid;grid-template-columns:11.5rem 1fr 3.4rem;gap:8px;align-items:center;font-size:.9rem}
+.hbar .t{height:10px;background:var(--line);border-radius:2px;overflow:hidden}.hbar .t span{display:block;height:100%}
+.week{display:flex;flex-direction:column;gap:8px}
+.day{display:grid;grid-template-columns:1.4rem 4.4rem 1fr;gap:8px;padding:10px 0;border-bottom:1px solid var(--line);align-items:start}
+.day.today{background:var(--blue-soft);padding-inline:8px}
+.day.exam{background:var(--red-soft);padding-inline:8px}
+.day.off{color:var(--muted)}
+.day input{width:1rem;height:1rem;accent-color:var(--blue);margin-top:.3rem}
+.day .d{font-weight:600;line-height:1.2}.day .d small{display:block;font-weight:400;color:var(--muted)}
+.day .blk{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:.94rem}
+.day .blk div{display:flex;gap:6px;flex-wrap:wrap;align-items:baseline}
+.day .time{font-family:var(--fc);color:var(--muted);font-size:.8rem;white-space:nowrap}
+.phase{font-weight:700;margin-top:12px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.phase span{font-weight:400;font-size:.88rem;color:var(--muted)}
+@media(max-width:520px){.card{padding:16px}.day{grid-template-columns:1.4rem 1fr}.day .blk{grid-column:2}.hbar{grid-template-columns:8.5rem 1fr 3rem}.hbar .tag{white-space:normal}}
+@media(prefers-reduced-motion:reduce){.bar span{transition:none}}
+/* SVG */
+.sv-grid{stroke:#e8ebf0;stroke-width:1}.sv-ax{stroke:var(--ink);stroke-width:1.3}
+.sv-t{fill:var(--muted);font:12px var(--fb)}.sv-l{fill:var(--ink);font:500 13px var(--fb)}
+.sv-c{fill:none;stroke:var(--blue);stroke-width:2.2}.sv-r{fill:none;stroke:var(--red);stroke-width:2}.sv-g{fill:none;stroke:var(--green);stroke-width:2}
+.sv-dash{stroke-dasharray:6 5}
+.sv-fill{fill:var(--blue);fill-opacity:.08}.sv-rect{fill:#f4f1ea;stroke:#9a8a66;stroke-width:1.2}
+.m-blue{fill:var(--blue)}.m-red{fill:var(--red)}.m-green{fill:var(--green)}.m-open{fill:var(--card);stroke:var(--red);stroke-width:2}
+.sv-bar{fill:var(--blue);fill-opacity:.7}
+.code,pre.code{font:13.5px/1.55 var(--fc);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:10px 14px;overflow-x:auto;white-space:pre;margin:4px 0;color:var(--ink)}
+code{font:.9em var(--fc);background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:0 4px}
+.fbox .code{background:var(--panel)}
+.links{display:flex;flex-direction:column;gap:4px}
+</style>
+
+<main>
+<div class="head">
+ <div class="hand" style="color:var(--red)">Programming 1 (Python) · Prüfung Do 28.01.2027, 08:30–10:00</div>
+ <h1>Programmieren 1: alles für die Schlussprüfung</h1>
+ <p class="muted">Aufgebaut auf deinen Vorlesungen und Praktika SW1–13, deinen eigenen Lösungen, den Cheat Sheets und dem Test Exam P06. Pro Kapitel: Idee, Code-Bausteine, Rezept, Beispiel, Fallen, Aufgaben.</p>
+ <div class="chips" id="chips"></div>
+ <div class="bar" aria-hidden="true"><span id="gbar"></span></div>
+</div>
+<section id="view"></section>
+</main>
+<script>
+var PFX='prog1.';
+/* ---------- Speicher (nur Komfort, Seite läuft auch ohne) ---------- */
+var mem={};
+function sget(k,d){try{var v=localStorage.getItem(PFX+k);return v===null?(k in mem?mem[k]:d):JSON.parse(v)}catch(e){return k in mem?mem[k]:d}}
+function sset(k,v){mem[k]=v;try{localStorage.setItem(PFX+k,JSON.stringify(v))}catch(e){}}
+
+/* ---------- Mini-Mathe-Schreibweise ---------- */
+/* {{zähler|nenner}} Bruch, ^(..) / ^x hoch, _(..) / _x tief, √(..) Wurzel */
+function m(s){
+ var keep=[];s=s.replace(/<(pre|code)\b[\s\S]*?<\/\1>/g,function(x){keep.push(x);return '\u0001'+(keep.length-1)+'\u0002'});
+ var re=/\{\{([^{}|]*)\|([^{}]*)\}\}/,p;
+ while((p=s.replace(re,'<span class="fr"><span>$1</span><span>$2</span></span>'))!==s)s=p;
+ s=s.replace(/\^\(([^()]*)\)/g,'<sup>$1</sup>').replace(/\^(-?\w)/g,'<sup>$1</sup>');
+ s=s.replace(/_\(([^()]*)\)/g,'<sub>$1</sub>').replace(/_(\w)(?!\w)/g,'<sub>$1</sub>');
+ while((p=s.replace(/√\(([^()]*)\)/g,'√<span class="ov">$1</span>'))!==s)s=p;
+ return s.replace(/\u0001(\d+)\u0002/g,function(_,i){return keep[+i]});
+}
+
+/* ---------- Diagramme ---------- */
+var pid=0;
+function plot(o){
+ var W=o.w||600,H=o.h||330,P={l:34,r:14,t:14,b:26},id='c'+(++pid);
+ var x0=o.x0,x1=o.x1,y0=o.y0,y1=o.y1;
+ function sx(x){return P.l+(x-x0)/(x1-x0)*(W-P.l-P.r)}
+ function sy(y){return H-P.b-(y-y0)/(y1-y0)*(H-P.t-P.b)}
+ var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+(o.alt||'Diagramm')+'"><defs><clipPath id="'+id+'"><rect x="'+P.l+'" y="'+P.t+'" width="'+(W-P.l-P.r)+'" height="'+(H-P.t-P.b)+'"/></clipPath></defs>';
+ var i,stx=o.stx||1,sty=o.sty||1;
+ for(i=Math.ceil(x0/stx);i*stx<=x1;i++){var X=sx(i*stx);s+='<line class="sv-grid" x1="'+X+'" x2="'+X+'" y1="'+P.t+'" y2="'+(H-P.b)+'"/>';if(i)s+='<text class="sv-t" x="'+X+'" y="'+(H-8)+'" text-anchor="middle">'+(+(i*stx).toFixed(2))+'</text>'}
+ for(i=Math.ceil(y0/sty);i*sty<=y1;i++){var Y=sy(i*sty);s+='<line class="sv-grid" y1="'+Y+'" y2="'+Y+'" x1="'+P.l+'" x2="'+(W-P.r)+'"/>';if(i)s+='<text class="sv-t" x="'+(P.l-6)+'" y="'+(Y+4)+'" text-anchor="end">'+(+(i*sty).toFixed(2))+'</text>'}
+ if(x0<=0&&x1>=0)s+='<line class="sv-ax" x1="'+sx(0)+'" x2="'+sx(0)+'" y1="'+P.t+'" y2="'+(H-P.b)+'"/>';
+ if(y0<=0&&y1>=0)s+='<line class="sv-ax" x1="'+P.l+'" x2="'+(W-P.r)+'" y1="'+sy(0)+'" y2="'+sy(0)+'"/>';
+ s+='<g clip-path="url(#'+id+')">';
+ (o.rects||[]).forEach(function(r){s+='<rect class="sv-rect" x="'+sx(r.x0)+'" y="'+sy(r.y1)+'" width="'+(sx(r.x1)-sx(r.x0))+'" height="'+(sy(r.y0)-sy(r.y1))+'"/>'});
+ if(o.fill){var a=o.fill.a,b=o.fill.b,pts=[],n=80;for(i=0;i<=n;i++){var xx=a+(b-a)*i/n;pts.push(sx(xx)+','+sy(o.fill.f(xx)))}
+  pts.push(sx(b)+','+sy(0));pts.push(sx(a)+','+sy(0));s+='<polygon class="sv-fill" points="'+pts.join(' ')+'"/>'}
+ (o.vlines||[]).forEach(function(x){s+='<line class="sv-r sv-dash" x1="'+sx(x)+'" x2="'+sx(x)+'" y1="'+P.t+'" y2="'+(H-P.b)+'"/>'});
+ (o.curves||[]).forEach(function(c){
+  var N=500,d='',pen=false,py=null,span=y1-y0;
+  for(i=0;i<=N;i++){var x=x0+(x1-x0)*i/N,y=c.f(x);
+   if(!isFinite(y)||y>y1+span||y<y0-span||(py!==null&&Math.abs(y-py)>span*1.2)){pen=false;py=null;continue}
+   d+=(pen?'L':'M')+sx(x).toFixed(1)+' '+sy(y).toFixed(1);pen=true;py=y}
+  s+='<path class="'+(c.cls||'sv-c')+(c.dash?' sv-dash':'')+'" d="'+d+'"/>'});
+ s+='</g>';
+ (o.marks||[]).forEach(function(k){var cx=sx(k.x),cy=sy(k.y);
+  s+='<circle cx="'+cx+'" cy="'+cy+'" r="5.5" class="'+(k.open?'m-open':(k.cls||'m-red'))+'"/>';
+  if(k.t)s+='<text class="sv-l" x="'+(cx+(k.dx===undefined?9:k.dx))+'" y="'+(cy+(k.dy===undefined?-9:k.dy))+'">'+k.t+'</text>'});
+ (o.labels||[]).forEach(function(k){s+='<text class="sv-l" x="'+sx(k.x)+'" y="'+sy(k.y)+'">'+k.t+'</text>'});
+ return s+'</svg>';
+}
+function barsSum(){ /* Teilsummen von 1 + 1/2 + 1/4 + ... */
+ var W=600,H=250,P={l:34,b:26,t:14,r:14},n=8,s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Teilsummen nähern sich 2">';
+ function sy(v){return H-P.b-v/2.2*(H-P.t-P.b)}
+ var bw=(W-P.l-P.r)/n,sum=0;
+ s+='<line class="sv-ax" x1="'+P.l+'" x2="'+(W-P.r)+'" y1="'+sy(0)+'" y2="'+sy(0)+'"/>';
+ for(var k=1;k<=n;k++){sum+=Math.pow(.5,k-1);var x=P.l+(k-1)*bw+6;
+  s+='<rect class="sv-bar" x="'+x+'" y="'+sy(sum)+'" width="'+(bw-12)+'" height="'+(sy(0)-sy(sum))+'"/>';
+  s+='<text class="sv-t" x="'+(x+(bw-12)/2)+'" y="'+(H-8)+'" text-anchor="middle">s'+k+'</text>';
+  s+='<text class="sv-l" x="'+(x+(bw-12)/2)+'" y="'+(sy(sum)-5)+'" text-anchor="middle">'+(+sum.toFixed(3))+'</text>'}
+ s+='<line class="sv-r sv-dash" x1="'+P.l+'" x2="'+(W-P.r)+'" y1="'+sy(2)+'" y2="'+sy(2)+'"/><text class="sv-l" x="'+(P.l+4)+'" y="'+(sy(2)-6)+'" style="fill:var(--red)">Grenzwert 2</text></svg>';
+ return s;
+}
+
+var PL={};
+function esc(x){return x.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+function C(x){return '<pre class="code">'+esc(x)+'</pre>'}
+function K(x){return '<code>'+esc(x)+'</code>'}
+var VIDNOTE='';
+VIDNOTE='Die Links öffnen eine YouTube-Suche zum Thema (Python gibt es bei MathemaTrick nicht). Probiere jedes Beispiel selbst in Spyder oder PyCharm aus.';
+var YT='https://www.youtube.com/results?search_query=';
+var EXAM={date:new Date(2027,0,28),chips:['Do 28.01.2027, 08:30–10:00','laut Test Exam P06: 90 Min, 80 Punkte, auf Papier','Code von Hand schreiben, Anhang mit Python-Funktionen']};
+
+PL.eva=function(){var s='<svg viewBox="0 0 600 120" role="img" aria-label="EVA-Prinzip: Eingabe, Verarbeitung, Ausgabe">',b=[['Eingabe','input(), Datei',20],['Verarbeitung','Variablen, if, Schleifen',220],['Ausgabe','print(), Datei',420]];
+ b.forEach(function(x,i){s+='<rect x="'+x[2]+'" y="25" width="160" height="70" rx="8" class="sv-rect"/><text class="sv-l" x="'+(x[2]+80)+'" y="55" text-anchor="middle">'+x[0]+'</text><text class="sv-t" x="'+(x[2]+80)+'" y="75" text-anchor="middle">'+x[1]+'</text>';
+  if(i<2)s+='<line class="sv-ax" x1="'+(x[2]+165)+'" y1="60" x2="'+(x[2]+208)+'" y2="60"/><path d="M'+(x[2]+215)+' 60 L'+(x[2]+204)+' 54 L'+(x[2]+204)+' 66Z" style="fill:var(--ink)"/>'});
+ return s+'</svg>'};
+PL.names=function(){var s='<svg viewBox="0 0 600 170" role="img" aria-label="Zwei Namen zeigen auf dieselbe Liste">';
+ s+='<rect x="40" y="30" width="90" height="36" rx="6" class="sv-fill" style="stroke:var(--blue)"/><text class="sv-l" x="85" y="53" text-anchor="middle">a</text>';
+ s+='<rect x="40" y="100" width="90" height="36" rx="6" class="sv-fill" style="stroke:var(--blue)"/><text class="sv-l" x="85" y="123" text-anchor="middle">b</text>';
+ s+='<rect x="330" y="60" width="200" height="46" rx="6" class="sv-rect"/><text class="sv-l" x="430" y="89" text-anchor="middle">[1, 2, 3]</text>';
+ s+='<line class="sv-ax" x1="132" y1="48" x2="322" y2="76"/><line class="sv-ax" x1="132" y1="118" x2="322" y2="92"/><path d="M328 77 L317 71 L318 82Z" style="fill:var(--ink)"/><path d="M328 91 L318 86 L318 97Z" style="fill:var(--ink)"/>';
+ s+='<text class="sv-t" x="200" y="160">b = a  → kein Kopieren, beide Namen zeigen auf dasselbe Objekt</text>';
+ return s+'</svg>'};
+
+var CH=[
+{t:'Programme, Variablen und Ein-/Ausgabe',short:'0 Grundlagen',tag:'Kapitel 0 · SW1–2',plain:1,
+ idea:'Ein Programm verarbeitet Eingaben zu Ausgaben (EVA). Python liest dein Skript von oben nach unten. Eine Variable ist in Python nur ein Name, der auf ein Objekt zeigt. Das ist die Grundlage für viele Fangfragen in der Prüfung.',
+ plot:'eva',
+ formulas:[['Zuweisung',C('x = 9      # Name x zeigt auf das Objekt 9\ny = x      # y zeigt auf dasselbe Objekt\nx = x + 2  # x zeigt jetzt auf 11, y bleibt 9')],['Ein-/Ausgabe',C('name = input("Name? ")   # liefert immer einen str!\nalter = int(input("Alter? "))\nprint("Hallo", name, alter)')],
+ ['Begriffe','<b>Statement</b>: tut etwas (Zuweisung, if)<br><b>Expression</b>: ergibt einen Wert (3 + 4)<br><b>Argument</b>: Wert für eine Funktion<br><b>Literal</b>: fest geschriebener Wert ("Hallo", 42)'],['Namen (PEP8)','Variablen und Funktionen: '+K('klein_mit_unterstrich')+'<br>Konstanten: '+K('GROSS_MIT_UNTERSTRICH')]],
+ stepsTitle:'Rezept: Code von Hand verfolgen (Trace)',
+ steps:[['Tabelle zeichnen','eine Spalte pro Variable.'],['Zeile für Zeile','neuen Wert eintragen, alten durchstreichen.'],['Typ notieren','7 (int), 7.0 (float), "7" (str).'],['print-Ausgabe','genau so hinschreiben, wie sie erscheint.']],
+ exs:[{t:'Namen und Objekte',h:'Bei Zahlen ist das egal, weil man sie nicht verändern kann. Bei Listen ist es wichtig:'+C('a = [1, 2, 3]\nb = a\nb.append(4)\nprint(a)   # [1, 2, 3, 4]  a hat sich auch geändert!'),plot:'names'}],
+ traps:['input() gibt immer einen String zurück. Für Rechnungen int() oder float() verwenden.','Ein Objekt kann mehrere Namen haben (Test Exam, Mixed Pickles 1: Aussage ist falsch).','print("a", "b") setzt automatisch ein Leerzeichen dazwischen.'],
+ src:'SW1 PPRG ComputerBasics.pdf, SW1 PythonCheatSheet.pdf, SW2 V02 Variables.pdf, SW2 P02 VariablesExpressions.pdf',
+ vid:[['Python Variablen Anfänger',YT+'python+variablen+anfänger+deutsch'],['Python input print',YT+'python+input+print+deutsch']],
+ tasks:[
+  {q:'Was ist der Wert von y?'+C('x = 9\ny = x\nx = x + 2'),h:'y wurde vor der Änderung zugewiesen.',s:'<b>9</b> (int).'},
+  {q:'Statement oder Expression? (a) '+K('x = 5')+' (b) '+K('x * 2 + 1')+' (c) '+K('len("abc")'),h:'Ergibt es einen Wert?',s:'(a) Statement · (b) Expression · (c) Expression (Funktionsaufruf mit Wert 3).'},
+  {q:'Schreibe ein Programm, das zwei Zahlen einliest und ihre Summe ausgibt.',h:'float(input(...)).',s:C('a = float(input("Erste Zahl: "))\nb = float(input("Zweite Zahl: "))\nprint("Summe:", a + b)')},
+  {q:'Was gibt dieser Code aus?'+C('a = [5, 6]\nb = a\na.append(7)\nprint(len(b))'),h:'a und b sind dieselbe Liste.',s:'<b>3</b>.'}]},
+
+{t:'Datentypen und Ausdrücke',short:'1 Datentypen',tag:'Kapitel 1 · SW3',plain:1,
+ idea:'Python kennt vier Grundtypen: int, float, bool und str. Bei Ausdrücken musst du immer wissen, welcher Typ herauskommt. Genau das fragt Aufgabe 3 im Test Exam (15 Punkte): „Wert von e?“ mit Typ.',
+ formulas:[['Grundtypen','int: 7 · float: 7.0 · bool: True/False · str: "7"'],['Division',C('7 / 2    # 3.5   (immer float)\n7 // 2   # 3     (ganzzahlig)\n7 % 2    # 1     (Rest)\n2 ** 3   # 8     (Potenz)')],
+ ['Rangfolge','** → * / // % → + − → Vergleiche → not → and → or'],['Umwandlung',C('int(22.9)   # 22  (schneidet ab, rundet nicht!)\nfloat("3")  # 3.0\nstr(42)     # "42"\nround(2.5)  # 2   (rundet zur geraden Zahl)')],['float ist ungenau',C('0.1 + 0.2 == 0.3   # False!')]],
+ stepsTitle:'Rezept: Ausdruck auswerten',
+ steps:[['Rangfolge markieren','Klammern setzen, wo Python sie implizit setzt.'],['Innen nach aussen rechnen','Zwischenergebnisse mit Typ.'],['Typregel','sobald ein float oder / beteiligt ist → float.'],['Ergebnis mit Typ','z. B. −1.0 (float).']],
+ exs:[{t:'Test Exam Aufgabe 3',h:C('x = 7\ny = 3\ne = x - y / y - x        # 7 - 1.0 - 7 = -1.0  (float)\n\na = [1, 2, 3, 4, 5]\ne = not len(a) % 2 > 0   # not (1 > 0) = False  (bool)\n                         # len(a) % 2 > 0 fragt: Ist die Länge ungerade?\n\nd = 2.3456789\ns = 2\ne = int(d * 10**s + 0.5) / 10.0**s   # int(235.07) / 100.0 = 2.35\n                         # s = Anzahl Nachkommastellen beim Runden\n\nresultat = k - k % n     # grösste Zahl <= k, die durch n teilbar ist')}],
+ traps:['x − y / y − x ist nicht (x − y)/(y − x): Punkt vor Strich!','int() schneidet ab: int(−2.7) = −2.','"3" + 4 gibt einen TypeError, "3" * 4 gibt "3333".'],
+ src:'SW3 V03 DatatypesAndDebugging.pdf, SW3 P03 DataTypes.pdf, P06 Test Exam Aufgabe 3',
+ vid:[['Python Datentypen',YT+'python+datentypen+int+float+str+deutsch'],['Python Operatoren Modulo',YT+'python+modulo+ganzzahldivision+deutsch']],
+ tasks:[
+  {q:'Wert und Typ: '+K('17 // 5')+', '+K('17 % 5')+', '+K('17 / 5')+', '+K('2 ** 4 / 2'),h:'/ ist immer float.',s:'3 (int), 2 (int), 3.4 (float), 8.0 (float).'},
+  {q:'Wert und Typ: '+K('3 + 4 * 2 > 10 and not False'),h:'Erst rechnen, dann vergleichen, dann logisch.',s:'11 > 10 → True, not False → True, True and True → <b>True</b> (bool).'},
+  {q:'Was gibt '+K('print("" + str(int(22.5)) + " (" + str(22.5) + ")")')+' aus? Fehler?',h:'int(22.5) = 22.',s:'Kein Fehler. Ausgabe: <b>22 (22.5)</b>.'},
+  {q:'Schreibe einen Ausdruck, der prüft, ob eine Zahl n gerade ist.',h:'Modulo.',s:K('n % 2 == 0')},
+  {q:'Runde x = 3.14159 mit der Technik aus dem Test Exam auf 3 Nachkommastellen.',h:'s = 3.',s:K('int(x * 10**3 + 0.5) / 10.0**3')+' → <b>3.142</b>'}]},
+
+{t:'Strings',short:'2 Strings',tag:'Kapitel 2 · SW3',plain:1,
+ idea:'Ein String ist eine Folge von Zeichen. Man kann auf einzelne Zeichen zugreifen (Index), Teile ausschneiden (Slicing) und viele Methoden benutzen. Strings sind unveränderlich: jede Methode gibt einen neuen String zurück.',
+ formulas:[['Index',C('s = "Python"\ns[0]    # "P"\ns[-1]   # "n"  (von hinten)\nlen(s)  # 6')],['Slicing [start:stop:step]',C('s[1:4]   # "yth"  (stop exklusiv)\ns[:2]    # "Py"\ns[::-1]  # "nohtyP"  (umgedreht)')],
+ ['Methoden',C('s.upper()  s.lower()  s.strip()\ns.replace("P", "J")   s.split(",")\ns.startswith("Py")    s.endswith(".txt")\ns.find("th")          s.isdigit()\n",".join(["a", "b"])  # "a,b"')],['Formatieren',C('name, n = "Alex", 3\nprint(f"{name} hat {n} Punkte")')]],
+ stepsTitle:'Rezept: String Zeichen für Zeichen bearbeiten',
+ steps:[['Ergebnis-Variable','leer starten: '+K('result = ""')],['Schleife','for zeichen in text:'],['Bedingung','nur passende Zeichen anhängen.'],['Zurückgeben','return result.']],
+ exs:[{t:'Vokale zählen',h:C('def count_vowels(text):\n    count = 0\n    for ch in text.lower():\n        if ch in "aeiou":\n            count += 1\n    return count\n\nprint(count_vowels("Programmieren"))   # 5')}],
+ traps:['s[1:4] enthält Index 4 nicht.','s[0] = "J" geht nicht (immutable). Neuen String bauen: "J" + s[1:].','split() ohne Argument trennt bei allen Leerzeichen.'],
+ src:'SW3 V03 DatatypesAndDebugging.pdf (Strings sind Sequenzen), SW3 P03 Aufgabe 2.3 String Operations: Slicing and More, Cheat Sheet',
+ vid:[['Python Strings Slicing',YT+'python+string+slicing+deutsch'],['Python String Methoden',YT+'python+string+methoden+deutsch']],
+ tasks:[
+  {q:'s = "Winterthur". Was ergeben s[0], s[-4:], s[2:5], s[::2]?',h:'Index ab 0.',s:'"W", "thur", "nte", "Wnetu".'},
+  {q:'Schreibe eine Funktion, die True zurückgibt, wenn ein Wort ein Palindrom ist (z. B. "Anna").',h:'lower() und [::-1].',s:C('def is_palindrome(word):\n    w = word.lower()\n    return w == w[::-1]')},
+  {q:'Was gibt '+K('"a,b,,c".split(",")')+' zurück?',h:'Leere Teile bleiben.',s:K("['a', 'b', '', 'c']")},
+  {q:'Wandle "12.5;7.25;3" in eine Liste von floats um.',h:'split, dann float.',s:C('teile = "12.5;7.25;3".split(";")\nzahlen = []\nfor t in teile:\n    zahlen.append(float(t))\n# [12.5, 7.25, 3.0]')}]},
+
+{t:'Verzweigungen',short:'3 if / else',tag:'Kapitel 3 · SW4',plain:1,
+ idea:'Mit if, elif und else entscheidet das Programm, welcher Block läuft. Die Einrückung (4 Leerzeichen) bestimmt, was zum Block gehört. Bedingungen verknüpft man mit and, or und not.',
+ formulas:[['Aufbau',C('if temp > 25:\n    print("Badi")\nelif temp > 15:\n    print("Spaziergang")\nelse:\n    print("Kino")')],['Vergleiche','== != &lt; &lt;= &gt; &gt;= · in · is'],['Logik','and: beide wahr · or: mindestens eines · not: umdrehen'],['Kurzform','0 &lt;= x &lt; 10 ist erlaubt']],
+ stepsTitle:'Rezept: Fallunterscheidung',
+ steps:[['Fälle auflisten','Welche Bereiche gibt es?'],['Reihenfolge','den speziellsten oder höchsten Fall zuerst.'],['elif statt mehrere if','sonst können mehrere Blöcke laufen.'],['Doppelpunkt + Einrückung','nicht vergessen.']],
+ exs:[{t:'Note aus Punkten',h:C('def note(punkte, maximum):\n    n = punkte / maximum * 5 + 1\n    if n < 1:\n        n = 1.0\n    elif n > 6:\n        n = 6.0\n    return round(n * 2) / 2   # auf halbe Noten')}],
+ traps:['= ist Zuweisung, == ist Vergleich.','if x == 1 or 2 ist immer wahr! Richtig: if x == 1 or x == 2 bzw. x in (1, 2).','Fehlender Doppelpunkt nach if/def ist ein Syntaxfehler (Mixed Pickles 6).'],
+ src:'SW1 PythonCheatSheet.pdf (Abschnitt Bedingungen), SW6 P06 Guess the Number, Zusammenfassung Alias Prog1',
+ vid:[['Python if elif else',YT+'python+if+elif+else+deutsch'],['Python and or not',YT+'python+logische+operatoren+deutsch']],
+ tasks:[
+  {q:'Schreibe eine Funktion, die für ein Jahr True zurückgibt, wenn es ein Schaltjahr ist (durch 4 teilbar, ausser durch 100, ausser durch 400).',h:'Zuerst die 400er.',s:C('def is_leap(year):\n    return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)')},
+  {q:'Was gibt dieser Code für x = 15 aus?'+C('if x > 10:\n    print("A")\nif x > 5:\n    print("B")\nelse:\n    print("C")'),h:'Zwei getrennte if.',s:'A und B (zwei Zeilen).'},
+  {q:'Warum ist '+K('if antwort == "ja" or "Ja":')+' falsch?',h:'"Ja" allein ist immer wahr.',s:'"Ja" ist ein nicht-leerer String und damit immer True. Richtig: '+K('if antwort in ("ja", "Ja"):')}]},
+
+{t:'Schleifen',short:'4 Schleifen',tag:'Kapitel 4 · SW5–6',plain:1,
+ idea:'Die for-Schleife läuft über alle Elemente einer Folge oder über range(). Die while-Schleife läuft, solange eine Bedingung wahr ist, zum Beispiel bis die richtige Zahl geraten ist. Die meisten Prüfungsaufgaben nutzen das Akkumulator-Muster.',
+ formulas:[['for',C('for i in range(5):        # 0, 1, 2, 3, 4\nfor i in range(1, 10, 2):  # 1, 3, 5, 7, 9\nfor i in range(5, 0, -1):  # 5, 4, 3, 2, 1\nfor el in liste:           # jedes Element')],['while',C('versuch = 0\nwhile versuch != geheim:\n    versuch = int(input("Zahl? "))')],
+ ['break / continue','break: Schleife sofort verlassen · continue: nächster Durchlauf'],['Akkumulator','Variable vor der Schleife starten (0, "", []), in der Schleife erweitern, danach benutzen']],
+ stepsTitle:'Rezept: Schleifenaufgabe',
+ steps:[['for oder while?','Anzahl bekannt → for. Bis etwas passiert → while.'],['Startwert','Summe 0, Text "", Liste [].'],['Im Körper','Wert dazurechnen oder anhängen.'],['Grenzfälle','erster/letzter Durchlauf, leere Liste, Komma am Ende?']],
+ exs:[{t:'Test Exam 5.1: 1,2,3,…,99 ohne Komma am Rand',h:C('text = ""\nfor i in range(1, 100):\n    text += str(i)\n    if i < 99:\n        text += ","\nprint(text)')+'Alternative: '+K('print(",".join(str(i) for i in range(1, 100)))')},
+  {t:'Sterne-Dreieck',h:C('for zeile in range(1, 5):\n    print("*" * zeile)\n# *\n# **\n# ***\n# ****')}],
+ traps:['range(5, 1) ist leer (Schrittweite +1)! Rückwärts: range(5, 0, -1) (Mixed Pickles 5).','range(1, 100) endet bei 99.','while ohne Änderung der Bedingung → Endlosschleife.','Über Listen iteriert man mit for, nicht mit while (Mixed Pickles 2).'],
+ src:'SW5 P05 Lists_and_loops.pdf, SW6 P06 Loops(2).pdf (Guess the Number, Cinema, Domino), P06 Test Exam Aufgabe 5',
+ vid:[['Python for Schleife range',YT+'python+for+schleife+range+deutsch'],['Python while Schleife',YT+'python+while+schleife+deutsch']],
+ tasks:[
+  {q:'Was gibt dieser Code aus?'+C('line = ""\nfor i in range(5, 1):\n    line += str(i)\nprint(line)'),h:'Wie viele Durchläufe?',s:'range(5, 1) ist leer → eine <b>leere Zeile</b>. Für 5432 bräuchte man range(5, 1, -1).'},
+  {q:'Summe aller Zahlen von 1 bis 100, die durch 3 oder 5 teilbar sind.',h:'Akkumulator + if.',s:C('summe = 0\nfor i in range(1, 101):\n    if i % 3 == 0 or i % 5 == 0:\n        summe += i\nprint(summe)   # 2418')},
+  {q:'Schreibe ein Zahlenraten-Spiel: geheime Zahl 1–10, Tipp „zu hoch/zu tief“ bis richtig.',h:'random.randint und while.',s:C('import random\n\ngeheim = random.randint(1, 10)\ntipp = 0\nwhile tipp != geheim:\n    tipp = int(input("Zahl 1-10: "))\n    if tipp > geheim:\n        print("zu hoch")\n    elif tipp < geheim:\n        print("zu tief")\nprint("Richtig!")')},
+  {q:'Countdown von 10 bis 1, danach „Start!“.',h:'range rückwärts.',s:C('for i in range(10, 0, -1):\n    print(i)\nprint("Start!")')}]},
+
+{t:'Listen',short:'5 Listen',tag:'Kapitel 5 · SW5, SW9',plain:1,
+ idea:'Eine Liste speichert viele Werte in einer Reihenfolge und ist veränderbar. Fast jede grössere Prüfungsaufgabe arbeitet mit einer Liste: Durchschnitt, Maximum, Index suchen. Lerne die drei Muster „über Werte“, „über Indizes“ und „Bestes suchen“.',
+ formulas:[['Erstellen und Zugriff',C('zahlen = [4, 8, 15]\nzahlen[0]       # 4\nzahlen[-1]      # 15\nzahlen[1] = 9   # ändern geht')],['Methoden',C('l.append(x)   l.insert(i, x)   l.remove(x)\nl.pop()       l.pop(i)         l.index(x)\nl.sort()      sorted(l)        l.reverse()\nlen(l)  sum(l)  min(l)  max(l)  x in l')],
+ ['Über Werte',C('for z in zahlen:\n    print(z)')],['Über Indizes',C('for i in range(len(zahlen)):\n    print(i, zahlen[i])\n# oder: for i, z in enumerate(zahlen):')],['2D-Liste',C('kino = [[0, 0, 1], [1, 0, 0]]\nkino[1][0]   # Zeile 1, Spalte 0 → 1')]],
+ stepsTitle:'Rezept: Bestes Element suchen',
+ steps:[['Startkandidat','Index 0 als bisher bester.'],['Ab Index 1 vergleichen','ist das aktuelle besser?'],['Merken','Index (und evtl. Wert) speichern.'],['Erster bei Gleichstand','mit &gt; statt &gt;= vergleichen.']],
+ exs:[{t:'Test Exam 2: Badewetter',h:C('def get_badetag(temperaturen):\n    tage = ["Mo.", "Di.", "Mi.", "Do.", "Fr.", "Sa.", "So."]\n    best = 0\n    for i in range(1, len(temperaturen)):\n        if temperaturen[i] > temperaturen[best]:   # > liefert den ersten Tag\n            best = i\n    return tage[best]\n\nprint(get_badetag([21, 25, 23, 25, 19, 18, 20]))   # Di.')},
+  {t:'Test Exam 4: Durchschnitt und nächster Index',h:C('def get_durchschnitt(werte):\n    return sum(werte) / len(werte)\n\ndef get_nearest_index(werte):\n    avg = get_durchschnitt(werte)\n    best = 0\n    for i in range(1, len(werte)):\n        if abs(werte[i] - avg) < abs(werte[best] - avg):\n            best = i\n    return best\n\nprint(get_nearest_index([10.0, 50.0, 31.0, 90.0]))   # Ø 45.25 → Index 1')}],
+ traps:['Index von 0 bis len − 1. l[len(l)] gibt IndexError.','l.sort() ändert die Liste und gibt None zurück. sorted(l) gibt eine neue Liste.','Während for el in l nichts aus l löschen.'],
+ src:'SW5 P05 Lists_and_loops.pdf (Todo List, Passing Grades), SW6 P06 Cinema Seat Reservation, Prüfungsvorbereitung Lists.pdf (SW9 Blended Learning), P06 Test Exam Aufgaben 2 und 4',
+ vid:[['Python Listen Anfänger',YT+'python+listen+anfänger+deutsch'],['Python Liste Maximum Index finden',YT+'python+liste+maximum+index+finden'],['Python 2D Liste',YT+'python+verschachtelte+listen+deutsch']],
+ tasks:[
+  {q:'Schreibe '+K('count_passed(noten)')+', die zählt, wie viele Noten ≥ 4.0 sind.',h:'Zähler + if.',s:C('def count_passed(noten):\n    anzahl = 0\n    for n in noten:\n        if n >= 4.0:\n            anzahl += 1\n    return anzahl')},
+  {q:'Was gibt das aus?'+C('l = [3, 1, 2]\nx = l.sort()\nprint(x, l)'),h:'sort gibt nichts zurück.',s:K('None [1, 2, 3]')},
+  {q:'Schreibe eine Funktion, die eine neue Liste nur mit den positiven Zahlen zurückgibt.',h:'Leere Liste + append.',s:C('def nur_positive(zahlen):\n    result = []\n    for z in zahlen:\n        if z > 0:\n            result.append(z)\n    return result')},
+  {q:'Kino mit 2D-Liste (0 = frei, 1 = besetzt): Schreibe '+K('freie_plaetze(kino)')+', die die Anzahl freier Plätze zurückgibt.',h:'Zwei verschachtelte Schleifen.',s:C('def freie_plaetze(kino):\n    frei = 0\n    for reihe in kino:\n        for platz in reihe:\n            if platz == 0:\n                frei += 1\n    return frei')},
+  {q:'Schreibe die Maximum-Suche ohne max(): Rückgabe ist der grösste Wert.',h:'Startwert = erstes Element.',s:C('def mein_max(werte):\n    groesster = werte[0]\n    for w in werte:\n        if w > groesster:\n            groesster = w\n    return groesster')}]},
+
+{t:'Funktionen',short:'6 Funktionen',tag:'Kapitel 6 · SW7',plain:1,
+ idea:'Eine Funktion ist ein benannter Block mit Parametern und einem Rückgabewert. Sie macht Code wiederverwendbar und testbar. Variablen in der Funktion sind lokal: sie existieren nur dort. Im Test Exam musst du ganze Funktionen mit Kopf und Körper schreiben.',
+ formulas:[['Aufbau',C('def berechne_geschwindigkeit(weg, zeit):\n    """Gibt die Geschwindigkeit in km/h zurück."""\n    return weg / zeit\n\nv = berechne_geschwindigkeit(120, 1.5)   # 80.0')],['return','beendet die Funktion und gibt einen Wert zurück. Ohne return → None.'],
+ ['Lokal vs. global','Zuweisung in einer Funktion erzeugt eine <b>lokale</b> Variable. Die globale bleibt unverändert.'],['PEP8','Funktionsnamen klein mit _ · Doppelpunkt am Ende · 4 Leerzeichen Einrückung']],
+ stepsTitle:'Rezept: Funktion in der Prüfung schreiben',
+ steps:[['Kopf','def name(parameter): wie in der Aufgabe verlangt.'],['Was kommt rein, was raus?','Parameter-Typ und Rückgabe-Typ notieren.'],['Körper','Muster aus Kapitel 4/5.'],['return','nicht print, wenn „zurückgeben“ verlangt ist.'],['Gedanklich testen','mit einem kleinen Beispiel.']],
+ exs:[{t:'Mixed Pickles 7: lokale Variable',h:C('def verarbeite_zahl(zahl):\n    zahl = zahl + 50     # lokales zahl = 60\n\nzahl = 10\nverarbeite_zahl(zahl)\nprint("Zahl=", zahl)    # Zahl= 10')+'Die Aussage „Ausgabe Zahl= 60“ ist <b>falsch</b>. Richtig wäre '+K('zahl = verarbeite_zahl(zahl)')+' mit return.'}],
+ traps:['print in der Funktion ist nicht return: der Aufrufer bekommt None.','Code nach return läuft nie.',K('def Berechne_Geschwindigkeit(weg, zeit)')+' hat zwei Fehler: Grossbuchstaben (nicht PEP8) und fehlender Doppelpunkt.'],
+ src:'SW7 V07 Functions(1).pdf, SW7 P07 Functions (I) (Flugzeugabstand, Passwort), P06 Test Exam Mixed Pickles',
+ vid:[['Python Funktionen def return',YT+'python+funktionen+def+return+deutsch'],['Python lokale globale Variablen',YT+'python+lokale+globale+variablen']],
+ tasks:[
+  {q:'Schreibe '+K('celsius_to_fahrenheit(c)')+' (F = C · 9/5 + 32).',h:'Ein return.',s:C('def celsius_to_fahrenheit(c):\n    return c * 9 / 5 + 32')},
+  {q:'Was gibt das aus?'+C('def f(x):\n    print(x * 2)\n\ny = f(3)\nprint(y)'),h:'f hat kein return.',s:'6 und danach <b>None</b>.'},
+  {q:'P07: Zwei Flugzeuge sind sicher, wenn horizontal ≥ 5 km ODER vertikal ≥ 300 m Abstand. Schreibe '+K('is_safe(dx, dy, dh)')+' (dx, dy in km, dh in m).',h:'Pythagoras für horizontal.',s:C('import math\n\ndef is_safe(dx, dy, dh):\n    horizontal = math.sqrt(dx**2 + dy**2)\n    return horizontal >= 5 or abs(dh) >= 300')},
+  {q:'Schreibe '+K('ist_prim(n)')+', die True zurückgibt, wenn n eine Primzahl ist.',h:'Teiler von 2 bis n − 1 testen.',s:C('def ist_prim(n):\n    if n < 2:\n        return False\n    for t in range(2, n):\n        if n % t == 0:\n            return False\n    return True')}]},
+
+{t:'Funktionen II: Default-Parameter, mutable, Rekursion',short:'7 Funktionen II',tag:'Kapitel 7 · SW8',plain:1,
+ idea:'Parameter können Standardwerte haben. Wichtig ist der Unterschied zwischen unveränderbaren (int, float, str, tuple) und veränderbaren Objekten (list, dict): eine Funktion kann eine übergebene Liste direkt ändern. Und eine Funktion darf sich selbst aufrufen (Rekursion).',
+ formulas:[['Default-Parameter',C('def correction(temperature, factor=1.1):\n    return temperature * factor\n\ncorrection(15.0, 2.3)   # 34.5\ncorrection(21.0)        # 23.1')],['Keyword-Argumente',K('correction(factor=2, temperature=10)')],
+ ['Immutable vs. mutable','int, float, str, tuple: Funktion kann das Original nicht ändern<br>list, dict, set: Funktion ändert das Original direkt'],['Rekursion',C('def fakultaet(n):\n    if n <= 1:          # Abbruchbedingung\n        return 1\n    return n * fakultaet(n - 1)')]],
+ stepsTitle:'Rezept: rekursive Funktion',
+ steps:[['Abbruchbedingung','kleinster Fall mit direkter Antwort.'],['Rekursiver Schritt','Problem um 1 verkleinern und sich selbst aufrufen.'],['Kombinieren','Ergebnis des kleineren Falls benutzen.']],
+ exs:[{t:'P08 1.1 Lösung',h:C('a = 3\nb = [3, 4]\n\ndef half_int(i):\n    return i / 2\n\ndef half_list(l):\n    for i in range(len(l)):\n        l[i] = l[i] / 2\n\nhalf_int(a)    # a bleibt 3\nhalf_list(b)   # b ist jetzt [1.5, 2.0]')+'Genau so steht es in der Musterlösung zu P08 1.1: die Liste wird nicht kopiert.'}],
+ traps:['Rekursion ohne Abbruchbedingung → RecursionError.','Parameter mit Default müssen hinten stehen: def f(a, b=1), nicht def f(a=1, b).','half_list gibt None zurück, weil kein return da ist.'],
+ src:'SW8 P08_Abgabe (deine Lösungen zu P08 1.1, 1.2 und 2.1 Kreditkarte), Cheat Sheet (recursive function), Mixed Pickles 8',
+ vid:[['Python Default Parameter',YT+'python+default+parameter+deutsch'],['Python Rekursion',YT+'python+rekursion+einfach+erklärt+deutsch'],['Python mutable immutable',YT+'python+mutable+immutable+deutsch']],
+ tasks:[
+  {q:'Was ist b nach dem Aufruf?'+C('def add_one(l):\n    l.append(1)\n\nb = [0]\nadd_one(b)'),h:'Liste ist mutable.',s:K('[0, 1]')},
+  {q:'Schreibe eine rekursive Funktion '+K('summe_bis(n)')+' = 1 + 2 + … + n.',h:'Abbruch bei n = 0.',s:C('def summe_bis(n):\n    if n == 0:\n        return 0\n    return n + summe_bis(n - 1)')},
+  {q:'Schreibe '+K('begruessung(name, gruss="Hallo")')+', die z. B. "Hallo Alex" zurückgibt.',h:'f-String.',s:C('def begruessung(name, gruss="Hallo"):\n    return f"{gruss} {name}"')},
+  {q:'P08 2.1: Was macht '+K('digit_sum("1234 5678 9012 3450")')+'? Welcher Wert?',h:'Nur Ziffern addieren.',s:'Summe aller Ziffern = <b>60</b>, durch 10 teilbar → Karte gültig.'}]},
+
+{t:'Tupel, Sets und mehrere Rückgabewerte',short:'8 Tupel',tag:'Kapitel 8 · SW9',plain:1,
+ idea:'Ein Tupel ist wie eine Liste, aber unveränderlich. Man nutzt es für feste Gruppen (Koordinaten, Datum) und um aus einer Funktion mehrere Werte zurückzugeben. Ein Set speichert jedes Element nur einmal, ohne Reihenfolge.',
+ formulas:[['Tupel',C('punkt = (3, 4)\nx, y = punkt          # Unpacking\npunkt[0]              # 3\n# punkt[0] = 5 → TypeError')],['Mehrere Rückgaben',C('def min_max(werte):\n    return min(werte), max(werte)\n\nkleinster, groesster = min_max([4, 1, 9])')],
+ ['Vergleich','list: mutable, geordnet · tuple: immutable, geordnet · set: mutable, ungeordnet, keine Duplikate'],['Set',C('s = {1, 2, 2, 3}     # {1, 2, 3}\nset([1, 1, 2])       # {1, 2}\na & b   a | b   a - b # Schnitt, Vereinigung, Differenz')]],
+ stepsTitle:'Rezept: Duplikate entfernen',
+ steps:[['Reihenfolge egal?','list(set(l)).'],['Reihenfolge wichtig?','neue Liste, nur anhängen, wenn noch nicht drin.']],
+ exs:[{t:'Werte tauschen',h:C('a, b = 1, 2\na, b = b, a     # a = 2, b = 1 (Tupel-Unpacking)')}],
+ traps:['(5) ist kein Tupel, sondern die Zahl 5. Ein-Element-Tupel: (5,).','Sets haben keinen Index: s[0] geht nicht.','Tupel + Tupel ergibt ein neues Tupel, das alte bleibt.'],
+ src:'Prüfungsvorbereitung Tuples.pdf und Lists.pdf (SW09 Blended Learning), Cheat Sheet',
+ vid:[['Python Tupel',YT+'python+tupel+deutsch'],['Python Sets',YT+'python+set+menge+deutsch']],
+ tasks:[
+  {q:'Schreibe '+K('statistik(werte)')+', die (Anzahl, Minimum, Maximum, Durchschnitt) als Tupel zurückgibt.',h:'return a, b, c, d.',s:C('def statistik(werte):\n    n = len(werte)\n    return n, min(werte), max(werte), sum(werte) / n')},
+  {q:'Was ist '+K('len(set("Mississippi"))')+'?',h:'Verschiedene Buchstaben.',s:'{M, i, s, p} → <b>4</b>.'},
+  {q:'Entferne Duplikate aus [3, 1, 3, 2, 1] und behalte die Reihenfolge.',h:'if x not in result.',s:C('result = []\nfor x in [3, 1, 3, 2, 1]:\n    if x not in result:\n        result.append(x)\n# [3, 1, 2]')}]},
+
+{t:'Dateien lesen und schreiben',short:'9 Dateien',tag:'Kapitel 9 · SW10',plain:1,
+ idea:'Mit open() liest und schreibst du Textdateien. Am sichersten mit einem with-Block, der die Datei automatisch schliesst. Wichtig: alles, was du liest, ist ein String. Zahlen musst du umwandeln, Zeilenumbrüche mit strip() entfernen.',
+ formulas:[['Modi',"'r' lesen · 'w' schreiben (überschreibt!) · 'a' anhängen"],['Lesen',C('with open("messungen.txt", "r") as f:\n    for line in f:\n        wert = float(line.strip())')],
+ ['Schreiben',C('with open("report.txt", "w") as f:\n    f.write("Anzahl: " + str(n) + "\\n")')],['Pfade',C('import os\npfad = os.path.join(ordner, dateiname)\nos.listdir(ordner)\nos.rename(alt, neu)')],['Fehler','FileNotFoundError, wenn die Datei fehlt (mit try/except abfangen)']],
+ stepsTitle:'Rezept: Datei auswerten (P10 Temperatur-Report)',
+ steps:[['Liste anlegen','werte = []'],['Zeile für Zeile lesen','strip, float, anhängen.'],['Kennzahlen','len, min, max, sum/len.'],['Report schreiben','mit "w" und \\n am Zeilenende.']],
+ exs:[{t:'P10: temperature_report.txt',h:C('werte = []\nwith open("temperatures.txt", "r") as f:\n    for line in f:\n        line = line.strip()\n        if line != "":\n            werte.append(float(line))\n\nn = len(werte)\nreport = (f"Anzahl: {n}\\n"\n          f"Minimum: {min(werte)}\\n"\n          f"Maximum: {max(werte)}\\n"\n          f"Durchschnitt: {sum(werte) / n:.2f}\\n")\nprint(report)\nwith open("temperature_report.txt", "w") as f:\n    f.write(report)')}],
+ traps:['"w" löscht den alten Inhalt sofort.','write() schreibt keinen Zeilenumbruch automatisch und nimmt nur Strings.','Ohne strip() hängt an jeder Zeile ein "\\n".'],
+ src:'SW10 V10 FileIO.pdf, SW10 P10 FileIO.pdf (Change File Extension, Temperatur-Report)',
+ vid:[['Python Dateien lesen schreiben',YT+'python+datei+lesen+schreiben+with+open+deutsch'],['Python os.path',YT+'python+os+path+join+listdir']],
+ tasks:[
+  {q:'Zähle die Zeilen einer Datei "log.txt".',h:'Zähler in der for-Schleife.',s:C('anzahl = 0\nwith open("log.txt", "r") as f:\n    for line in f:\n        anzahl += 1\nprint(anzahl)')},
+  {q:'Schreibe die Zahlen 1 bis 10 je auf eine eigene Zeile in "zahlen.txt".',h:'"w" und \\n.',s:C('with open("zahlen.txt", "w") as f:\n    for i in range(1, 11):\n        f.write(str(i) + "\\n")')},
+  {q:'P10 1.1: Benenne in einem Ordner alle .txt-Dateien in .csv um.',h:'listdir, endswith, replace, rename, join.',s:C('import os\n\nordner = "daten"\nfor name in os.listdir(ordner):\n    if name.endswith(".txt"):\n        neu = name.replace(".txt", ".csv")\n        os.rename(os.path.join(ordner, name),\n                  os.path.join(ordner, neu))')},
+  {q:'Eine Datei hat Zeilen wie "Meier;5.5". Lies sie in eine Liste von Tupeln (name, note).',h:'split(";").',s:C('noten = []\nwith open("noten.txt", "r") as f:\n    for line in f:\n        name, note = line.strip().split(";")\n        noten.append((name, float(note)))')}]},
+
+{t:'Dictionaries',short:'10 Dictionaries',tag:'Kapitel 10 · SW11',plain:1,
+ idea:'Ein Dictionary speichert Paare aus Schlüssel und Wert, wie ein Telefonbuch: Name → Nummer. Der Zugriff geht über den Schlüssel statt über einen Index. Perfekt zum Zählen, Nachschlagen und für die Vokabel- und Telefonbuch-Übungen aus P11.',
+ formulas:[['Grundlagen',C('tel = {"Anna": "079 111", "Ben": "078 222"}\ntel["Anna"]            # "079 111"\ntel["Cleo"] = "076 333" # hinzufügen/ändern\ndel tel["Ben"]          # löschen\n"Anna" in tel           # True')],['Sicher lesen',C('tel.get("Zoe", "unbekannt")')],
+ ['Durchlaufen',C('for name in tel:              # Schlüssel\nfor name, nr in tel.items():  # Paare\ntel.keys()   tel.values()')],['Zählen',C('zaehler = {}\nfor wort in woerter:\n    zaehler[wort] = zaehler.get(wort, 0) + 1')]],
+ stepsTitle:'Rezept: Telefonbuch (P11 2.1)',
+ steps:[['Leeres Dict','contacts = {}'],['Menü-Schleife','while True mit input für add / remove / lookup / save / load / quit.'],['Je Befehl','eine kleine Funktion.'],['Speichern','pro Zeile "name;nummer" in eine Datei.']],
+ exs:[{t:'Telefonbuch speichern und laden',h:C('def save(contacts, dateiname):\n    with open(dateiname, "w") as f:\n        for name, nummer in contacts.items():\n            f.write(name + ";" + nummer + "\\n")\n\ndef load(dateiname):\n    contacts = {}\n    with open(dateiname, "r") as f:\n        for line in f:\n            name, nummer = line.strip().split(";")\n            contacts[name] = nummer\n    return contacts')}],
+ traps:['tel["Zoe"] bei fehlendem Schlüssel → KeyError. Mit in prüfen oder get() nutzen.','Schlüssel sind eindeutig: neuer Wert überschreibt den alten.','Schlüssel müssen unveränderlich sein (str, int, tuple), keine Listen.'],
+ src:'SW11 P11 Dictionaries.pdf (Vokabeltrainer mit dictionary.txt, Phone Book), Cheat Sheet (Dictionary operations)',
+ vid:[['Python Dictionary',YT+'python+dictionary+deutsch+anfänger'],['Python Wörter zählen dictionary',YT+'python+wörter+zählen+dictionary']],
+ tasks:[
+  {q:'Zähle, wie oft jeder Buchstabe in "banane" vorkommt.',h:'get(..., 0) + 1.',s:C('z = {}\nfor b in "banane":\n    z[b] = z.get(b, 0) + 1\n# {"b": 1, "a": 2, "n": 2, "e": 1}')},
+  {q:'Gib alle Namen aus dem Telefonbuch aus, die mit "M" beginnen.',h:'for name in tel + startswith.',s:C('for name in tel:\n    if name.startswith("M"):\n        print(name, tel[name])')},
+  {q:'Vokabeltrainer: Datei mit Zeilen "Hund;dog". Lade sie in ein Dict deutsch → englisch.',h:'wie load() oben.',s:C('vokabeln = {}\nwith open("dictionary.txt", "r") as f:\n    for line in f:\n        de, en = line.strip().split(";")\n        vokabeln[de] = en')},
+  {q:'Was ist d nach diesem Code?'+C('d = {"a": 1}\nd["a"] = 5\nd["b"] = d["a"] * 2'),h:'Überschreiben, dann neu.',s:K("{'a': 5, 'b': 10}")}]},
+
+{t:'Module, Regex, NumPy und Matplotlib',short:'11 Module',tag:'Kapitel 11 · SW12–13',plain:1,
+ idea:'Ein Modul ist eine .py-Datei mit Funktionen und Variablen, die man mit import nutzt. Die Standardmodule (math, random, os, sys, datetime, csv, json, re) sind schon installiert. Mit re findest und prüfst du Muster in Strings (reguläre Ausdrücke). In SW13 kommen externe Pakete dazu: pandas liest Excel, NumPy rechnet mit Arrays, Matplotlib zeichnet.',
+ formulas:[['Importieren',C('import math            # math.sqrt(2)\nimport math as m       # m.sqrt(2)\nfrom math import sqrt  # sqrt(2)\nfrom math import *     # nicht machen: Namenskonflikte')],
+  ['Infos',C('dir(math)     # Inhalt\nhelp(math.exp)')],
+  ['Regex-Zeichen','. beliebiges Zeichen · \\d Ziffer · \\w Buchstabe/Ziffer/_ · \\s Leerzeichen · [a-c] eines davon · {n} genau n-mal · + 1 oder mehr · * 0 oder mehr · ? 0 oder 1 · | oder · ( ) Gruppe · ^ Anfang · $ Ende · \\. echter Punkt'],
+  ['Regex-Funktionen',C("re.search(r'\\d+', text)     # erster Treffer oder None\nre.findall(r'\\d+', text)    # Liste aller Treffer\nre.sub(r'\\d', '#', text)    # ersetzen\nre.fullmatch(r'\\d{4}', s)   # ganzer String? (Validierung)\nm.group()                   # gefundener Text")],
+  ['Eigenes Modul','Datei colour.py mit Funktionen und Docstrings, daneben __version__ = "0.1". Im selben Ordner: import colour as c, dann c.print_coloured("Hi").'],
+  ['NumPy',C('import numpy as np\nx = np.array([1, 2, 3])\nnp.zeros(10); np.ones([5, 2]); np.linspace(0, 1, 10)\nx * 5; x + y          # elementweise\nx.mean(); x.std(); x.sum(); x.argmax()\nnp.diff(a)            # a[i+1] - a[i]')],
+  ['pandas + Matplotlib',C('import pandas as pd\nimport matplotlib.pyplot as plt\ndf = pd.read_excel("data.xlsx", sheet_name=0, header=None)\nwert = df.iloc[i, 0]\nplt.figure(); plt.plot(x, y)\nplt.title("Titel"); plt.xlabel("x"); plt.ylabel("y")\nplt.grid(True); plt.show()')]],
+ stepsTitle:'Rezept: Regex bauen (P12 Datum dd.mm.yyyy)',
+ steps:[['Teile einzeln','Tag 01–31: (0[1-9]|[12]\\d|3[01]). Monat 01–12: (0[1-9]|1[0-2]). Jahr: \\d{4}.'],['Zusammensetzen','Punkt escapen: \\. zwischen den Teilen.'],['Ganz prüfen','re.fullmatch(muster, eingabe) oder ^ … $ verwenden.'],['Testen','Gültige und ungültige Testfälle durchspielen (z. B. 32.01.2025, 1.01.2025).']],
+ exs:[{t:'Datum prüfen (P12 2.1)',h:C("import re\nmuster = r'(0[1-9]|[12]\\d|3[01])\\.(0[1-9]|1[0-2])\\.\\d{4}'\nfor s in ['01.01.2025', '31.02.2024', '32.01.2025', '01-01-2025']:\n    print(s, bool(re.fullmatch(muster, s)))\n# True, True, False, False")},
+  {t:'Kontaktdaten aus Text (V12)',h:C("def find_phone_numbers(text):\n    return re.findall(r'(?:\\+41\\s|0)\\d\\d \\d{3} \\d{2} \\d{2}', text)\n\ndef find_emails(text):\n    return re.findall(r'[\\w.-]+@[\\w.-]+', text)\n\ndef find_urls(text):\n    return re.findall(r'https?://[\\w.-]+(?:/[\\w~./-]*)?', text)")+'Bei findall mit Gruppen (?: ) verwenden, sonst kommen nur die Gruppeninhalte zurück.'}],
+ traps:['Regex immer als Raw-String r\'...\' schreiben, sonst werden Backslashes verschluckt.','Ein normaler Punkt . passt auf jedes Zeichen. Für einen echten Punkt \\. schreiben.','re.search findet auch Teilstücke. Für Validierung fullmatch oder ^…$.','findall mit ( ) liefert nur die Gruppe: re.findall(r\'(a|b)c\', \'ac bc\') → [\'a\', \'b\'].','from modul import * vermeiden, weil Namen überschrieben werden können.','NumPy rechnet elementweise: x * 5 multipliziert jedes Element, bei Listen würde die Liste 5-mal wiederholt.'],
+ src:'SW12 V12_Modules(1).pdf, P12_Modules_Regex.pdf, V12_code_students (v12_regex_extended.py, email-footer.txt); SW13 V13_Modules(2).pdf, V13_code_students (v13_grades_exercise.py)',
+ tasks:[
+  {q:'Schreibe die vier Arten, sqrt aus math zu importieren, und rufe sie jeweils auf.',h:'import, as, from, from … as.',s:C('import math\nprint(math.sqrt(16))\n\nimport math as m\nprint(m.sqrt(16))\n\nfrom math import sqrt\nprint(sqrt(16))\n\nfrom math import sqrt as wurzel\nprint(wurzel(16))')},
+  {q:'Was liefert re.findall(r\'\\d+\', \'Rooms 12, 14 and 20. PIN: 4711\')?',h:'Alle Zahlenblöcke.',s:K("['12', '14', '20', '4711']")},
+  {q:'Regex für eine CH-IBAN im Format CH## #### #### #### #### # (beliebige Grossbuchstaben).',h:'[A-Z]{2}, dann Viererblöcke.',s:C("re.fullmatch(r'[A-Z]{2}\\d{2}( \\d{4}){4} \\d', s)")},
+  {q:'Kreditkartennummer "1234 5678 9012 3456": prüfe das Format mit Regex und die Ziffernsumme modulo 10.',h:'fullmatch, dann sum.',s:C("def is_valid(card_nr):\n    if re.fullmatch(r'\\d{4} \\d{4} \\d{4} \\d{4}', card_nr):\n        summe = sum([int(c) for c in card_nr if c.isdigit()])\n        return summe % 10 == 0\n    return False")},
+  {q:'NumPy: a = np.array([0, 1, 4, 9, 16]). Was ergibt np.diff(a)?',h:'Nachbar minus Element.',s:K('[1 3 5 7]')},
+  {q:'Zeichne mit Matplotlib eine Sinuskurve von 0 bis 360 Grad mit Titel und Achsenbeschriftung.',h:'linspace, np.sin, Grad in Radiant.',s:C("import numpy as np\nimport matplotlib.pyplot as plt\nx = np.linspace(0, 360, 91)\ny = np.sin(x * np.pi / 180)\nplt.figure()\nplt.plot(x, y)\nplt.title('A sine wave')\nplt.xlabel('Angle [deg]'); plt.ylabel('sin(x)')\nplt.grid(True)\nplt.show()")}]},
+
+{t:'Prüfungstraining',short:'12 Prüfung',tag:'Kapitel 12 · gemischt',plain:1,
+ idea:'Das Test Exam P06 hat 6 Aufgaben (80 Punkte, 90 Minuten): Richtig/Falsch, eine Funktion schreiben, Ausdrücke auswerten, Listen-Funktionen, Schleifen und Codeverständnis. Bis Januar kommen noch Dateien und Dictionaries dazu. Schreib den Code wirklich von Hand auf Papier, das ist ungewohnt.',
+ formulas:[['Zeitplan','R/F 8 Min · Ausdrücke 15 Min · Funktionen je 15–20 Min · Rest Codeverständnis, 5 Min Kontrolle'],['R/F-Regel','falsche Antwort gibt Abzug: bei echter Unsicherheit leer lassen']],
+ stepsTitle:'Rezept für Code auf Papier',
+ steps:[['Kopf zuerst','def name(param): exakt wie gefordert.'],['Einrückung sauber','Hilfslinien ziehen.'],['Kleines Beispiel durchspielen','Variablentabelle am Rand.'],['return prüfen','richtiger Typ (Text "Mo." statt Index).']],
+ exs:[{t:'Mixed Pickles des Test Exams mit Lösung',h:'1 Objekt hat nur einen Namen → <b>F</b><br>2 Iteration über Liste mit while → <b>F</b> (for)<br>3 int(22.5) im print gibt Exception → <b>F</b><br>4 range-Liste per Index vs. direkt → <b>R</b> (gleiche Ausgabe)<br>5 range(5,1) schreibt 54321 → <b>F</b> (leer)<br>6 def Berechne_Geschwindigkeit(weg, zeit) korrekt → <b>F</b><br>7 Ausgabe „Zahl= 60“ → <b>F</b> (10)<br>8 Rekursion ruft sich selbst auf → <b>R</b>'}],
+ traps:['„Zurückgeben“ heisst return, „ausgeben“ heisst print.','Bei Listen mit Gleichstand: ersten Treffer mit &gt; behalten.','Bei Codeverständnis-Aufgaben mit % (Modulo) Werte in eine Tabelle schreiben.'],
+ src:'P06 Test Exam (alle Aufgaben), deine P0x-Abgaben, Cheat Sheets, Zusammenfassung Alias Prog1',
+ vid:[['Python Übungsaufgaben Anfänger',YT+'python+übungsaufgaben+anfänger+lösung+deutsch']],
+ tasks:[
+  {q:'Test Exam 6 (Primzahlen): Schreibe '+K('primzahlen_bis(n)')+', die eine Liste aller Primzahlen ≤ n zurückgibt. Nutze ist_prim aus Kapitel 6.',h:'Schleife + append.',s:C('def primzahlen_bis(n):\n    result = []\n    for z in range(2, n + 1):\n        if ist_prim(z):\n            result.append(z)\n    return result\n\n# primzahlen_bis(20) → [2, 3, 5, 7, 11, 13, 17, 19]')},
+  {q:'Was gibt das aus?'+C('werte = [2, 4, 6]\ntotal = 0\nfor i in range(len(werte)):\n    total += werte[i] * i\nprint(total)'),h:'0·2 + 1·4 + 2·6.',s:'<b>16</b>.'},
+  {q:'Schreibe '+K('zweitgroesster(liste)')+' ohne sort (Liste hat mindestens 2 verschiedene Werte).',h:'Grösster und Zweitgrösster mitführen.',s:C('def zweitgroesster(liste):\n    g1 = max(liste[0], liste[1])\n    g2 = min(liste[0], liste[1])\n    for x in liste[2:]:\n        if x > g1:\n            g2 = g1\n            g1 = x\n        elif x > g2 and x != g1:\n            g2 = x\n    return g2')},
+  {q:'Was gibt das aus?'+C('s = "Prog1"\nresult = ""\nfor ch in s:\n    if ch.isdigit():\n        result = ch + result\n    else:\n        result = result + ch.upper()\nprint(result)'),h:'Ziffern vorne, Buchstaben gross hinten.',s:'<b>1PROG</b>.'},
+  {q:'Schreibe '+K('noten_report(dateiname)')+': Datei mit Zeilen "Name;Note", gibt ein Dict Name → Note zurück und druckt den Durchschnitt.',h:'Kapitel 9 + 10 kombinieren.',s:C('def noten_report(dateiname):\n    noten = {}\n    with open(dateiname, "r") as f:\n        for line in f:\n            name, note = line.strip().split(";")\n            noten[name] = float(note)\n    print("Durchschnitt:", sum(noten.values()) / len(noten))\n    return noten')}]}
+];
+
+function taskDone(c,i){return sget('t.'+c+'.'+i,false)}
+function chProgress(c){var n=CH[c].tasks.length,d=0,i;for(i=0;i<n;i++)if(taskDone(c,i))d++;return[d,n]}
+function chipsHTML(){
+ var d=0,n=0,c,p;for(c=0;c<CH.length;c++){p=chProgress(c);d+=p[0];n+=p[1]}
+ var t=new Date(),dd=Math.ceil((EXAM.date-new Date(t.getFullYear(),t.getMonth(),t.getDate()))/864e5);
+ document.getElementById('gbar').style.width=(n?d/n*100:0)+'%';
+ return '<span class="chip"><b>'+d+'</b> von '+n+' Aufgaben</span><span class="chip">'+(dd>0?'Noch <b>'+dd+'</b> Tage bis zur Prüfung':dd===0?'<b>Heute</b> Prüfung':'Prüfung vorbei')+'</span>'+EXAM.chips.map(function(c){return '<span class="chip">'+c+'</span>'}).join('');
+}
+var cur=Math.min(sget('ch',0),CH.length-1);
+function kapHash(){var h=/^#kap(\d+)$/.exec(location.hash);if(h){cur=Math.min(+h[1],CH.length-1);sset('ch',cur);return true}return false}
+kapHash();
+window.addEventListener('hashchange',function(){if(kapHash()){render();window.scrollTo(0,0)}});
+function chHTML(c){
+ var k=CH[c],s='<div class="card"><div class="kap-title"><span class="no">'+k.tag+'</span><h2>'+k.t+'</h2></div>';
+ s+='<div class="idea"><span class="hand">Worum es geht</span><p>'+k.idea+'</p></div>';
+ if(k.plot)s+='<div class="plot">'+PL[k.plot]()+'</div>';
+ if(k.formulas){s+='<div class="fgrid">'+k.formulas.map(function(f){return '<div class="fbox"><span class="hand">'+f[0]+'</span><div'+(k.plain?'':' class="math"')+'>'+f[1]+'</div></div>'}).join('')+'</div>'}
+ if(k.steps){s+='<h3>'+k.stepsTitle+'</h3>'+k.steps.map(function(t,i){return '<div class="step"><i>'+(i+1)+'</i><div><b>'+t[0]+'</b><span>'+t[1]+'</span></div></div>'}).join('')}
+ (k.exs||[]).forEach(function(e){s+='<div class="ex"><h3>'+e.t+'</h3><div>'+e.h+'</div>'+(e.plot?'<div class="plot">'+PL[e.plot]()+'</div>':'')+'</div>'});
+ s+='<div class="trap"><span class="hand">Typische Fallen</span><ul style="margin:4px 0 0;padding-left:1.2rem">'+k.traps.map(function(t){return '<li>'+t+'</li>'}).join('')+'</ul></div>';
+ if(k.src)s+='<p class="small muted">Grundlage aus deinen Unterlagen: '+k.src+'</p>';
+ var out=m(s);
+ if(k.vid&&k.vid.length)out+='<div><h3>Videos</h3><p class="small muted">'+(VIDNOTE||'')+'</p><div class="vid">'+k.vid.map(function(v){return '<a href="'+v[1]+'" target="_blank" rel="noopener">▶ '+v[0]+'</a>'}).join('')+'</div></div>';
+ s='<h3>Aufgaben</h3>';
+ k.tasks.forEach(function(t,i){var d=taskDone(c,i);
+  s+='<div class="task'+(d?' done':'')+'" id="task-'+c+'-'+i+'"><div class="q"><b>'+(i+1)+'</b><div>'+t.q+'</div></div>'+
+  '<details><summary>Tipp</summary><div class="body">'+t.h+'</div></details>'+
+  '<details><summary>Lösung</summary><div class="body">'+t.s+'</div></details>'+
+  '<label class="chk"><input type="checkbox" data-task="'+c+'.'+i+'"'+(d?' checked':'')+'> Aufgabe geschafft</label></div>'});
+ s+='<div class="nav"><button class="btn" data-go="'+(c-1)+'"'+(c===0?' disabled':'')+'>← Zurück</button><button class="btn pri" data-go="'+(c+1)+'"'+(c===CH.length-1?' disabled':'')+'>Weiter →</button></div></div>';
+ return out+m(s);
+}
+function render(){
+ document.getElementById('chips').innerHTML=chipsHTML();
+ var s='<div class="chsel">'+CH.map(function(k,i){var p=chProgress(i);return '<button data-go="'+i+'" title="'+k.t.replace(/"/g,'')+'" aria-current="'+(i===cur)+'"><span class="dot '+(p[0]===p[1]?'all':p[0]?'part':'')+'"></span>'+(k.short||i)+'</button>'}).join('')+'</div>';
+ document.getElementById('view').innerHTML=s+chHTML(cur);
+}
+document.addEventListener('click',function(e){
+ var b=e.target.closest('[data-go]');if(b&&!b.disabled){cur=+b.dataset.go;sset('ch',cur);render();window.scrollTo(0,0)}
+});
+document.addEventListener('change',function(e){
+ var t=e.target;
+ if(t.dataset.task){var p=t.dataset.task.split('.');sset('t.'+p[0]+'.'+p[1],t.checked);
+  document.getElementById('task-'+p[0]+'-'+p[1]).classList.toggle('done',t.checked);document.getElementById('chips').innerHTML=chipsHTML();
+  var dots=document.querySelectorAll('.chsel .dot');CH.forEach(function(k,i){var q=chProgress(i);dots[i].className='dot '+(q[0]===q[1]?'all':q[0]?'part':'')})}
+});
+render();
+</script>
