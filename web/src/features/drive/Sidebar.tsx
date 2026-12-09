@@ -56,6 +56,11 @@ export function Sidebar({ account, onNewFolder, onUploadFiles, onUploadFolder, s
           {section.title}
         </Link>
       ))}
+      {/* Statische Seiten unter public/lernen/, darum ein echter Link statt Router-Link. */}
+      <a href="/lernen/" className={styles.link}>
+        <Icon name="book" />
+        Lernplaner
+      </a>
 
       {account && <StorageMeter account={account} />}
     </nav>
